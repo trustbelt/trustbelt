@@ -132,6 +132,12 @@ A condition and a sum are written as a closure that names the type of what it bi
 | `lines.any(\|line: Line\| line.item == command.item)` | whether some element does | yes |
 | `lines.sum(Quantity::NONE, \|total: Quantity, line: Line\| total.plus(line.quantity))` | the elements summed from a start, first to last, each step an operation of the domain's own, which says what happens at its bound | yes |
 
+An operation a value does not have (`command.lines.first()`, `command.address.is_empty()`) is
+refused before the compiler, at its name, with the operations the value has and how one is
+declared (the rule `known`), wherever the blocks state the type of what it is called on: a field
+of the command or of a state, `self` and a parameter of an operation, a closure's parameter
+written with its type. Elsewhere the compiler says `no method named .. found`.
+
 ### What a domain cannot hold
 
 Each is refused where it is written, with what to write instead:

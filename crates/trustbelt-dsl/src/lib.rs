@@ -47,6 +47,7 @@ mod fact;
 mod fields;
 mod formula;
 mod names;
+mod operations;
 mod read;
 pub mod reference;
 mod scenario;
@@ -162,6 +163,14 @@ pub fn across(blocks: &[document::Block]) -> Vec<Crossed> {
 /// (the rule `known` of the tool); none when a block does not parse.
 pub fn undeclared_types(blocks: &[document::Block], shared: &[String]) -> Vec<Crossed> {
     across::undeclared_types(blocks, shared)
+}
+
+/// Each call of an operation, in the blocks of a crate given in the order of its files, on a value
+/// of its `value_objects!` that does not have it, where the type of what it is called on is known
+/// without inference: at the operation's name, with the operations the value has and how one is
+/// declared (the rule `known` of the tool); none when a block does not parse.
+pub fn missing_operations(blocks: &[document::Block]) -> Vec<Crossed> {
+    operations::missing_operations(blocks)
 }
 pub use told::EXPLAINING;
 
@@ -350,7 +359,7 @@ pub fn gathered(declaring: &TokenStream, parts: &[TokenStream]) -> TokenStream {
 /// files, read where cargo builds it from, with these, byte for byte, so that the two are one
 /// text: a file that differs, is missing or is added refuses the workspace. A test of this crate
 /// holds the list to every `.rs` file of its directory.
-pub const FILES: [(&str, &str); 27] = [
+pub const FILES: [(&str, &str); 28] = [
     ("Cargo.toml", include_str!("../Cargo.toml")),
     ("src/across.rs", include_str!("across.rs")),
     ("src/aggregate.rs", include_str!("aggregate.rs")),
@@ -378,6 +387,7 @@ pub const FILES: [(&str, &str); 27] = [
     ("src/formula.rs", include_str!("formula.rs")),
     ("src/lib.rs", include_str!("lib.rs")),
     ("src/names.rs", include_str!("names.rs")),
+    ("src/operations.rs", include_str!("operations.rs")),
     ("src/probe.rs", include_str!("probe.rs")),
     ("src/read.rs", include_str!("read.rs")),
     ("src/reference.rs", include_str!("reference.rs")),

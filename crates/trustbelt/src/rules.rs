@@ -660,7 +660,7 @@ pub const RULES: [Rule; 21] = [
         name: "known",
         holds: "Each name one block uses of another is one the other declares, written as it \
                 declares it: an aggregate, a command, an event, a state, a field, a table, an \
-                actor, a request.",
+                actor, a request, an operation of a value.",
         fine: "In a crate that holds a `bounded_context!`, read over all its blocks together with \
                the blocks' own parsers, each name one block uses of another is one the other \
                declares, written as it declares it: a command `creates` or `changes` an \
@@ -708,7 +708,15 @@ pub const RULES: [Rule; 21] = [
                request of `sent` a request with one value for each type it holds, each command of \
                `later` an external command with one of the frame's reasons, the error of \
                `rejected` an error of its command with exactly what it carries, and `reply: \
-               Waiting(..)` a row of `waiting` with one value for each type it holds. A row of \
+               Waiting(..)` a row of `waiting` with one value for each type it holds. In any \
+               crate, each operation a block calls on a value whose type the blocks state (a \
+               field of the command, a field of a state, in its invariant or through the name a \
+               row binds, `self` and a parameter of an operation of `value_objects!`, a closure's \
+               parameter written with its type, and the result of such a call where the \
+               operation's type is a value) is one the value has: an operation its number \
+               declares, or the frame's of a list; a record, a choice and a text have none, and \
+               inside an operation of a number, `self` stands for the integer it holds; where the \
+               type is not known so, the compiler speaks. A row of \
                `policies` that names an event its command does not have is reported at the row, \
                and the events of that command are not reported as without a row, since the row is \
                most likely one of them misspelled.",
@@ -3979,7 +3987,8 @@ pub fn together(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
 /// The findings of `known`: what is wrong between the blocks of a domain crate, read with the
 /// blocks' own parsers over all of them together (`trustbelt_dsl::across`), and each field of a
 /// type that neither the crate's `value_objects!` nor a crate of shared values it depends on
-/// declares (`trustbelt_dsl::undeclared_types`), each at the line of the author's text in the
+/// declares (`trustbelt_dsl::undeclared_types`), and each operation called on a value that does
+/// not have it (`trustbelt_dsl::missing_operations`), each at the line of the author's text in the
 /// file of the block it stands in.
 fn known(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
     let placed: Vec<(&Path, &crate::blocks::Text)> = files
@@ -4006,6 +4015,7 @@ fn known(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
     let mut findings: Vec<Finding> = trustbelt_dsl::across(&blocks)
         .into_iter()
         .chain(trustbelt_dsl::undeclared_types(&blocks, &values))
+        .chain(trustbelt_dsl::missing_operations(&blocks))
         .map(|crossed| Finding {
             rule: "known",
             path: placed[crossed.block].0.to_path_buf(),
@@ -11924,6 +11934,105 @@ mod known_tests {
                 (
                     "command.lines.all(|line: Line| line.quantity.at_least_one())",
                     "command.lines.all(|command: Line| command.quantity.at_least_one())",
+                ),
+            ],
+            "known",
+        );
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
+    /// An operation called on a value that does not have it is refused at the operation's name,
+    /// with the value's type and the operations it has: a text has none and nothing looks into
+    /// one, a list has the frame's, a number those it declares, a record none; inside an
+    /// operation, `self` is the integer the number holds. A chain stops at the first operation
+    /// unknown (`first`, not `unwrap`), and a receiver whose type is not written (a closure's
+    /// parameter without its type) is not read.
+    #[test]
+    fn an_operation_a_value_does_not_have_is_refused_at_its_name() {
+        let decide = "            if command.lines.is_empty() ||";
+        let cases: [(&str, &str, &[&str]); 7] = [
+            (
+                decide,
+                "            if command.address.is_empty() || command.lines.is_empty() ||",
+                &[
+                    "`command.address` is of type `Address`, a text, and a text has no operations, so no `is_empty`",
+                    "nothing looks into one",
+                ],
+            ),
+            (
+                decide,
+                "            if command.lines.first().unwrap().quantity == Quantity::NONE || command.lines.is_empty() ||",
+                &[
+                    "`command.lines` is of type `Lines`, a list of `Line` that holds at most 10, and a list has no operation `first`",
+                    "`all(|line: Line| ..)`",
+                    "no first or last",
+                ],
+            ),
+            (
+                "else if order.attempts.more_than_one()",
+                "else if order.attempts.more_than_two()",
+                &[
+                    "`order.attempts` is of type `Attempts`, and `Attempts` has no operation `more_than_two`: those of `Attempts` are `at_least_one`, `more_than_one`, `count` and `one_fewer`",
+                    "`Attempts(u8) { /// What it says. fn more_than_two(self) -> bool { .. } }`",
+                ],
+            ),
+            (
+                "lines.all(|line: Line| line.quantity.at_least_one())\n",
+                "lines.all(|line: Line| line.quantity.positive())\n",
+                &[
+                    "`line.quantity` is of type `Quantity`, and `Quantity` has no operation `positive`: those of `Quantity` are `at_least_one` and `plus`",
+                ],
+            ),
+            (
+                "total.plus(line.quantity)",
+                "total.plus(line.amount())",
+                &[
+                    "`line` is of type `Line`, a record of `value_objects!`, and a record has no operations, so no `amount`: read one of its fields, `item` or `quantity`",
+                    "`Quantity(u16) { /// What it says. fn amount(self) -> bool { .. } }`",
+                ],
+            ),
+            (
+                "if command.payment == Payment::Succeeded {",
+                "if command.payment.succeeded() {",
+                &[
+                    "`command.payment` is of type `Payment`, a choice of `value_objects!`, and a choice has no operations, so no `succeeded`: compare it with one of its variants, `command.payment == Payment::Succeeded`, or `match` it",
+                ],
+            ),
+            (
+                "fn more_than_one(self) -> bool { self > ONE }",
+                "fn more_than_one(self) -> bool { self.at_least_one() && self != ONE }",
+                &[
+                    "inside an operation of `Attempts`, `self` stands for the `u8` it holds, and `at_least_one` is an operation of `Attempts`, not of the `u8`",
+                ],
+            ),
+        ];
+        for (old, new, says) in cases {
+            let found = changed("shop", "lib.rs", &[(old, new)], "known");
+            assert_eq!(found.len(), 1, "{new}\n{found:#?}");
+            let line = new.lines().next().unwrap_or_default().trim();
+            let files = domain_files("shop").expect("the shop's files");
+            let text = files[0].1.replacen(old, new, 1);
+            let at = text
+                .lines()
+                .position(|l| l.contains(line))
+                .map(|index| index + 1);
+            assert_eq!(Some(found[0].line), at, "{new}\n{found:#?}");
+            for said in says {
+                assert!(found[0].message.contains(said), "{said}\n{found:#?}");
+            }
+        }
+        // A closure's parameter written without its type, or bound again, is not read.
+        let found = changed(
+            "shop",
+            "lib.rs",
+            &[
+                (
+                    "command.lines.all(|line: Line| line.quantity.at_least_one())",
+                    "command.lines.all(|line| line.quantity.positive())",
+                ),
+                (
+                    "|total: Quantity, line: Line| total.plus(line.quantity)",
+                    "|total: Quantity, order: Line| total.plus(order.quantity)",
                 ),
             ],
             "known",

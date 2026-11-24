@@ -158,10 +158,10 @@ command: a number built from a bare number in decide
     `1` is a bare number in a block; every number of a domain has a type and a name in `value_objects!`: declare a constant there (`Attempts(u8) { const THREE = 3; }`) and write `Attempts::THREE` here, or an operation of the value (`attempts.more_than_one()`)
 
 command: a text looked into in decide
-    error[E0599]: no method named `is_empty` found for struct `Address` in the current scope
+    `command.address` is of type `Address`, a text, and a text has no operations, so no `is_empty`: a domain stores a text, copies it and compares it for equality (`command.address == ..`, `!=`), and nothing looks into one, no length, no characters, nothing read in it; what a decision needs to know of it, the command carries as a value of its own, a choice or a number of `value_objects!`
 
 command: unwrap in decide
-    error[E0599]: no method named `first` found for struct `Lines` in the current scope
+    `command.lines` is of type `Lines`, a list of `Line` that holds at most 10, and a list has no operation `first`: a list is asked `is_empty()`, `is_full()`, `has(line)`, `all(|line: Line| ..)`, `any(|line: Line| ..)`, `sum(start, |total: .., line: Line| ..)` and `count()` (a measure), and grows with `with(line)` from `Lines::EMPTY`; nothing else looks into one, no element at a place, no first or last: ask what the decision needs with one of these, as in `command.lines.all(|line: Line| ..)`
 
 command: an event without an example
     `command!` (line 139): the arrow of `FailedWithAttemptsLeft` has no example: write an aggregate and a command that walk it in `examples`, as in `FailedWithAttemptsLeft: given <a value of Open>, when RecordPayment { .. };`; an arrow nothing walks is deleted

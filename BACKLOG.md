@@ -87,11 +87,10 @@ half as often as at Dafny, and nobody has checked that a cheap agent can write t
    list needs a type and nothing says which. The maintainers decide: a place type named in the
    list's declaration, a frame type for a place that a value wraps, or operations that take an
    element and not a place.
-6. **Two mistakes nearly every author makes are told in the compiler's or Verus's words**
-   (rows of `crates/trustbelt/tests/matrix/mod.rs` marked `NotYet`): an operation a value does
-   not have (E0599, two rows); and an operation of `value_objects!` that can overflow (Verus's
-   bare words, where the block could assert the bound). Each is plain enough to act on, and
-   `docs/failures.md` says what to do; the blocks do not speak there yet.
+6. **A mistake nearly every author makes is told in Verus's words** (a row of
+   `crates/trustbelt/tests/matrix/mod.rs` marked `NotYet`): an operation of `value_objects!` that
+   can overflow (Verus's bare words, where the block could assert the bound). It is plain enough
+   to act on, and `docs/failures.md` says what to do; the block does not speak there yet.
 
 ## Medium: one user in ten, or more
 
