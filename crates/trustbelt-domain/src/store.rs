@@ -41,6 +41,9 @@ pub enum Unavailable {
     ReservedForAnswers,
     /// No request stands at this place of the outbox, so there is nothing to answer.
     NoRequest,
+    /// The command does not answer the request at this place of the outbox: its row of
+    /// `requests` names other commands after `answered by`, or `nothing`.
+    NotAnAnswer,
 }
 
 /// How many times a command is carried out again after a conflict.
@@ -558,6 +561,7 @@ pub open spec fn carried_out<S: Store>(
                 ),
                 Unavailable::ReservedForAnswers => false,
                 Unavailable::NoRequest => false,
+                Unavailable::NotAnAnswer => false,
             }
         },
         Ok(reply) => {
@@ -657,8 +661,11 @@ pub fn execute<S: Store>(
 
 /// Carries out the answer to the request at a place of the outbox, under the identifier that
 /// follows from the place (`CommandId::Answer`). A place that holds no request is refused
-/// (`NoRequest`); otherwise it does what `execute` does. As there, the condition speaks of the
-/// store `at` the point of the order where the answer was carried out or rejected.
+/// (`NoRequest`), and so is a command that does not answer the request there (`NotAnAnswer`,
+/// by `BoundedContext::answers`), each changing nothing; otherwise it does what `execute` does.
+/// As there, the condition speaks of the store `at` the point of the order where the answer was
+/// carried out or rejected; a request, once at a place, stays there (`moved`), so it is the
+/// request read at the call.
 pub fn answer<S: Store>(
     store: &mut S,
     place: u64,
@@ -674,23 +681,41 @@ pub fn answer<S: Store>(
         !final(store).busy(),
         exists|at: S|
             #![trigger moved(old(store), &at)]
-            moved(old(store), &at) && if place < at.outbox().len() {
-                carried_out(&at, final(store), CommandId::Answer(place), *actor, *routed, outcome)
-            } else {
+            moved(old(store), &at) && if place >= at.outbox().len() {
                 outcome == Err::<ReplyOf<S>, Unavailable>(Unavailable::NoRequest) && same(
                     &at,
                     final(store),
                 )
+            } else if !<ContextOf<S> as BoundedContext>::answers(
+                at.outbox()[place as int],
+                *routed,
+            ) {
+                outcome == Err::<ReplyOf<S>, Unavailable>(Unavailable::NotAnAnswer) && same(
+                    &at,
+                    final(store),
+                )
+            } else {
+                carried_out(&at, final(store), CommandId::Answer(place), *actor, *routed, outcome)
             },
         old(store).alone() ==> if place < old(store).outbox().len() {
-            carried_out(
-                old(store),
-                final(store),
-                CommandId::Answer(place),
-                *actor,
+            if <ContextOf<S> as BoundedContext>::answers(
+                old(store).outbox()[place as int],
                 *routed,
-                outcome,
-            ) && outcome != Err::<ReplyOf<S>, Unavailable>(Unavailable::Conflict)
+            ) {
+                carried_out(
+                    old(store),
+                    final(store),
+                    CommandId::Answer(place),
+                    *actor,
+                    *routed,
+                    outcome,
+                ) && outcome != Err::<ReplyOf<S>, Unavailable>(Unavailable::Conflict)
+            } else {
+                outcome == Err::<ReplyOf<S>, Unavailable>(Unavailable::NotAnAnswer) && same(
+                    old(store),
+                    final(store),
+                )
+            }
         } else {
             outcome == Err::<ReplyOf<S>, Unavailable>(Unavailable::NoRequest) && same(
                 old(store),
@@ -699,14 +724,28 @@ pub fn answer<S: Store>(
         },
 {
     let ghost called = *store;
-    if store.request(place).is_none() {
-        proof {
-            lemma_moved_reflexive(&*store);
-            assert(moved(&called, &*store) && same(&*store, &*store));
-        }
-        return Err(Unavailable::NoRequest);
-    }
+    let answers = match store.request(place) {
+        None => None,
+        Some(request) => Some(S::Working::answering(request, routed)),
+    };
     let ghost asked = *store;
+    match answers {
+        None => {
+            proof {
+                lemma_moved_reflexive(&*store);
+                assert(moved(&called, &*store) && same(&*store, &*store));
+            }
+            return Err(Unavailable::NoRequest);
+        },
+        Some(false) => {
+            proof {
+                lemma_moved_reflexive(&*store);
+                assert(moved(&called, &*store) && same(&*store, &*store));
+            }
+            return Err(Unavailable::NotAnAnswer);
+        },
+        Some(true) => {},
+    }
     let id = CommandId::Answer(place);
     let outcome = carry_out(store, id, actor, routed, tries);
     proof {
@@ -714,6 +753,7 @@ pub fn answer<S: Store>(
             #![trigger moved(&asked, &at)]
             moved(&asked, &at) && carried_out(&at, &*store, id, *actor, *routed, outcome);
         lemma_moved_transitive(&called, &asked, &at);
+        assert(at.outbox()[place as int] == asked.outbox()[place as int]);
         assert(moved(&called, &at) && place < at.outbox().len());
         if called.alone() {
             lemma_carried_out_from_same(&called, &asked, &*store, id, *actor, *routed, outcome);

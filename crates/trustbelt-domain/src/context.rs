@@ -98,6 +98,14 @@ pub trait BoundedContext: Sized {
     /// depends on the aggregate is a decider's.
     spec fn permitted(actor: &Self::Actor, routed: &Self::External) -> bool;
 
+    /// Whether this external command answers this request: a `match` with one arm for each
+    /// request, which holds for the kinds of command its row of `requests` names after `answered
+    /// by` and for no other, and for none where it says `nothing`. It is the one place that says
+    /// what comes back from the outside; `store::answer` checks it, through `Working::answering`,
+    /// before anything else, and refuses any other command under an answer's identifier. It
+    /// speaks of the kind of command, not of its key.
+    spec fn answers(request: Self::Request, routed: Self::External) -> bool;
+
     /// What the actor of an external command still waits for once the command is carried out, in
     /// the context it left: what the state of the aggregate the command was sent to waits for, in
     /// the context's one table of what each state waits for. `None` means everything it asked for
