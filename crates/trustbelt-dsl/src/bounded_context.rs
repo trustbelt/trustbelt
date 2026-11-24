@@ -5417,18 +5417,21 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             },
             (Some(_), false) | (None, true) | (None, false) => quote! {},
         };
-        let listing = match &table.list {
-            Some(list) => quote! {
-                proof {
-                    ::trustbelt_domain::table::lemma_one_write_more(
-                        self.port.shows().#list,
-                        self.port.shows().#table_name,
-                        #the_rows,
-                        (#the_id, self.#table_name@[#the_id]),
-                    );
-                }
-            },
-            None => quote! {},
+        let (rows_before, listing) = match &table.list {
+            Some(list) => (
+                quote! { let ghost #the_rows = self.#table_name.rows@; },
+                quote! {
+                    proof {
+                        ::trustbelt_domain::table::lemma_one_write_more(
+                            self.port.shows().#list,
+                            self.port.shows().#table_name,
+                            #the_rows,
+                            (#the_id, self.#table_name@[#the_id]),
+                        );
+                    }
+                },
+            ),
+            None => (quote! {}, quote! {}),
         };
         let (function, arm) = step_one(
             name,
@@ -5457,7 +5460,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             ),
             &quote_spanned! {command_name.span()=>
                 let #the_found = Self::#seen(&mut self.port, &self.#table_name, #the_id);
-                let ghost #the_rows = self.#table_name.rows@;
+                #rows_before
                 let #the_result = #code;
                 #listing
                 match #the_result {
