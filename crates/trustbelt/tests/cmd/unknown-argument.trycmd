@@ -1,0 +1,10 @@
+```
+$ trustbelt verify --no-proof
+? 2
+error: unexpected argument '--no-proof' found
+
+Usage: trustbelt verify [OPTIONS]
+
+For more information, try '--help'.
+
+```

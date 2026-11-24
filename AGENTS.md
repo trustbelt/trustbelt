@@ -1,0 +1,110 @@
+# TrustBelt: what an agent needs to know
+
+TrustBelt is a framework for business applications in Rust, built for teams where agents write
+the code. The business lives in a domain layer proved with Verus; everything around it is the
+user's choice of technology.
+
+Read before you change anything: [docs/index.md](docs/index.md), the sections of
+[docs/domain.md](docs/domain.md) you will touch, and [BACKLOG.md](BACKLOG.md). When Verus refuses
+a domain, [docs/failures.md](docs/failures.md) says what each obligation means and what to do.
+
+## The three principles
+
+1. **A rule of the business is a statement in a block, and Verus proves the code keeps it.** A
+   person reads the blocks, or the document generated from them, and nothing else. Never weaken a
+   statement to make a proof pass: a statement is whatever a block says, a helper formula (`spec
+   fn`) a block calls, and an obligation of a frame trait. No `assume`, `admit`, `external_body`
+   or `assume_specification` (the rule `escapes`). If a feature contradicts a statement, stop and
+   say so: "this contradicts X" is a valid result, and changing a statement is a person's decision.
+2. **Nothing by default, and nothing twice.** A domain crate is the five blocks and, by hand in
+   `verus!`, proofs and helper formulas: a closed set, with one way to write each thing. A field
+   or row that holds a decision is always written, also as `none` or `nothing`; what follows from
+   another line is not written, and is refused. No `Default`, no wildcard arm over an enum of the
+   domain, no bare number, bool or text. A new block or field is a change to the frame, which a
+   person decides.
+3. **The frame carries what every domain shares.** Every `requires` and `ensures`, the boundary
+   of a command (a command and everything its policies issue `now` is one unit of work, and a
+   rejection anywhere rejects it all) and the heavy proofs (loops, orders of execution) are in
+   `crates/trustbelt-domain`, once. If a domain needs more than a few lines to carry an invariant
+   across a chain, the frame is missing a lemma: say so. A domain crate depends on `vstd`, the
+   frame, its macros and crates of shared values only, and the frame names no technology.
+
+What else binds a domain crate is a rule of the tool: `trustbelt rules` lists them, and
+`trustbelt explain <rule>` shows a case each accepts and a case it rejects.
+
+## Working here
+
+- Write everything in English: code, comments, documents, commit messages.
+- **A plain build that passes proves nothing**: it erases specifications and proofs. Work is done
+  when `trustbelt check` ends with every gate passed and you have pasted its summary with the
+  `verified` counts.
+- A new form of a block, or a new rule, comes with a message that names what is missing and shows
+  an example, spans on the author's text, and a test that refuses it so.
+- A document says what exists and marks what is not built. Generated files are never edited by
+  hand: `DOMAIN.md` and `DOMAIN/` of a domain (`trustbelt document -p <crate> --write`), and
+  `forms.md`, `shop.rs`, `proofs.md` and `failures.md` of the skill (`SKILL=overwrite cargo test
+  -p trustbelt --test documents`).
+- `BACKLOG.md` holds everything open, in three groups by how likely a user of the framework is to
+  meet the item: important (nine users in ten or more), medium (one in ten or more), low (the
+  rest). Take work from the top. An item that says "the maintainers decide" waits for a person:
+  put the choice to them. In the same change, add an item for a defect you do not fix or work you
+  postpone, and delete an item that is done. A contrived case no author meets gets no item.
+- When you explain something to a person, keep it simple: short tables and one small example.
+- Never publish or yank a crate, or change its owners, unless asked.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `crates/trustbelt-domain` | the frame: the blocks' traits with their proof obligations, the command carried out as a chain, the store's contract and the in-memory reference store |
+| `crates/trustbelt-macros`, `crates/trustbelt-dsl` | the five blocks, parsed and expanded by `trustbelt-dsl`, which the tool shares; not proved |
+| `crates/trustbelt` | the command-line tool |
+| `crates/trustbelt-conformance` | the conformance run of a store against the reference ([docs/conformance.md](docs/conformance.md)) |
+| `example/shop` | read it first: one of everything |
+| `example/lender`, `example/pair` | a crate of several files with facts across aggregates; two bounded contexts that share values |
+| `example/grammar` | the forms `trustbelt explain` quotes that no other example writes |
+| `example/*/conformance` | plain crates: a domain's model for the conformance run, and the tests a domain crate cannot hold |
+| `skills/trustbelt-domain` | the skill an agent follows to write a domain |
+
+## Commands
+
+In this repository the tool is run as `cargo run -q -p trustbelt --`, written `trustbelt` below.
+
+```sh
+trustbelt setup               # the pinned Verus into ~/.trustbelt, checked by sha256, and the toolchain
+trustbelt check               # the six gates in order: format, the rules, Clippy, the document, the tests, Verus
+trustbelt verify [--explain]  # the rules, then Verus with --no-cheating on every proved crate, from a clean state
+trustbelt fmt                 # the imports of a domain crate, cargo fmt, and verusfmt inside `verus!`
+trustbelt rules               # every rule: what it holds and why
+trustbelt explain <rule>      # one rule, with a case it accepts and a case it rejects; or every form of a block
+trustbelt expand -p <crate>   # what each block of a domain crate becomes, as plain Rust
+trustbelt document -p <crate> # the document generated from its blocks; --write writes it, --check checks it
+trustbelt new <name>          # a new domain crate that passes every gate as written
+```
+
+## Working with Verus
+
+- Verus, its toolchain and its `vstd` are pinned in `[workspace.metadata.trustbelt]` of the root
+  `Cargo.toml`, `vstd` again as a dependency there, and the toolchain in `rust-toolchain.toml`:
+  change them together.
+- `trustbelt fmt` writes the imports; by hand only what a proof by hand names of `vstd` and the
+  frame (`trustbelt explain hidden`). A proof by hand follows a template of `docs/proofs.md`.
+- `verusfmt` breaks `a matches P || b matches Q`: write `(a matches P) || (b matches Q)`.
+- `cargo verus` does not prove a crate again when it thinks nothing changed; `trustbelt verify`
+  cleans the proved crates first.
+- Models are weaker in Verus than in Rust. Read the
+  [guide](https://verus-lang.github.io/verus/guide/) and the `vstd` source before guessing, and
+  keep proofs small.
+- For whoever changes the frame or the macros:
+  - Verus takes no enum without variants (`NoError`); a type compared with `==` in executable
+    code derives `StructuralEq`; a fact needed inside a `while` loop must be in its invariant; in
+    a condition of a function that takes `&mut`, write `final(x)` and `old(x)`.
+  - A proof in a trait's implementation cannot use a lemma that needs that implementation: put
+    the obligation in a trait above the lemma's bound, as `Sound` stands above `Chained`.
+  - A `Vec` field of a type with a type invariant cannot change through its own methods, so
+    `table::Table` has none.
+  - A macro keeps the span of every token it takes from the author, and a block's parser reads
+    every token through `fields::Place`, so that no message is in `syn`'s words (`probe.rs`).
+  - An obligation a block writes at the author's line is an assertion with its own message
+    (`told.rs`). Never put a message on a clause of `ensures`: the pinned Verus then hides the
+    clause from the lemmas that call it (`escapes` refuses it).

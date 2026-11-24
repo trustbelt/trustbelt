@@ -1,0 +1,19 @@
+[package]
+name = "lender-domain"
+description = "Example: the domain layer of an online lender, written in TrustBelt's blocks"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros = { path = "../../../crates/trustbelt-macros" }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

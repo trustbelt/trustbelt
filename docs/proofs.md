@@ -1,0 +1,270 @@
+# Writing a proof
+
+A domain needs a proof by hand only where the blocks cannot write it. This page says when, the
+statement every such proof has, the names a proof reads, and the frame's lemmas, with two
+templates. The blocks it speaks of are in [the domain layer](domain.md) and in `trustbelt explain
+<block>`; what Verus says where a proof fails is in [Where Verus refuses a domain](failures.md).
+
+Each external command needs one proof: if the bounded context is sound, carrying the command out
+leaves it sound. Its row in `commands` says who writes it:
+
+| The row | For | The proof |
+|---|---|---|
+| `external PlaceOrder(id) creates orders, sent by .., facts: .., shown by ..;`, no `proved by` | a command none of whose events issues anything at once: its rows of `policies` hold `outside`, `later` and `nothing` alone | the block writes it, in one step: the frame's lemma of the command's step, then each named invariant asserted of the context the step leaves, then `lemma_quiet_command` |
+| `external RecordPayment(id) on orders, sent by .., facts: .., proved by lemma_recording_a_payment_keeps_the_invariants, shown by ..;` | a command that issues a command at once (`now` or `attempt`), and one whose one step fails because an invariant needs an argument Verus does not find | a `proof fn` you write in `verus!`, which the rule `named` holds to exist |
+
+Write no `proved by` first. A command that issues a command at once is refused at its name in its
+row, before Verus (`` `RecordPayment` names no lemma that proves it keeps the invariants, and the
+block proves only a command whose events issue nothing at once ``). Where the lemma of its one
+step does not verify, Verus names the invariant at the command's name in its row:
+
+```text
+error: the invariant `paid_orders_are_packed` is not kept by `Cancel` without a proof: the block proves the command's one step with what Verus finds alone, and Verus does not find that the context the step leaves keeps `paid_orders_are_packed`. Where the step can break it, the command's arrows or its decision are wrong (a scenario of the command then fails too), or it lacks a fact; where it cannot, Verus needs an argument: write a lemma by hand that gives it, and name it in the row of `Cancel`, before `shown by`: `, proved by lemma_cancel_keeps_the_invariants`
+```
+
+Where the step can break the invariant, fix the block, not the proof. Where it cannot, write the
+lemma. In the examples every command that issues nothing at once names no lemma (Verus
+found every argument alone); each lemma written by hand walks a chain.
+
+**The statement.** Every such lemma states the same of its own command: its parameters are the
+context, the key and the command, in that order (the context and the command for an aggregate
+alone, `lemma_..(lender: Lender, command: Adjust)`); it `requires` the context sound,
+and, for a command that carries a fact, the fact true (`lender.truthful(&External::AcceptOffer(id,
+command))`); it `ensures` two things: the whole chain leaves the context sound, and where the
+command's own step is carried out, so is its whole chain, since nothing it issues `now` may reject
+it. From the shop:
+
+```rust
+proof fn lemma_recording_a_payment_keeps_the_invariants(
+    shop: Shop,
+    id: OrderId,
+    command: RecordPayment,
+)
+    requires
+        shop.sound(),
+    ensures
+        carried(shop, Routed::External(External::RecordPayment(id, command))) matches Ok(done)
+            ==> done.context.sound(),
+        shop.step(Routed::External(External::RecordPayment(id, command))) is Ok ==> carried(
+            shop,
+            Routed::External(External::RecordPayment(id, command)),
+        ) is Ok,
+```
+
+The second is what the frame's `command_keeps_sound` asks: the one rejection a command meets is
+one its own block writes, where a reader sees it. The block asserts it at the lemma's name in the
+row, so a lemma that leaves it out is told there. Where a command issued `now` can be rejected, the
+proof cannot give it, and no proof should: the first link checks what the later one needs (the
+lender's `AcceptOffer` and `Repay` carry the fact `BookRoom`, that the book has room for the entry
+their chain posts, and reject `BookFull` themselves), or an invariant of the context or an
+aggregate of its own holds it (the shop's: no parcel of an order not yet paid). The proof then
+asserts that the later link's step is carried out, where the lemma of the step before it gives
+the context it meets:
+
+```rust
+            // The acceptance was not rejected as `BookFull`, so the fact says the book, which
+            // neither step touched, has room for the loan's entry: the posting is carried out.
+            assert(command.room == BookRoom::HasRoom);
+            assert(opened.0.step(Routed::Internal(post)) is Ok);
+```
+
+**The names a proof reads**, as the blocks write them (`trustbelt expand -p shop-domain` prints
+them all):
+
+| Name | What it is |
+|---|---|
+| `shop.orders`, `lender.opened`, `lender.book` | the context's fields: each table a `Map` from its key to its aggregate, a list (`listed in`) a `Seq` of keys, an aggregate alone its value |
+| `shop.orders[id] is Open`, `shop.orders[id]->Open_0.attempts` | a state, and what it holds (`Order::Open(OpenOrder)`) |
+| `Routed::External(External::RecordPayment(id, command))`, `Routed::Internal(Internal::Pack(id, Pack))` | a command, routed: the frame's `Routed`, the context's `External` or `Internal`, the key and the command |
+| `shop.step(routed)` | the command's one step: `Ok((context, event))` or `Err(rejection)`; `shop.step(routed)->Ok_0.0` is the context it leaves, and `shop.step(routed)->Ok_0.1` its one event, `Some(..)`, or `None` where nothing happened |
+| `DomainEvent::Order(id, OrderEvent::RecordPayment(RecordPaymentEvent::Paid { address, items }))` | an event, by its table's aggregate and its key |
+| `Shop::reaction(event)` | what the row of `policies` issues for the event, in order: `Then::Now(..)`, `Then::Attempt(..)`, `Then::Outside(..)`, `Then::Later(..)` |
+| `shop.sound()`, `shop.steady()` | sound: steady, and every named invariant; steady: every aggregate keeps the invariant of its state |
+| `paid_orders_are_packed(context)` | a named invariant: a `spec fn` of the context, of the invariant's name |
+| `carried(shop, routed)` | the whole chain: `Ok(done)`, whose `done.context` is the context it ends in, or the rejection |
+| `Total::NOTHING.spec_count()` | an operation of a value as a formula, `spec_` and its name, which a proof and a helper formula call; the name alone (`count`) is its code |
+
+`step`, `sound` and `reaction` are methods of the frame's `BoundedContext`. What a proof names of
+the frame (`BoundedContext`, `Routed`, `carried`, `Then`, the lemmas below) is imported by hand
+under `#[cfg(verus_only)]`; `trustbelt fmt` writes the imports of the crate's own names.
+
+**A table in a block and in a proof.** A block's text reads a table in words of its own, and
+writes them as the `Map`'s:
+
+| In a block's text | In a proof |
+|---|---|
+| `parcels.has(id)` | `shop.parcels.contains_key(id)` |
+| `orders.at(id)` | `shop.orders[id]` |
+| `orders.at(id) is Paid` | `shop.orders[id] is Paid` |
+| `outstanding_of(loans, opened)`, a table given to a helper | `outstanding_of(lender.loans, lender.opened)`, the same `Map` |
+
+**A trigger.** An invariant that says `forall` names a trigger at its binder: a term that holds
+every variable it binds, whose appearance tells Verus to use the formula. From the shop:
+
+```rust
+        paid_orders_are_packed: forall |id: OrderId| #![trigger parcels.has(id)]
+            (parcels.has(id) <==> (orders.has(id) && orders.at(id) is Paid))
+            && (parcels.has(id) ==> parcels.at(id) is Packed)
+```
+
+Verus uses it wherever `parcels.contains_key(id)` stands for some `id`. It is the one form in an
+invariant: `#[trigger]` inside the formula is refused, and the document leaves the trigger out.
+Two variables take a trigger of the two together, `#![trigger loans.has(a), loans.has(b)]` (the
+lender's `one_open_loan_per_person`), and a proof that shows such an invariant with `assert
+forall` writes it again in its own words: `#![trigger after.loans.contains_key(a),
+after.loans.contains_key(b)]`.
+
+**The frame's lemmas.** A proof splits the cases the business has and, in each, calls the lemma
+of the shape of the command, from the last command of the chain back to the first. None needs a
+guard: each says what holds where the step is carried out, and asks nothing where the step
+rejects the command, so `shop.step(routed)->Ok_0` may name the context the step leaves before
+anything says it is carried out.
+
+| Lemma | Call it for | It gives | It asks where the step is carried out |
+|---|---|---|---|
+| `lemma_handled_in` (`on`), `lemma_created_in` (`creates`), `lemma_handled_alone` (an aggregate alone) | the step of each command of the chain | what the step leaves in its table: the other aggregates as they were, every aggregate consistent where every one was, and a list of its keys (`listed in`) that held each key once holding each once again, the new key at its end for `creates`; for `creates`, an aggregate stored exactly when the decision gives an event | nothing |
+| `lemma_quiet_command` | a command whose event issues nothing at once: the last of a chain | the command is its one step | its event issues nothing at once |
+| `lemma_one_command_follows` | a command whose event issues exactly one command at once, by `now`, written first in its row | the whole command is its step, then the chain of the one it issues, with what the rest of the row sends out and puts off: the context it ends in is the context after the one it issues, and a rejection of that one rejects the command | that command first in the row of its event, and nothing after it issued at once (`leads_with`) |
+| `lemma_carried_reacts`, then `lemma_link` | a command whose event issues several things at once, an attempt, or one command at once not written first in its row | the chain is the step, then the links the event's row issues; `lemma_link` takes one link: a command at once joined with all it leads to, an attempt that is rejected leaving no trace, a request sent, a command put off; `linked_at` is the chain after it | nothing; `lemma_link` the place among the things issued |
+
+Leave the invariants to the lemma's own `ensures`, as the examples do: where a step breaks one,
+Verus says so there, and `trustbelt verify --explain` names it (`paid_orders_are_packed(done.context)
+✘`).
+
+**A command whose event issues one command at once.** The body of the shop's proof: the step of
+the payment, then, where the order is paid, the packing, which issues nothing, joined to the
+payment, whose event issues it first in its row. From the shop:
+
+```rust
+{
+    let routed = Routed::<External, Internal>::External(External::RecordPayment(id, command));
+    lemma_handled_in::<OrderId, RecordPayment, DomainEvent>(shop.orders, id, command);
+    if shop.orders.contains_key(id) && shop.orders[id] is Open && command.payment is Succeeded {
+        ..
+        let paid = shop.step(routed)->Ok_0.0;
+        let pack = Internal::Pack(id, Pack);
+        lemma_created_in::<OrderId, Pack, DomainEvent>(paid.parcels, id, Pack);
+        lemma_quiet_command::<Shop>(paid, Routed::Internal(pack));
+        lemma_one_command_follows::<Shop>(shop, routed, pack);
+    } else {
+        lemma_quiet_command::<Shop>(shop, routed);
+    }
+}
+```
+
+A chain of more than two commands, each issuing one, is walked so link by link: the lender's
+acceptance calls `lemma_one_command_follows` twice, for the loan it opens and the entry that loan
+posts.
+
+**A chain with an attempt.** The tool hire's collection issues four things from its one event: the
+payment at once, the reward attempted, the settlement put off and the hand-over sent. The proof
+takes them one link at a time; a guard stands only around the part that reads the context a link
+leaves with lemmas of its own (`if let Ok(taken) = ..`), and the end names the context the chain
+ends in, of which the proof's last lines show the invariant. From the tool hire:
+
+```rust
+    let routed = Routed::<External, Internal>::External(External::Collect(id, command));
+    lemma_handled_in::<BookingId, Collect, DomainEvent>(hire.bookings, id, command);
+    lemma_carried_reacts::<Hire>(hire, routed);
+    if let Ok(first) = hire.step(routed) {
+        if hire.bookings[id] is Accepted {
+    ..
+            let collected = first.0;
+            let thens = Hire::reaction(first.1->Some_0);
+    ..
+            lemma_quiet_command::<Hire>(collected, take);
+            // No payment stands under a booking that is not collected: the payment is taken.
+            assert(!hire.payments.contains_key(id));
+            lemma_link::<Hire>(begun(first), thens, 0);
+            if let Ok(taken) = collected.step(take) {
+    ..
+                let after_take = linked_at(begun(first), thens, 0);
+                lemma_link::<Hire>(after_take, thens, 1);
+                let after_reward = linked_at(after_take, thens, 1);
+                // The settlement put off, and the hand-over sent: the context stays.
+                lemma_link::<Hire>(after_reward, thens, 2);
+                lemma_link::<Hire>(linked_at(after_reward, thens, 2), thens, 3);
+                let last = match paid.step(reward) {
+                    Ok(rewarded) => rewarded.0,
+                    Err(_) => paid,
+                };
+                assert(carried(hire, routed) matches Ok(done) && done.context == last);
+    ..
+```
+
+**A proof by hand in a large context.** `lender.step(routed)` is read with every arm of `step`,
+one for each command of the context, and so a proof by hand grows with the context: in a context
+of a hundred commands it takes a few seconds. Where it grows too large, write first
+
+```rust
+    hide(<Lender as BoundedContext>::step);
+    broadcast use group_context;
+```
+
+so that it reads the arms of the commands of its chain alone, as every proof the block writes
+does: `step` hidden, and the context's `group_context` used, whose lemmas give the arm of each
+command where its command is the one (`lemma_step_accept_offer` gives `lender.step(routed)` for
+`routed` an `AcceptOffer`); `trustbelt fmt` writes the import of `group_context`. None of the
+examples needs it.
+
+**Where a proof stands.** In `verus!`, beside the block whose row names it after `proved by`: in a context in
+parts, in the file of that part (the lender's `application/context.rs` and `loan/context.rs`),
+declared `pub`, since the declaring block that calls it stands in another file. A helper lemma
+only that proof uses stands beside it; what several share stands in a file of its own (the
+lender's `invariants.rs`).
+
+**What may stand in `verus!`.** The rule `blocks` lets three things stand there: a `proof fn`, a
+`spec fn` (a helper formula), and an executable `fn` that is the code of a formula (its one
+`ensures` is `out == spec_f(a, ..)`). A number written by hand outside a proof is refused there
+too (the rule `literals`), so a helper that calls itself over a list ends at the empty list, which
+is no number: `ids =~= Seq::<LoanId>::empty()`, not `ids.len() == 0`; a sum along a listed table
+calls the frame's `sum_along` instead (below). The rule
+`named` holds that each proof a row names after `proved by` exists, and that each `proof fn` is named by a block or used by a proof a block names (a
+`broadcast use` outside any function counts as used by everything in its file). It holds a `spec
+fn` to one of two roles: a formula a block calls, directly, through another `spec fn` or through
+the code of a formula, is a statement, which the document prints and which needs a doc comment
+(the tool hire's invariant calls `belongs_and_is_paid`, which calls `is_member`); any other is a
+tool of a proof or of the code of a formula, which the document does not print. A `spec fn`
+neither calls nor uses is refused. The blocks write executable code of their own too, each
+operation of `value_objects!` and the check of each fact, each tied to its formula by one
+`ensures` that Verus proves; the closed set of blocks is about what is written by hand.
+
+**A sum along a listed table.** A count that matches what the aggregates of a listed table hold
+(the skill's "Where a rule lives", a limit many commands share) is a helper over the frame's
+`sum_along`, with the domain's measure of one aggregate written as a closure. From the lender:
+
+```rust
+/// What the loans listed in `ids` owe, added up: the sum, along `ids`, of what each loan owes.
+pub open spec fn outstanding_of(loans: Map<LoanId, Loan>, ids: Seq<LoanId>) -> int {
+    sum_along(loans, ids, |loan: Loan| owed(loan))
+}
+```
+
+A proof by hand carries it across a step with one lemma of the frame, given the table and the list
+before the step, read from a steady context, and the same measure:
+
+| The step | Lemma | It gives |
+|---|---|---|
+| changes the aggregate under a stored key (`on`) | `lemma_sum_along_changed(loans, opened, id, after, measure)` | the sum less the measure before, plus the measure after |
+| creates an aggregate under a free key (`creates`), added at the end of the list | `lemma_sum_along_created(loans, opened, id, created, measure)` | the sum along the list with the key, plus the measure of the new aggregate |
+| stores under a key the list does not hold | `lemma_sum_along_other(loans, keys, id, aggregate, measure)` | the sum as it was |
+
+The lender's repayment calls `lemma_sum_along_changed(lender.loans, lender.opened, id,
+repaid.0.loans[id], |loan: Loan| owed(loan))`, and its acceptance `lemma_sum_along_created` for the
+loan it opens; `trustbelt_domain::context` gives the four by name. A command that changes such a
+table and issues nothing at once is proved by hand too (`proved by`), its step and one of these
+lemmas: the block's proof of its one step does not know the measure.
+
+**A helper over a list, in a context written out.** Verus does not unfold a helper that calls
+itself over a list in a context a block writes out, so the context after `refuses` that breaks such
+an invariant is told it keeps it. For a sum along a listed table the frame gives the list as
+written: `broadcast use lemma_sum_along_one;` in `verus!` beside the `bounded_context!` (the
+lender's `context.rs`), which says that a list of one key adds up to the measure of its one
+aggregate. A helper of the domain's own that calls itself takes a `broadcast proof fn` of its own
+that a list of one adds up to its one element (`reveal_with_fuel(helper, 2)`), in a file apart:
+where the `broadcast use` shares a file with the lemma or with the `value_objects!` it reads, Verus
+refuses it as `found a cyclic self-reference in a definition`.
+
+What Verus says where a proof by hand fails (a lemma of the frame called where its `requires` does
+not hold, a quantifier without a trigger, an equality of two collections left unstated, a resource
+limit) is in [Where Verus refuses a domain](failures.md#a-proof-by-hand).

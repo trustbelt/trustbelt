@@ -1,0 +1,19 @@
+```
+$ trustbelt explain --help
+Print one rule with a case it accepts and a case it rejects, or every form of a block.
+
+For a block (`value_objects`, `aggregate`, `command`, `bounded_context`, `part` for a part of a bounded context, `scenario`): what it is for, the block whole as `trustbelt new` writes it, each of its fields in order with what it decides and how it is written, and every other form of it, each one the block's own macro expands.
+
+Usage: trustbelt explain <RULE|BLOCK>
+
+Arguments:
+  <RULE|BLOCK>
+          The rule, as `trustbelt rules` names it, or the block. Example: wildcards, aggregate
+          
+          [possible values: unparsed, unverified, blocks, taken, conditions, escapes, hidden, wildcards, literals, inside, named, reached, known, parts, unstated, manifest, declared, plain, patches, provenance, macros, value_objects, aggregate, command, bounded_context, part, scenario]
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+```

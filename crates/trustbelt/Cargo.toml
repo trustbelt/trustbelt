@@ -1,0 +1,53 @@
+[package]
+name = "trustbelt"
+description = "Command-line tool of the TrustBelt framework: installs the pinned Verus, proves the workspace, and checks domain crates against the framework's rules"
+version = "0.0.2"
+edition.workspace = true
+repository.workspace = true
+license.workspace = true
+readme = "README.md"
+# What needs the repository it is developed in, names its example domains, or tests the frame's
+# macros, is not published.
+exclude = [
+    "tests/copies/",
+    "tests/diagrams.rs",
+    "tests/documents.rs",
+    "tests/examples.rs",
+    "tests/mistakes.rs",
+    "tests/mistakes.txt",
+    "tests/matrix/",
+    "tests/promises.rs",
+    "tests/scale.rs",
+    "tests/spans.rs",
+]
+keywords = ["framework", "verus", "verification", "scaffold"]
+categories = ["command-line-utilities", "development-tools"]
+publish = true
+
+[[bin]]
+name = "trustbelt"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "=1.0.104"
+cargo_metadata = "=0.23.1"
+clap = { version = "=4.6.8", features = ["derive"] }
+proc-macro2 = { version = "=1.0.107", default-features = false, features = ["span-locations"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+sha2 = "=0.11.1"
+tempfile = "=3.27.0"
+# The frame's own expansion of the blocks, so that the rules read what each block becomes.
+trustbelt-dsl = { path = "../trustbelt-dsl", version = "0.0.1" }
+toml_edit = { version = "=0.25.19", default-features = false, features = ["parse", "display"] }
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+verus_syn = { version = "=0.0.0-2026-11-01-0251", features = ["full", "parsing", "printing", "visit"] }
+verusfmt = { version = "=0.7.4", default-features = false }
+walkdir = "=2.5.0"
+zip = { version = "=9.7.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+trycmd = "=1.2.1"
+
+[lints.rust]
+unsafe_code = "forbid"

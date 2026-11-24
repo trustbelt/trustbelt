@@ -1,0 +1,17 @@
+```
+$ trustbelt new --help
+Write a new domain crate that passes every gate as written: `<name>-domain`, in `<name>/domain` under the current directory.
+
+One aggregate of two states, one external command with its event and its error, the bounded context, named for `<name>`, and a scenario from `initial`, each with its doc comments; every other name is a placeholder to rename. Its manifest sets `[package.metadata.verus] verify = true`; the crate is added to the workspace's members and its document (`DOMAIN.md`, `DOMAIN/`) written. Everything is written, or nothing. The workspace must hold the frame, `trustbelt-domain` and `trustbelt-macros`, among its members: their crates are not published yet, so outside a checkout of the TrustBelt repository no workspace can.
+
+Usage: trustbelt new <NAME>
+
+Arguments:
+  <NAME>
+          The bounded context, in small words joined by `-`. Example: desk
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+```

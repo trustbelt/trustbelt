@@ -1,0 +1,38 @@
+# TrustBelt
+
+A framework for business applications in Rust, built for teams where agents write the code. The
+business is described in a domain layer proved with [Verus](https://github.com/verus-lang/verus);
+every technology around it stays your choice.
+
+**Status: early.**
+
+| Built and verified | Not built |
+|---|---|
+| the frame, the five blocks a domain is written in, and the unit of work that carries a command out | a real store |
+| four example domains | delivery of the outbox and of commands put off |
+| the document generated from each domain's blocks (`DOMAIN.md`, `DOMAIN/`) | the application layer and the adapters |
+| the command-line tool (not published), and the conformance run, `Memory` against itself | |
+
+```sh
+cargo run -q -p trustbelt -- setup      # the pinned Verus, once
+cargo run -q -p trustbelt -- new desk   # a new domain crate, desk-domain, that passes every gate
+cargo run -q -p trustbelt -- check      # format, the rules, Clippy, the document, the tests, Verus
+```
+
+- [docs/start.md](docs/start.md): start here, from nothing to a domain that passes
+- [skills/trustbelt-domain](skills/trustbelt-domain/SKILL.md): the skill an agent follows to
+  write a domain, with every form of the blocks
+- [docs/index.md](docs/index.md): the approach and the architecture
+- [docs/domain.md](docs/domain.md): the domain layer
+- [docs/conformance.md](docs/conformance.md): the conformance run, and how a store's author uses it
+- [docs/writing-a-store.md](docs/writing-a-store.md): what a store promises, for the author of an adapter
+- [BACKLOG.md](BACKLOG.md): what is open and what is planned
+
+| Example | Read it for |
+|---|---|
+| the shop ([`example/shop`](example/shop/domain/src/lib.rs), [its document](example/shop/domain/DOMAIN.md)) | read it first: one of everything |
+| the lender ([`example/lender`](example/lender)) | a crate of several files, a context in parts, facts across aggregates |
+| the pair ([`example/pair`](example/pair)) | two bounded contexts that share values |
+| the tool hire ([`example/grammar`](example/grammar/domain/src/lib.rs)) | not to read through: the forms `trustbelt explain` quotes that no other example writes (`attempt`, `later .. because`, a chain with an attempt) |
+
+Licensed under the Apache License, Version 2.0: [LICENSE](LICENSE), [NOTICE](NOTICE).

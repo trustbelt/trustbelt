@@ -1,0 +1,92 @@
+# Start here
+
+TrustBelt is a framework for business applications in Rust, built for teams where agents write
+the code. The business lives in a domain crate written in five blocks, each a field-by-field
+statement of what the business does, with nothing left to a default. Each block writes the
+implementations of the frame's traits, and Verus proves them, so a change that breaks a rule of
+the business does not verify. A person reads the blocks, or the document generated from them, and
+reviews the statements, not the code under them. Everything around the domain, the store, the
+web, the queue, stays the user's choice.
+
+An agent that writes a domain reads the skill first:
+[`skills/trustbelt-domain/SKILL.md`](../skills/trustbelt-domain/SKILL.md).
+
+## 1. Install
+
+The frame's crates are not published yet, so a domain is written in a checkout of this
+repository. It needs `rustup`, and a network connection once. The tool is run as `cargo run -q -p
+trustbelt --`, written `trustbelt` below.
+
+```sh
+trustbelt setup    # the pinned Verus into ~/.trustbelt, checked by sha256, and the pinned toolchain
+```
+
+## 2. A new domain
+
+```sh
+trustbelt new desk               # writes desk/domain, the crate desk-domain, and adds it to the workspace
+trustbelt check -p desk-domain   # the six gates on it: all pass, Verus included
+```
+
+It holds one aggregate of two states, one external command with its event and its error, the
+bounded context, `Desk`, and a scenario that starts from nothing, each with its doc comment, and
+its document, `DOMAIN.md` and `DOMAIN/item.md`. Every name but `Desk` is a placeholder: rename it
+to what the business calls it.
+
+## 3. The five blocks
+
+| Block | What it is for | Its forms |
+|---|---|---|
+| `value_objects!` | every number and text the domain holds, each a type with a name: no bare `u64`, `bool` or `String` anywhere else | `trustbelt explain value_objects` |
+| `aggregate!` | an aggregate: its states, what each holds and its invariant, and which states may follow which | `trustbelt explain aggregate` |
+| `command!` | a command: each event with its arrow from a state to a state, each error, the decision, and an example of each event and error | `trustbelt explain command` |
+| `bounded_context!` | the tables of aggregates, who may send each command, the policy of each event, what each state waits for, the invariants across aggregates; in parts for a large context | `trustbelt explain bounded_context`, `trustbelt explain part` |
+| `scenario!` | one command carried out in a stated context, and all that comes of it, proved: the domain's tests | `trustbelt explain scenario` |
+
+`trustbelt explain <block>` prints the block whole, each field in order with what it decides, and
+every other form.
+
+## 4. The loop
+
+1. Edit a block: one change, said in the business's words, with a doc comment on what you add.
+2. `trustbelt fmt`, then `trustbelt document -p desk-domain --write`, and read `DOMAIN.md`: it is
+   what a reviewer reads. The gate `document` stands before the tests and Verus, so the document
+   is written again before every `check`.
+3. `trustbelt check -p desk-domain`.
+4. Read the first message. It stands at your line, in the words of the blocks, and says what to
+   write. A rule's message names the rule: `trustbelt explain <rule>` shows a case it accepts and
+   one it rejects. Fix it, and go back to step 2.
+5. A change is done when `trustbelt check` ends `check: all 6 gates passed`.
+
+Never weaken a statement to make a proof pass: an invariant, a decision, an example or a scenario
+that stands in the way is a result to report, not to edit.
+
+## 5. A worked example
+
+[A buyer cancels an order](domain.md#a-worked-example-a-buyer-cancels-an-order) adds a command to
+the shop step by step, with what the tool says at each step. A test replays it on a copy of the
+repository, so it is what the tool prints today.
+
+## 6. When a proof is needed
+
+Mostly never: the block writes the proof of an external command whose row in `commands` names no
+lemma, as for one none of whose events issues anything at once. A command whose event issues
+another command at once (`now`, `attempt`) needs a lemma by hand, named in its row after `proved
+by`: [Writing a proof](proofs.md), with two templates.
+
+## 7. When Verus refuses
+
+Its message stands at your line and says what it means. [Where Verus refuses a
+domain](failures.md) has a row for every obligation: what you wrote, where Verus points, what it
+says, what it means and what to do. `trustbelt verify --explain -p desk-domain` opens a failed
+condition into its parts.
+
+The rest: [the domain layer](domain.md) says what each block becomes and what Verus proves of it,
+and [the index](index.md) the approach and the architecture. The examples:
+
+| Example | Read it for |
+|---|---|
+| the shop (`example/shop`) | read it first: one of everything |
+| the lender (`example/lender`) | a crate of several files, a context in parts, facts across aggregates |
+| the pair (`example/pair`) | two bounded contexts that share values |
+| the tool hire (`example/grammar`) | not to read through: the forms `trustbelt explain` quotes that no other example writes (`attempt`, `later .. because`, a chain with an attempt) |

@@ -1,0 +1,17 @@
+[package]
+name = "pair-values"
+description = "The values two bounded contexts of the example share: a customer, an order's number and a sum of money"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros = { path = "../../../crates/trustbelt-macros" }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["crates/trustbelt", "crates/trustbelt-conformance", "crates/trustbelt-domain", "crates/trustbelt-dsl", "crates/trustbelt-macros", "example/shop/conformance", "example/shop/domain", "example/grammar/domain", "example/lender/domain", "example/lender/conformance", "example/pair/values", "example/pair/ordering", "example/pair/billing"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+repository = "https://github.com/trustbelt/trustbelt"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+trustbelt-domain = { path = "crates/trustbelt-domain", version = "0.0.1" }
+vstd = "=0.0.0-2026-11-01-0251"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(verus_only)", "cfg(verus_keep_ghost)", "cfg(verus_keep_ghost_body)"] }
+
+[workspace.lints.clippy]
+# Nothing in this project is decided by a default, so a type with `new` gets no `Default`.
+new_without_default = "allow"
+
+[workspace.metadata.trustbelt.verus]
+release = "0.2026.11.02.8bf68ee"
+toolchain = "1.99.1"
+# The vstd that release proves with; the lockfile must hold it, from crates.io with a checksum.
+vstd = "0.0.0-2026-11-01-0251"
+
+[workspace.metadata.trustbelt.verus.sha256]
+arm64-linux = "bc28850dd5efd1679a4cf4ffd3309921c3523c69fa4757079e5d12d4122d400d"
+arm64-macos = "3086974d1afebf8b9f6fee2939b626486a12248c0dab528b9262ea652b863326"
+arm64-win = "736715248fd3a3299a837bc41a4d12b8006cec61d443baf542dbf04acdd8a8b6"
+x86-linux = "f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c"
+x86-macos = "c43dc9bac0a35a7551ffd56c838abe6145b85867b50506200631eccf221acd2e"
+x86-win = "221f471d5925c4b55362cbd20a1bb15333338962902c2283b3f2b4d4c8930456"
+
+# verusfmt, which the format gate and `trustbelt expand` run, is built optimised in the dev profile
+# too: unoptimised, it took a minute to format what the shop's blocks become.
+[profile.dev.package.verusfmt]
+opt-level = 3
+
+[profile.dev.package.pest]
+opt-level = 3
+
+[profile.dev.package.pretty]
+opt-level = 3
+

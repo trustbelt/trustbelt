@@ -1,0 +1,926 @@
+aggregate: a field left out (terminal)
+    `aggregate!` (line 62): `aggregate!` for `Order` has no `terminal` here, where `steps left` is written: `terminal` is left out, or written after `steps left`. `terminal` holds the terminal states of the aggregate, a process: where it ends, each staying as it is; `none` when it is not a process; write it here, for example: terminal: Paid | Closed, Nothing is left out and nothing is by default: every field is written, in this order: `handles`, `initial`, `terminal`, `steps left`, `may become`; `steps left` only for a process, not after `terminal: none`
+
+aggregate: fields out of order (steps left before terminal)
+    `aggregate!` (line 62): `aggregate!` for `Order` has no `terminal` here, where `steps left` is written: `terminal` is left out, or written after `steps left`. `terminal` holds the terminal states of the aggregate, a process: where it ends, each staying as it is; `none` when it is not a process; write it here, for example: terminal: Paid | Closed, Nothing is left out and nothing is by default: every field is written, in this order: `handles`, `initial`, `terminal`, `steps left`, `may become`; `steps left` only for a process, not after `terminal: none`
+
+aggregate: a field twice (initial)
+    `aggregate!` (line 62): `aggregate!` for `Order` has no `terminal` here, where `initial` is written a second time: each field is written once. `terminal` holds the terminal states of the aggregate, a process: where it ends, each staying as it is; `none` when it is not a process; write it here, for example: terminal: Paid | Closed, Nothing is left out and nothing is by default: every field is written, in this order: `handles`, `initial`, `terminal`, `steps left`, `may become`; `steps left` only for a process, not after `terminal: none`
+
+aggregate: a state declared twice
+    `aggregate!` (line 62): `Closed` is written twice in the states of `Order`: write each once; nothing written is dropped or merged without a word
+
+aggregate: a state without a doc comment
+    `aggregate!` (line 62): `aggregate!`: the state `Closed` has no doc comment. The document generated from the blocks (`trustbelt document`, `DOMAIN.md`) names it, and a reader needs a true sentence about it: write above it what it is or what it does, as the shop does: /// Waits for the member to accept the price until its due day. Quoted { member: MemberId, price: Money, due: Day } invariant price <= Money::LIMIT refuses { member: MemberId(1), price: Money(2000000), due: Day(1) }, Nothing is by default: a doc comment is written for every aggregate, state, command (in its `command!` and in `commands`), event, error, actor, request, thing waited for, invariant, scenario and value type, and for the bounded context and each of its parts.
+
+aggregate: initial names no state
+    `aggregate!` (line 62): `initial` writes `Placed`, and `Order` has no state `Placed`: its states are `NotPlaced`, `Open`, `Paid` and `Closed`
+
+aggregate: a state left out of steps left
+    `aggregate!` (line 62): `steps left` of `Order` says nothing of the state `NotPlaced`: every state that is not terminal is named, as in `NotPlaced => ..`
+
+aggregate: a row of may become twice
+    `aggregate!` (line 62): `may become` names the way from `Open` to `Paid` twice: each way stands in one row; delete it from this one
+
+aggregate: a binding of may become reads no field of its state
+    `aggregate!` (line 62): this row reads `after.tries`, and `Open` of `Order` holds no `tries`: it holds `buyer`, `address`, `lines`, `attempts`
+
+aggregate: an invariant without refuses
+    `aggregate!` (line 62): the state `Open` states an invariant and gives no value it refuses: write a value of `Open` that breaks it after the invariant, `refuses` and the value's fields, as in Quoted { member: MemberId, price: Money, due: Day } invariant price <= Money::LIMIT refuses { member: MemberId(1), price: Money(2000000), due: Day(1) }, Verus proves that the invariant refuses it, so an invariant that refuses nothing of its state does not verify
+
+aggregate: a field of a state with a bare bool
+    `aggregate!` (line 62): the field `rush` of the state `Open` is of the bare type `bool`: a field holds a value of the domain, with a name that says what it means. A `bool` says yes or no and not what either means: declare in `value_objects!` a choice whose variants name each case, as the shop's `Payment { Succeeded, Failed }` names the answers to a payment; and write `rush: Rush` here, with the name you declare
+
+aggregate: a field of a state with a String
+    `aggregate!` (line 62): the field `address` of the state `Open` is of the bare type `String`: a field holds a value of the domain, with a name that says what it means. A text has a type of its own, which a domain stores and compares and never looks into: declare it in `value_objects!`, `Address(Text);`, as the shop's `Address(Text);`; and write `address: Address` here, with the name you declare
+
+aggregate: a field of a state with a Vec
+    `aggregate!` (line 62): the field `lines` of the state `Open` is of the bare type `Vec`: a field holds a value of the domain, with a name that says what it means. A list has a type of its own, with the most it holds and the operations the frame proves (`with`, `all`, `any`, `sum`, ..): declare it in `value_objects!`, `Lines(List<..>, at most 10);`, as the shop's `Lines(List<Line>, at most 10);`, holding a value of the block; and write `lines: Lines` here, with the name you declare
+
+aggregate: a field of a state with a HashMap
+    `aggregate!` (line 62): the field `lines` of the state `Open` is of the bare type `HashMap`: a field holds a value of the domain, with a name that says what it means. A domain holds no map: a table of the bounded context holds aggregates by their key (`orders: Order by OrderId`), and a value that pairs a few keys with values is a list of records, `Prices(List<Price>, at most 10);` with `Price { item: ItemId, amount: Money }`; and write `lines: Lines` here, with the name you declare
+
+aggregate: handles a command that is not declared
+    `Order` names `Refund` in `handles`, and no `command!` of this crate is `Refund`: write the command, `command! { /// What it does. Refund { .. } changes Order; .. }`, or take it out of `handles`
+
+aggregate: handles a command that changes another aggregate
+    `Order` names `Pack` in `handles`, and `Pack` changes `Parcel`: take it out of `handles` of `Order`, or write `Pack { .. } changes Order;`
+
+aggregate: an invariant that refuses nothing
+    error: the value `refuses` writes for `Open` keeps the invariant of `Open`: write a value of `Open` that the invariant refuses; an invariant no value breaks says nothing, and is deleted with its `refuses`
+
+aggregate: a state left out of may become (2)
+    `aggregate!` (line 93): `may become` of `Parcel` says nothing of the state `Packed`: write what an aggregate in it may become, as in `Packed => itself,`, or name `Packed` in `terminal`, where it may become only itself
+
+value_objects: a value declared twice
+    `OrderId` is declared here by `value_objects!`, and by `value_objects!` at example/shop/domain/src/lib.rs:19: Rust tells the two apart by their modules, but the rules, `trustbelt expand` and the document know a block by its name, so one would be read for the other and the document would show only one. Each name is declared by one block of the crate: give this one a name of its own (`OrderId` stays with the block at example/shop/domain/src/lib.rs:19), or delete the block that is not meant
+
+value_objects: a value without a doc comment
+    `value_objects!` (line 17): `value_objects!`: the value type `ItemId` has no doc comment. The document generated from the blocks (`trustbelt document`, `DOMAIN.md`) names it, and a reader needs a true sentence about it: write above it what it is or what it does, as the shop does: /// How many attempts to pay are left. Attempts(u8) { .. } Nothing is by default: a doc comment is written for every aggregate, state, command (in its `command!` and in `commands`), event, error, actor, request, thing waited for, invariant, scenario and value type, and for the bounded context and each of its parts.
+
+value_objects: a number that wraps a bool
+    `value_objects!` (line 17): `Gift(bool)` wraps a `bool`, which says yes or no and not what either means: write `Gift` as a choice whose variants name each case, as the shop's `Payment { Succeeded, Failed }` names the answers to a payment
+
+value_objects: a text that wraps a String
+    `value_objects!` (line 17): `Address(String)` wraps text of Rust: a text of the domain wraps the frame's own, which it stores and compares and never looks into, `Address(Text);`
+
+value_objects: a list without its bound
+    `value_objects!` (line 17): a list states the most it holds, so that its code can neither overflow nor run without end: write `Lines(List<Line>, at most 10);`, with the most it may hold, at most 32
+
+value_objects: an operation that gives a bare integer
+    `value_objects!` (line 17): `left` gives the bare type `u8`: an operation gives `bool` for a condition (`fn at_least_one(self) -> bool`), `nat` or `int` for a measure, a formula only (`fn count(self) -> nat`), or a value of `value_objects!` (`fn one_fewer(self) -> Attempts`, or a choice or a record of the block). Write one of these: `fn left(..) -> Attempts` gives a value of this number, `-> nat` a measure
+
+value_objects: an operation that can overflow
+    error: possible arithmetic underflow/overflow
+
+value_objects: a name a block takes (OrderEvent)
+    `OrderEvent` is the choice `OrderEvent` of `value_objects!`, which `value_objects!` writes here, and `aggregate!` `Order` at example/shop/domain/src/lib.rs:68 takes this name: it writes the enum of the events of `Order` under it, at the top of the module, so rustc would report the name defined twice, at the block, with no word on why; give yours another name, or rename the aggregate `Order`. For example, the shop's `aggregate!` `Order` writes `OrderEvent` and `OrderInvariant`, and nothing else of the shop is called so
+
+value_objects: a name a block takes (Actor)
+    `Actor` is the choice `Actor` of `value_objects!`, which `value_objects!` writes here, and `bounded_context!` `Shop` at example/shop/domain/src/lib.rs:201 takes this name: it writes the enum of the actors of `Shop`, which every bounded context writes under it, at the top of the module, so rustc would report the name defined twice, at the block, with no word on why; give yours another name. For example, the grammar example's command to ask for a tool is `Ask`, since every `bounded_context!` writes `Request`
+
+value_objects: an aggregate's name declared again
+    `Order` is declared here by `aggregate!`, and by `value_objects!` at example/shop/domain/src/lib.rs:62: Rust tells the two apart by their modules, but the rules, `trustbelt expand` and the document know a block by its name, so one would be read for the other and the document would show only one. Each name is declared by one block of the crate: give this one a name of its own (`Order` stays with the block at example/shop/domain/src/lib.rs:62), or delete the block that is not meant
+
+value_objects: a constant with a bare number past its integer
+    `value_objects!` (line 17): `THREE` of `Attempts` stands for 300, which a `u8` does not hold: its numbers are 0 to 255; write a number in that range, or let `Attempts` wrap a wider integer
+
+command: a field left out (errors)
+    `command!` (line 139): `command!` for `RecordPayment` has no `errors` here, where `decide` is written: `errors` is left out, or written after `decide`. `errors` holds the reasons to reject the command, or `none` when its decision never rejects it; write it here, for example: errors: none, or errors { NothingOrdered, MoreThanOwed { owed: Paise }, } Nothing is left out and nothing is by default: every field is written, in this order: `events`, `errors`, `decide`, `examples`
+
+command: fields out of order (decide before errors)
+    `command!` (line 177): `command!` for `Pack` has no `errors` here, where `decide` is written: `errors` is left out, or written after `decide`. `errors` holds the reasons to reject the command, or `none` when its decision never rejects it; write it here, for example: errors: none, or errors { NothingOrdered, MoreThanOwed { owed: Paise }, } Nothing is left out and nothing is by default: every field is written, in this order: `events`, `errors`, `decide`, `examples`
+
+command: a field twice (events)
+    `command!` (line 177): `command!` for `Pack` has no `errors` here, where `events` is written a second time: each field is written once. `errors` holds the reasons to reject the command, or `none` when its decision never rejects it; write it here, for example: errors: none, or errors { NothingOrdered, MoreThanOwed { owed: Paise }, } Nothing is left out and nothing is by default: every field is written, in this order: `events`, `errors`, `decide`, `examples`
+
+command: changes an aggregate not declared
+    `Pack` changes `Parcels`, and no `aggregate!` of this crate is `Parcels`: a command changes one aggregate of the crate, one of `Order` and `Parcel`; write it after `changes`, as in `Pack { .. } changes Order;`
+
+command: a field of an undeclared type
+    the field `payment` of the command `RecordPayment` is of type `PaymentAnswer`, which no `value_objects!` of this crate declares, nor a crate of shared values it depends on: a field holds a value of the domain. Declare `PaymentAnswer` in `value_objects!`, as a choice (`PaymentAnswer { Succeeded, Failed }`), a number (`PaymentAnswer(u64);`) or a record (`PaymentAnswer { amount: Paise }`), with a doc comment; or, if you meant the value `Payment`, write `payment: Payment`
+
+command: a field with a bare bool
+    `command!` (line 139): the field `succeeded` of the command `RecordPayment` is of the bare type `bool`: a field holds a value of the domain, with a name that says what it means. A `bool` says yes or no and not what either means: declare in `value_objects!` a choice whose variants name each case, as the shop's `Payment { Succeeded, Failed }` names the answers to a payment; and write `succeeded: Succeeded` here, with the name you declare
+
+command: an event written on two lines with two doc comments
+    `command!` (line 139): `command!`: the event `ClosedOnLastAttempt` has its doc comment on its first line; a doc comment on a later line of it would be lost: delete this one, or move what it says into the first
+
+command: an error declared twice
+    `command!` (line 110): `NothingOrdered` is written twice in `errors` of `PlaceOrder`: write each once; nothing written is dropped or merged without a word
+
+command: an event without a doc comment
+    `command!` (line 177): `command!`: the event `Packed` has no doc comment. The document generated from the blocks (`trustbelt document`, `DOMAIN.md`) names it, and a reader needs a true sentence about it: write above it what it is or what it does, as the shop does: /// The payment succeeded. Paid: Open => Paid, Nothing is by default: a doc comment is written for every aggregate, state, command (in its `command!` and in `commands`), event, error, actor, request, thing waited for, invariant, scenario and value type, and for the bounded context and each of its parts.
+
+command: decide leaves a state out
+    `decide` of `RecordPayment` says nothing of `Closed`, a state of `Order`: the decision is written for every state, so write a row for it, `Closed => nothing,`, or name it in a row of several states, `Open | Closed => nothing,`
+
+command: decide of a command that changes names the initial state
+    `decide` of `RecordPayment` names `NotPlaced`: `RecordPayment` changes `Order`, and the frame rejects it where no `Order` stands under its key; one that stands there is never in `NotPlaced`, the state `initial` gives, since no arrow leads back to it; delete `NotPlaced` from this row, `Paid | Closed => nothing,`; the block writes the arm of the initial state, which is never read
+
+command: an arrow of a command that changes starts from the initial state
+    the arrow of `ClosedOnLastAttempt` starts from `NotPlaced`: `RecordPayment` changes `Order`, and the frame rejects it where no `Order` stands under its key; one that stands there is never in `NotPlaced`, the state `initial` gives, since no arrow leads back to it; start it from a state an aggregate stands in, or let a command that `creates` `Order` give it
+
+command: an example of a command that changes is given the initial state
+    the example of `Paid` is given `NotPlaced`: `RecordPayment` changes `Order`, and the frame rejects it where no `Order` stands under its key; one that stands there is never in `NotPlaced`, the state `initial` gives, since no arrow leads back to it; give it a state an aggregate stands in
+
+command: decide names a state twice
+    `command!` (line 139): `decide` names the state `Closed` twice: each state is decided in one row; delete it from this one, or merge the two rows
+
+command: decide with a wildcard arm
+    `command!` (line 139): `command!`, in a row of `decide` of `RecordPayment`: write a state, such as `Open(order)` or `Paid`, not `_`. For example: Open(order) => if command.payment == Payment::Succeeded { Paid } else { nothing },
+
+command: decide names a state not of its aggregate
+    `decide` of `RecordPayment` names `Shipped`, and `Order` has no state `Shipped`: its states are `NotPlaced`, `Open`, `Paid` and `Closed`; write one of them, or declare `Shipped` in `aggregate!` `Order`
+
+command: decide binds a state that holds nothing
+    `command!` (line 139): a row of several states holds for each of them, and binds one name in each, or none: `Paid` binds `paid` and `Closed` binds nothing. Write the same name in each, as in Requested(booking) | Quoted(booking) => if command.today > booking.due { Expired } else { nothing }, or give `Closed` a row of its own
+
+command: decide reads a field the command does not have
+    `decide` of `RecordPayment` reads `command.answer`, and the command `RecordPayment` has no `answer`: its fields are `payment`
+
+command: decide reads a field the state does not hold
+    `decide` of `RecordPayment` reads `order.tries`, and `Open` of `Order` holds no `tries`: it holds `buyer`, `address`, `lines` and `attempts`
+
+command: decide rejects with an error not declared
+    `command!` (line 110): `NoLines` is not an error of `PlaceOrder`; its errors are `NothingOrdered`
+
+command: decide gives an event not declared
+    `command!` (line 177): `Wrapped` is not an event of `Pack`; its events are `Packed`. a decision ends in an event (`Paid`), in `nothing`, or in `reject` with an error (`reject NothingOrdered`, `reject MoreThanOwed { owed: loan.outstanding }`); it branches with `if .. else ..` and `match`
+
+command: a bare number in decide
+    `1` is a bare number in a block; every number of a domain has a type and a name in `value_objects!`: declare a constant there (`Attempts(u8) { const THREE = 3; }`) and write `Attempts::THREE` here, or an operation of the value (`attempts.more_than_one()`)
+
+command: a value taken apart with .0 in decide
+    `.0` takes a value apart outside `value_objects!`, where its number would mix with others of another meaning; write what you need of it as an operation of the value in `value_objects!` (`fn count(self) -> nat { self }`), and call it here
+
+command: a number built from a bare number in decide
+    `1` is a bare number in a block; every number of a domain has a type and a name in `value_objects!`: declare a constant there (`Attempts(u8) { const THREE = 3; }`) and write `Attempts::THREE` here, or an operation of the value (`attempts.more_than_one()`)
+
+command: a text looked into in decide
+    error[E0599]: no method named `is_empty` found for struct `Address` in the current scope
+
+command: unwrap in decide
+    error[E0599]: no method named `first` found for struct `Lines` in the current scope
+
+command: an event without an example
+    `command!` (line 139): the arrow of `FailedWithAttemptsLeft` has no example: write an aggregate and a command that walk it in `examples`, as in `FailedWithAttemptsLeft: given <a value of Open>, when RecordPayment { .. };`; an arrow nothing walks is deleted
+
+command: an error without an example
+    `command!` (line 110): the error `NothingOrdered` has no example: write an aggregate and a command that give it in `examples`, as in `reject NothingOrdered: given <state>, when PlaceOrder { .. };`; an error no input gives is deleted
+
+command: an example with a field the command does not have
+    the example of `Packed` gives `Pack` a field `quickly`, and the command `Pack` has no `quickly`: its fields are none, `Pack { }`
+
+command: an example that leaves a field of the state out
+    the example of `FailedWithAttemptsLeft` writes `Open` without `lines`, which `Open` of `Order` holds: a value of it gives each of its fields, `Open { buyer: .., address: .., lines: .., attempts: .. }`
+
+command: an example that does not walk its arrow
+    error: the example of `ClosedOnLastAttempt` does not walk its arrow: `decide`, given the aggregate and the command the example writes, does not give `ClosedOnLastAttempt` from `Open` to `Closed`; write an example that does, or change `decide`
+
+command: an arrow that breaks an invariant
+    error: the arrow of `Placed` from `NotPlaced` builds a value of `Open` that breaks the invariant of `Open`: write the arrow so that what it builds keeps that invariant, or reject in `decide` the commands that would break it
+
+command: an arrow that leads elsewhere, so a state is not reached
+    nothing reaches the state `Packed` of `Parcel`: `initial` builds `NotPacked`, and no arrow of a command that changes `Parcel` leads to `Packed`; write the event that leads there, or delete the state
+
+command: an arrow out of a terminal state
+    the arrow of `ClosedOnLastAttempt` leads from `Paid`, a terminal state of `Order` (`aggregate!` at example/shop/domain/src/lib.rs:62), which may become only itself, as it is: a process takes no further event there; start the arrow at a state that is not terminal, or take `Paid` out of `terminal`
+
+command: a list past its bound in an example
+    `Lines([..])` in example data writes 11 elements, and `Lines` holds at most 10: the list `with` makes holds no more, and the domain reads no more of one that arrives longer, so Verus would read the first 10; write at most 10 elements, or raise the most `Lines` holds in `value_objects!` (`Lines(List<..>, at most 11);`)
+
+command: an arrow not in may become (2)
+    the arrow of `ClosedOnLastAttempt` leads from `Open` to `NotPlaced`, and `may become` of `Order` (`aggregate!` at example/shop/domain/src/lib.rs:62) has no way from `Open` to `NotPlaced`: from `Open` an aggregate may become `Open`, `Paid` and `Closed`; lead the arrow to one of them, or, if `Order` may go there, add the way to `may become`, `Open => NotPlaced,`
+
+aggregate: an arrow may become has no way for
+    the arrow of `Packed` leads from `NotPacked` to `Packed`, and `may become` of `Parcel` (`aggregate!` at example/shop/domain/src/lib.rs:93) has no way from `NotPacked` to `Packed`: from `NotPacked` an aggregate may become `NotPacked`; lead the arrow to one of them, or, if `Parcel` may go there, add the way to `may become`, `NotPacked => Packed,`
+
+context: identifiers written, which the frame names
+    `bounded_context!` (line 196): `identifiers` is not written: the frame names every command with its own `store::CommandId`, a number of up to 128 bits that an actor sends (as wide as a UUID) or the answer to a request, so a context declares nothing for it. Delete `identifiers: ..,`; `commands` follows `actors`, for example: commands { external RecordPayment(id) on orders, sent by PaymentProvider, facts: none, shown by a_paid_order_is_packed_in_the_same_unit_of_work; }
+
+context: fields out of order (requests before commands)
+    `bounded_context!` (line 196): `bounded_context!` for `Shop` has no `commands` here, where `requests` is written: `commands` is left out, or written after `requests`. `commands` holds each command in one row: `external` (it starts a chain) or `internal` (only a reaction issues it), its key by name, the table it changes (`on`) or creates an aggregate in (`creates`); an external command then says who sends it, its fact (`facts:`, a condition or `none`), the lemma that proves it where the proof is written by hand, and the scenario that shows it; or `none`; write it here, for example: commands { external RecordPayment(id) on orders, sent by PaymentProvider, facts: none, shown by a_paid_order_is_packed_in_the_same_unit_of_work; } Nothing is left out and nothing is by default: every field is written, in this order: `actors`, `commands`, `requests`, `waiting`, `policies`, `invariants`
+
+context: parts: none in a context of one block
+    `bounded_context!` (line 196): `parts: none` protects nothing: a context written in this block alone writes no `parts`, and a part that no `parts` names is refused; delete `parts: none,`
+
+context: a table of an aggregate not declared
+    the table `refunds` holds `Refund`, and no `aggregate!` of this crate is `Refund`: a table holds an aggregate of the crate, one of `Order` and `Parcel`; declare it, `aggregate! { /// What it is. Refund { .. } handles: .., .. }`, or hold another, `refunds: <aggregate> by OrderId,`
+
+context: a table twice
+    `bounded_context!` (line 196): `parcels` is written twice in the fields of `Shop`: write each once; nothing written is dropped or merged without a word
+
+context: a table keyed by a bare integer
+    `bounded_context!` (line 196): the key of the table `parcels` is of the bare type `u64`: a key is a value of the domain, with a name that says what it names. A bare `u64` says nothing of what it counts and mixes with every other number: declare a number in `value_objects!`, `ParcelId(u64);`; and write `parcels: Parcel by ParcelId`
+
+context: an actor declared twice
+    `bounded_context!` (line 196): `PaymentProvider` is written twice in `actors`: write each once; nothing written is dropped or merged without a word
+
+context: an actor without a doc comment
+    `bounded_context!` (line 196): `bounded_context!`: the actor `PaymentProvider` has no doc comment. The document generated from the blocks (`trustbelt document`, `DOMAIN.md`) names it, and a reader needs a true sentence about it: write above it what it is or what it does, as the shop does: /// Records the answer to each attempt to pay. PaymentProvider, Nothing is by default: a doc comment is written for every aggregate, state, command (in its `command!` and in `commands`), event, error, actor, request, thing waited for, invariant, scenario and value type, and for the bounded context and each of its parts.
+
+context: a command not routed
+    `bounded_context!` (line 196): `Pack` is not a command of `Shop`: `now` names one of its internal commands (it declares none), or declare it in `commands`, `internal Pack(id) on <table>;`
+
+context: a command routed twice
+    `bounded_context!` (line 196): `Pack` is written twice in `commands`: write each once; nothing written is dropped or merged without a word
+
+context: a command routed to a table of another aggregate
+    `Pack` changes `Parcel`, and `orders` holds `Order`: a command goes to a table of the aggregate it changes; route it to `parcels`, `.. creates parcels`
+
+context: an external command sent by nobody (sent by left out)
+    `bounded_context!` (line 196): the external command `RecordPayment` says who may send it after its table: `, sent by PaymentProvider`. The row of an external command says, after its table and in this order, who sends it (`sent by`), what it says of other aggregates (`facts:`, a condition or `none`), the lemma written by hand that proves it where the block does not (`proved by`), and the scenario that shows it carried out (`shown by`): commands { external PlaceOrder(id) creates orders, sent by Buyer(command.buyer), facts: none, shown by an_order_is_placed_and_its_payment_asked_for; external RecordPayment(id) on orders, sent by PaymentProvider, facts: none, proved by lemma_recording_a_payment_keeps_the_invariants, shown by a_paid_order_is_packed_in_the_same_unit_of_work; internal Pack(id) creates parcels; }
+
+context: an external command that does not say its facts (facts left out)
+    `bounded_context!` (line 196): the external command `RecordPayment` does not say what it says of other aggregates: after who sends it, write its fact, a condition over the command and the tables that the unit of work checks before any decision (`, facts: (command.membership == Membership::Member) == match members.get(command.member) { Some(Joined) => true, Some(NotJoined) | None => false }`), or `, facts: none` where it says nothing of them. Nothing else finds a fact left out: Verus finds one only where an invariant of the context states the rule. The row of an external command says, after its table and in this order, who sends it (`sent by`), what it says of other aggregates (`facts:`, a condition or `none`), the lemma written by hand that proves it where the block does not (`proved by`), and the scenario that shows it carried out (`shown by`): commands { external PlaceOrder(id) creates orders, sent by Buyer(command.buyer), facts: none, shown by an_order_is_placed_and_its_payment_asked_for; external RecordPayment(id) on orders, sent by PaymentProvider, facts: none, proved by lemma_recording_a_payment_keeps_the_invariants, shown by a_paid_order_is_packed_in_the_same_unit_of_work; internal Pack(id) creates parcels; }
+
+context: sent by an actor not declared
+    `bounded_context!` (line 196): `Bank` is not an actor of `Shop`: name one of `Buyer`, `PaymentProvider` in `sent by` of `RecordPayment`, or declare it in `actors` with a doc comment, `/// What it is. Bank,`
+
+context: a permit names its actor by a value of another type
+    the permit of `RecordPayment` names `Buyer` by `command.payment`, a `Payment`, and `Buyer` carries a `BuyerId` (`Buyer(BuyerId)` in `actors`): the permit names the value the sender carries; give `RecordPayment` a field that holds the `BuyerId` of its sender, and name it here, `sent by Buyer(command.by)`
+
+context: a permit compares a value that nothing else reads
+    the permit of `Repay` holds its sender to `command.by`, and nothing else reads `by`: no row of `decide`, which gives each event its values, and not the fact of this row; so any `Borrower` sends `Repay` by naming themselves in `by`, and the permit holds nothing. Record it in an event, `RepaidInPart { by: command.by, .. }` in `decide` with `by: PersonId` among what `RepaidInPart` carries, or compare it, `if command.by != .. { reject .. }`
+
+context: sent by a role without its person
+    `bounded_context!` (line 196): `Buyer` carries who it is (`Buyer(BuyerId)` in `actors`), and the permit names which one may send `PlaceOrder`: write `sent by Buyer(command.by)`, with the field of `PlaceOrder` that holds the `BuyerId` of its sender
+
+context: sent by an actor with a value it does not carry
+    `bounded_context!` (line 196): `PaymentProvider` carries nothing (`PaymentProvider` in `actors`), so the permit names no value of it: write `sent by PaymentProvider`, or declare what it carries, `PaymentProvider(ProviderId)`
+
+context: a permit that reads a field the command does not have
+    the permit of `PlaceOrder` reads `command.customer`, and the command `PlaceOrder` has no `customer`: its fields are `buyer`, `address` and `lines`
+
+context: an internal command with sent by
+    `bounded_context!` (line 196): `Pack` is an internal command: only a reaction issues it, so no actor sends it, it carries no fact, its proof is that of the command that leads to it, and no scenario starts with it; end it after its table, `internal Pack(..) creates parcels;`, or make it `external`: `external Pack(..) creates parcels, sent by .., facts: .., shown by ..;`
+
+context: a request declared twice
+    `bounded_context!` (line 196): `AskPayment` is written twice in `requests`: write each once; nothing written is dropped or merged without a word
+
+context: a request with a bare type
+    `bounded_context!` (line 196): an argument of the request `TellClosed` is of the bare type `u64`: what it holds is a value of the domain, with a name that says what it means. A bare `u64` says nothing of what it counts and mixes with every other number: declare a number in `value_objects!`, `OrderId(u64);`; and write its name here, as the shop's `AskPayment(OrderId)`
+
+context: a policy that issues an unknown command
+    `bounded_context!` (line 196): `Wrap` is not a command of `Shop`: `now` names one of its internal commands (`Pack`), or declare it in `commands`, `internal Wrap(id) on <table>;`
+
+context: a policy that issues an external command now
+    `bounded_context!` (line 196): `now RecordPayment` issues `RecordPayment` in the same unit of work, and `RecordPayment` is an external command, which an actor sends and which starts a chain of its own: put it off, `later RecordPayment(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal RecordPaymentNow(id) on <table>;`
+
+context: a policy that sends a request not declared
+    `bounded_context!` (line 196): `TellBuyer` is not a request of `Shop`: `outside` sends one of `AskPayment`, `Ship`, `TellClosed`, or declare it in `requests` with a doc comment, `/// What it asks. TellBuyer(OrderId),`
+
+context: a policy that sends a request with too few values
+    `bounded_context!` (line 196): `Ship` holds 3 value(s), and `outside Ship` gives it 2: write one value for each type it holds, in order, as `Ship(<a OrderId>, <a Address>, <a Quantity>)`
+
+context: a policy row missing
+    the event `ClosedOnLastAttempt` of `RecordPayment` has no row in `policies` of `Shop` (`bounded_context!` at example/shop/domain/src/lib.rs:196): every event of `Order` says what follows it, `nothing` or what it issues; write in the rows of `Order(id) { .. }`: `RecordPayment::ClosedOnLastAttempt => nothing;`, or what it issues, as `RecordPayment::ClosedOnLastAttempt => outside <a request>(..);`
+
+context: a policy row twice
+    `bounded_context!` (line 196): `RecordPayment::ClosedOnLastAttempt` is written twice in `policies` of `Order`: write each once, with everything it issues
+
+context: a policy row with an event not of the command
+    the row `RecordPayment::Closed` names `Closed`, and `RecordPayment` has no event `Closed`: its events are `Paid`, `FailedWithAttemptsLeft` and `ClosedOnLastAttempt`; write the row of one of them, as `RecordPayment::Paid => nothing;`
+
+context: a policy row names a field it does not read
+    `bounded_context!` (line 196): the row of `RecordPayment::Paid` names `buyer`, and nothing it issues reads it: a row names the fields of its event it reads and nothing else; write `RecordPayment::Paid { address, items } => ..`
+
+context: a policy that issues a command with a field it does not have
+    the row `RecordPayment::Paid` gives `Pack` a field `quickly`, and the command `Pack` has no `quickly`: its fields are none, `Pack { }`
+
+context: a policy in a group of another aggregate
+    the row `PlaceOrder::Placed` stands in the rows of `Parcel`, and `PlaceOrder` changes `Order`: write it in the rows of `Order`
+
+context: a cycle of now
+    `bounded_context!` (line 196): the reactions form a cycle: RecordPayment -> Pack -> Pack; a command carried out at once may not lead back to itself, so put one of them off (`later .. because ..`)
+
+context: a waiting state without its request
+    `bounded_context!` (line 196): say which requests bring what `Payment` waits for, after it: `, asked by AskPayment(id)`, several joined by `,`; a timer is a request to the clock, `asked by WakeOn(id, application.due)`. A row of `waiting` names a state of `Order` that waits, or several joined by `|`, then `=>` and what an actor is told while the aggregate stands in it, each value it carries with its type, and the requests that bring the answer: Order(id) { /// An open order waits for a payment, which the provider was asked for. Open => Payment(id: OrderId), asked by AskPayment(id); }
+
+context: a waiting row with a request not declared
+    `bounded_context!` (line 196): `AskForPayment` is not a request of `Shop`: `asked by` names what the context sends out to bring what `Payment` waits for, a request of `requests`; declare it there with a doc comment, `/// What it asks. AskForPayment(OrderId),`
+
+context: rows of waiting of an aggregate no table holds
+    `bounded_context!` (line 196): no table of `Shop` holds `Orders`: the rows of `waiting` stand under an aggregate a table holds by key, one of `Order`, `Parcel`
+
+context: a waiting row on a state not of the aggregate
+    the row of `Payment` in `waiting` names `Unpaid`, and `Order` has no state `Unpaid`: its states are `NotPlaced`, `Open`, `Paid` and `Closed`; write one of them, or declare `Unpaid` in `aggregate!` `Order`
+
+context: a waiting state whose request a policy drops
+    error: the row `RecordPayment::FailedWithAttemptsLeft` of `policies` does not send what `waiting` asks: its event leaves `Order` in a state that waits (`Open` is asked by `AskPayment(id)`), and the row sends each request that state is asked by, under the aggregate's key, among whatever else it issues; add it, as in `RecordPayment::FailedWithAttemptsLeft => outside AskPayment(id);`
+
+context: an invariant without a refused value
+    `bounded_context!` (line 196): the invariant `paid_orders_are_packed` gives no context it refuses: an invariant of the context is its name, its formula, and after it the word `refuses` and a context in which every aggregate keeps the invariant of its state and `paid_orders_are_packed` is broken, its tables in braces, as in paid_orders_are_packed: forall |id: OrderId| #![trigger parcels.has(id)] parcels.has(id) <==> (orders.has(id) && orders.at(id) is Paid) refuses { orders: { OrderId(1) => Order::Paid }, rest: empty }, Verus proves that this invariant refuses it, so an invariant that refuses nothing does not verify
+
+context: a refused context that names nothing
+    `bounded_context!` (line 196): `refuses { rest: empty }` names nothing, so it is the context before anything happened, which a scenario starts from with `given: initial,` and which keeps every invariant: name what the context holds, `refuses { orders: { OrderId(1) => Order::Paid }, rest: empty }`
+
+context: an invariant without a doc comment
+    `bounded_context!` (line 196): `bounded_context!`: the invariant `paid_orders_are_packed` has no doc comment. The document generated from the blocks (`trustbelt document`, `DOMAIN.md`) names it, and a reader needs a true sentence about it: write above it what it is or what it does, as the shop does: /// The shop packs what is paid for and nothing else. paid_orders_are_packed: forall |id: OrderId| .. refuses { .. }, Nothing is by default: a doc comment is written for every aggregate, state, command (in its `command!` and in `commands`), event, error, actor, request, thing waited for, invariant, scenario and value type, and for the bounded context and each of its parts.
+
+context: an invariant names a state with its binding written wrong
+    the invariant `paid_orders_are_packed` reads `orders.at(..) is Payed`, and `Order` has no state `Payed`: its states are `NotPlaced`, `Open`, `Paid` and `Closed`, each written after `is` by its name alone; write one of them, or declare `Payed` in `aggregate!` `Order`
+
+context: an invariant names a table not declared
+    the invariant `paid_orders_are_packed` reads `packages.has(..)`, and `Shop` has no table `packages`: its tables are `orders` and `parcels`; write one of them
+
+context: a proof named that is not written
+    `proved by` names `lemma_placing_keeps_the_invariants`, which is no `proof fn` written by hand in this crate; write it inside `verus! { .. }` beside the blocks, `proof fn lemma_placing_keeps_the_invariants(context: Shop, id: <the key of PlaceOrder>, command: PlaceOrder)`, that requires `context.sound()` and ensures that carrying the command out keeps it sound, as the shop's `lemma_recording_a_payment_keeps_the_invariants` does
+
+context: a lemma left out for a command that issues a command at once
+    `bounded_context!` (line 196): `RecordPayment` names no lemma that proves it keeps the invariants, and the block proves only a command whose events issue nothing at once (`outside`, `later` or `nothing`): in `policies`, `RecordPayment::Paid` issues `now Pack(..)` at once. A command that leads to more at once is proved by a lemma written by hand that walks its chain: write it inside `verus! { .. }` beside the blocks, as the shop's `lemma_recording_a_payment_keeps_the_invariants` does, and name it in the row of `RecordPayment`, before `shown by`: `, proved by lemma_record_payment_keeps_the_invariants`
+
+context: an example scenario not written
+    `shown by` names `an_order_is_placed`, which no `scenario!` of this crate declares; write `scenario! { an_order_is_placed { given: .., when: <actor> sends <command>(..) { .. }, then: .., events: [..], outside: [..], reply: .. } }` in which a permitted actor sends the command and its whole chain is carried out
+
+context: an example scenario that starts from a context supposed
+    `shown by` names `a_rejection_inside_the_chain_rejects_the_whole_command`, which starts from a context supposed (`given: supposing ..`, line 372); an example starts somewhere the context reaches, so that a command is shown carried out where it can be sent: write `given: initial,` in `a_rejection_inside_the_chain_rejects_the_whole_command`, or `given: after <scenario>,` naming a scenario whose ending is the context it needs
+
+context: an external command without an example scenario
+    `bounded_context!` (line 196): the external command `RecordPayment` names the scenario in which a permitted actor sends it and its whole chain is carried out, last in its row: `, shown by a_scenario`. The row of an external command says, after its table and in this order, who sends it (`sent by`), what it says of other aggregates (`facts:`, a condition or `none`), the lemma written by hand that proves it where the block does not (`proved by`), and the scenario that shows it carried out (`shown by`): commands { external PlaceOrder(id) creates orders, sent by Buyer(command.buyer), facts: none, shown by an_order_is_placed_and_its_payment_asked_for; external RecordPayment(id) on orders, sent by PaymentProvider, facts: none, proved by lemma_recording_a_payment_keeps_the_invariants, shown by a_paid_order_is_packed_in_the_same_unit_of_work; internal Pack(id) creates parcels; }
+
+context: a wrong proof by hand
+    error: postcondition not satisfied
+
+context: a proof by hand that does not say nothing after the step rejects the command
+    error: `lemma_recording_a_payment_keeps_the_invariants`, which `RecordPayment` names after `proved by`, does not say that nothing after the command's own step rejects it: a command is one unit of work, so in a sound context with its facts true, wherever the step of `RecordPayment` is carried out, its whole chain must be; in `policies`, `RecordPayment::Paid` issues `now Pack(..)`, and a command so issued may issue more. Add to the lemma's `ensures` `shop.step(Routed::External(External::RecordPayment(id, command))) is Ok ==> carried(shop, Routed::External(External::RecordPayment(id, command))) is Ok`, and prove it. Where a command issued `now` can be rejected there, the first link checks what it needs in its `decide`, or an invariant of the context or an aggregate of its own holds it; where the business means to try it, write `attempt`
+
+command: an error decide never gives
+    error: the example of `reject NothingOrdered` is not rejected with `NothingOrdered`: `decide`, given the aggregate and the command the example writes, decides otherwise; write an example that `decide` rejects so, or change `decide`
+
+command: an error example that is not rejected
+    error: the example of `reject NothingOrdered` is not rejected with `NothingOrdered`: `decide`, given the aggregate and the command the example writes, decides otherwise; write an example that `decide` rejects so, or change `decide`
+
+scenario: a field left out (outside)
+    `scenario!` (line 354): `scenario!` for `the_last_failed_payment_closes_the_order` has no `outside` here, where `reply` is written: `outside` is left out, or written after `reply`. `outside` holds the requests the policies sent out (`outside`), in order; `[]` where nobody is asked or told; write it here, for example: outside: [TellClosed(OrderId(7))], Nothing is left out and nothing is by default: every field is written, in this order: `given`, `when`, `then`, `events`, `outside`, `later`, `reply`; `later` only where the chain puts a command off
+
+scenario: fields out of order (events before then)
+    `scenario!` (line 354): `scenario!` for `the_last_failed_payment_closes_the_order` has no `then` here, where `events` is written: `then` is left out, or written after `events`. `then` holds what the command and everything that follows it at once changed: in each table it names, each aggregate changed or created, under its key, an aggregate that stays in its state with the fields that changed and `..before`; every other is as it was in `given`. `nothing` where nothing changed; write it here, for example: then: Shop { orders: { OrderId(7) => Order::Open { attempts: Attempts::TWO, ..before } } }, Nothing is left out and nothing is by default: every field is written, in this order: `given`, `when`, `then`, `events`, `outside`, `later`, `reply`; `later` only where the chain puts a command off
+
+scenario: a field twice (when)
+    `scenario!` (line 354): `scenario!` for `the_last_failed_payment_closes_the_order` has no `then` here, where `when` is written a second time: each field is written once. `then` holds what the command and everything that follows it at once changed: in each table it names, each aggregate changed or created, under its key, an aggregate that stays in its state with the fields that changed and `..before`; every other is as it was in `given`. `nothing` where nothing changed; write it here, for example: then: Shop { orders: { OrderId(7) => Order::Open { attempts: Attempts::TWO, ..before } } }, Nothing is left out and nothing is by default: every field is written, in this order: `given`, `when`, `then`, `events`, `outside`, `later`, `reply`; `later` only where the chain puts a command off
+
+scenario: a name declared twice
+    `a_second_failed_payment_leaves_one_attempt` is declared here by `scenario!`, and by `scenario!` at example/shop/domain/src/lib.rs:344: Rust tells the two apart by their modules, but the rules, `trustbelt expand` and the document know a block by its name, so one would be read for the other and the document would show only one. Each name is declared by one block of the crate: give this one a name of its own (`a_second_failed_payment_leaves_one_attempt` stays with the block at example/shop/domain/src/lib.rs:344), or delete the block that is not meant
+
+scenario: without a doc comment
+    `scenario!` (line 354): `scenario!`: the scenario `the_last_failed_payment_closes_the_order` has no doc comment. The document generated from the blocks (`trustbelt document`, `DOMAIN.md`) names it, and a reader needs a true sentence about it: write above it what it is or what it does, as the shop does: /// The payment fails with attempts left: another payment is asked for. a_failed_payment_asks_again_and_packs_nothing { .. } Nothing is by default: a doc comment is written for every aggregate, state, command (in its `command!` and in `commands`), event, error, actor, request, thing waited for, invariant, scenario and value type, and for the bounded context and each of its parts.
+
+scenario: an actor not declared
+    `Bank` is not an actor of `Shop`: its actors are `Buyer(BuyerId)` and `PaymentProvider`; write one of them after `when:`
+
+scenario: an actor without the person it carries
+    `Buyer` carries who it is (`Buyer(BuyerId)` in `actors`): write which one sends the command, `when: Buyer(BuyerId(1)) sends ..`
+
+scenario: an internal command sent
+    `Pack` is an internal command of `Shop`: no actor sends it, a row of `policies` issues it; a scenario sends an external command whose chain issues it, one of `PlaceOrder` and `RecordPayment`
+
+scenario: a command without its key
+    `RecordPayment` is sent to the aggregate its key names in a table of the bounded context, and the scenario writes no key: write the key before the command, `RecordPayment(<key>) { .. }`, as in `RecordPayment(OrderId(7)) { payment: Payment::Succeeded }`
+
+scenario: a table not of the context
+    `then` names `order`, and `Shop` has no field `order`: its fields are `orders` and `parcels`
+
+scenario: rest as before written in then
+    `scenario!` (line 354): `then` says what the command changed, and everything it does not name is as it was in `given`: that is what `rest: as before` said, so delete it, `Shop { orders: { .. } }`
+
+scenario: a state written without what it holds
+    `then`, in `orders`, writes `Open` alone, and `Open` of `Order` holds `buyer`, `address`, `lines` and `attempts`: a value of it gives each, `Open { buyer: .., address: .., lines: .., attempts: .. }`
+
+scenario: an event not of the command
+    `RecordPayment` has no event `Closed`: its events are `Paid`, `FailedWithAttemptsLeft` and `ClosedOnLastAttempt`
+
+scenario: an event on an aggregate not held
+    `events` names `Orders`, and no table or field of `Shop` holds an aggregate `Orders`: it holds `Order` and `Parcel`
+
+scenario: a request not declared
+    `outside` names `TellBuyer`, and `Shop` has no request `TellBuyer`: its requests are `AskPayment`, `Ship` and `TellClosed`
+
+scenario: a reply waiting for what no row of waiting names
+    `reply` says the actor waits for `Pay`, and `waiting` of `Shop` has no row `Pay`: it names `Payment`; write `reply: Waiting(<one of them>(..))`, or `reply: Done` where nothing is awaited
+
+scenario: given after a scenario not written
+    `the_last_failed_payment_closes_the_order` starts `after a_second_payment_fails`, which no `scenario!` of this crate declares; name the scenario whose ending is the context `the_last_failed_payment_closes_the_order` starts from, `given: after <scenario>,`, or start from the context before anything happened, `given: initial,`
+
+scenario: a cycle of after
+    `given: after` comes back to `a_failed_payment_asks_again_and_packs_nothing`: `a_failed_payment_asks_again_and_packs_nothing` after `the_last_failed_payment_closes_the_order` after `a_second_failed_payment_leaves_one_attempt` after `a_failed_payment_asks_again_and_packs_nothing`; a history starts from the context before anything happened: start the first scenario of it from `given: initial,`
+
+scenario: given after a scenario that is rejected
+    `the_last_failed_payment_closes_the_order` starts `after an_actor_without_the_permit_is_turned_away`, which ends in a rejection, `untrue` or `unauthorized`, not in `then`, so it gives no context to start from; name a scenario that ends in `then` (`given: after <scenario>,`), or start from `given: initial,`
+
+scenario: a false ending
+    error: `orders` is not what the command leaves in it: write in `then:` each aggregate the chain changes or creates in `orders`, under its key, as the chain leaves it
+
+scenario: a false list of requests
+    error: `RecordPayment` is rejected, or carried out otherwise than `outside:` says: list each request the policies of its events send out, in the order they are sent
+
+scenario: a false reply
+    error: `RecordPayment` is rejected, or carried out otherwise than `reply:` says: write what the actor is told, `Done`, or what the aggregate then waits for as `waiting` names it
+
+scenario: unauthorized, and the actor may send
+    error: `PaymentProvider` may send `RecordPayment`, and the scenario says `unauthorized`: name an actor that `sent by` of `RecordPayment` leaves out
+
+scenario: a context supposed that is not steady
+    error: the `Order::Open` written here in the context `supposing` writes breaks the invariant of its state: a scenario starts from a steady context, each aggregate as the invariant of its state allows, though it may break an invariant across them; write a value of `Order` that keeps it
+
+scenario: a bare number in a scenario
+    `7` in example data is a bare number or text; write it as the number of a value of `value_objects!`, `OrderId(7)`, or with a constant of one, `Attempts::THREE`
+
+scenario: a row of policies no scenario shows (2)
+    no scenario shows what the row `RecordPayment::ClosedOnLastAttempt` of `Order` issues (`outside TellClosed(..)`): no `scenario!` of the crate that ends in `then` has `Order(..): RecordPayment::ClosedOnLastAttempt` in its `events`. No invariant sees what a command sends or puts off, so a request or a command dropped from this row would pass every gate. Write a scenario in which that event happens: Verus then proves everything its chain issues, this row's among it, each request it sends in `outside`, each command it puts off in `later`, and what a command it issues at once gives in `events`. For example: scenario! { /// <What happens, in a sentence>. <a_name> { given: after <the scenario it starts from>, when: <actor> sends RecordPayment(<key>) { .. }, then: <what changed>, events: [.., Order(<key>): RecordPayment::ClosedOnLastAttempt, ..], outside: [.., TellClosed(..), ..], reply: .., } }
+
+context: sent by an actor listed twice
+    `bounded_context!` (line 196): `PaymentProvider` is written twice in `sent by` of `RecordPayment`: write each once; nothing written is dropped or merged without a word
+
+context: sent by every actor, each listed
+    `bounded_context!` (line 196): `sent by` of `RecordPayment` names every actor of `Shop`, so every actor may send it: write `sent by anyone`, which says so and lets in an actor declared later too, or leave out an actor who may not send it, `sent by Buyer`
+
+by hand: a helper unused
+    no block calls `spec fn holds_one_line`, directly or through another helper, and no proof a block names, nor the code of a formula, uses it, so it states nothing the domain relies on; call it in the condition of the block whose rule it states (the document then prints it, with its doc comment), use it in a proof that is named, or delete it
+
+by hand: a proof no block names
+    no block names `lemma_nothing`, and no proof a block names uses it, so it proves nothing the domain relies on; name it after `proved by` in the row of its command in `bounded_context!` if it proves that a command keeps the invariants, use it in a proof that is named, or delete it
+
+by hand: an executable fn that is no formula
+    `fn total` names no result; an executable `fn` written by hand stands only as the code of a formula: write it as `fn total(a: A) -> (out: T) ensures out == spec_total(a), { .. }` beside `spec fn spec_total(a: A) -> T { .. }`, or write the operation in `value_objects!`, which writes both
+
+by hand: an impl
+    an `impl` written by hand gives a type functions that no block names; inside `verus!` a domain crate writes by hand proofs and lemmas (`proof fn`), helpers (`spec fn`), the code of a formula (`fn f(..) -> (out: T) ensures out == spec_f(..)`) and `use` lines; everything else is written by a block: write a free `spec fn` or `proof fn` instead, or an operation of the value in `value_objects!`
+
+by hand: a struct
+    a type is declared by a block: a number or a choice in `value_objects!`, an aggregate and its states in `aggregate!`, a command in `command!`, the bounded context in `bounded_context!`; inside `verus!` a domain crate writes by hand proofs and lemmas (`proof fn`), helpers (`spec fn`), the code of a formula (`fn f(..) -> (out: T) ensures out == spec_f(..)`) and `use` lines; everything else is written by a block
+
+by hand: a spec fn with the name of an import
+    `use trustbelt_domain::context::carried` under `#[cfg(verus_only)]` names `carried`, which the crate declares too; `#[cfg(verus_only)]` binds this name when Verus builds the crate and not in the plain build, which could find the name elsewhere and run other code than was proved; give the crate's item another name
+
+by hand: an assume
+    `assume` makes Verus trust instead of prove; prove the fact, or report the rule it contradicts
+
+by hand: external_body
+    `#[verifier::external_body]` is not one of the attributes a domain may use (accept_recursive_types, custom_err, loop_isolation, opaque, reject_recursive_types, rlimit, spinoff_prover, type_invariant); delete it and prove what it stood for
+
+by hand: an allow
+    `#[allow(...)]` loosens a lint; fix what the lint reports, or ask a person to change the workspace's lint table, where the lints start at their tightest and loosening one is seen
+
+by hand: a match with a wildcard in a proof
+    `_` matches every case not named above it; name each case, so that a new one fails the build until someone decides it
+
+by hand: a catch-all inside the field of a variant
+    `_` in a field of `Some` catches every case of that field, where another arm names `Payment::Succeeded`; name each case, so that a new one fails the build until someone decides it
+
+bounded_context: a state in a match of an invariant written with its path
+    `bounded_context!` (line 196): in a `match` over a state of `Parcel` in an invariant, a state is written as in a fact, bare, with a name where what it holds is read: `Packed => ..`; the block writes `Parcel::`
+
+rules: a block imported under another name
+    `use trustbelt_macros::values` gives the frame's blocks or their crate another name, under which the rules would not know them; import them as they are named, `use trustbelt_macros::{value_objects, aggregate, command, bounded_context, scenario};`, and drop `as values`
+
+rules: an import renamed
+    `use vstd::prelude::Seq as List` gives `Seq` another name; the rules and the document know a block, a helper formula and a type by the name it is declared with, so under another name one would be read for another (a decoy `List` shown, the `Seq` it stands for used): import it as it is named, `use vstd::prelude::Seq;`, and write `Seq` where `List` stands
+
+rules: a cfg
+    `#[cfg(...)]` names `test`, so it sets code apart for a test build, which Verus never sees; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt explain scenario` shows its forms)
+
+rules: a macro by hand
+    a domain crate calls at the top of a file only the frame's blocks (`value_objects!`, `aggregate!`, `command!`, `bounded_context!`, `scenario!`) and `verus!`, and declares no macro of its own; delete this one, and write what it stood for in a block, or by hand inside `verus!`
+
+rules: a block called in a function
+    `value_objects!` is called inside a function written by hand, where no rule and no document reads it; a block stands at the top of a file, outside `verus!` and outside any function: move it there, with `use trustbelt_macros::value_objects;` at the top of the file, as `value_objects! { .. }`
+
+rules: a module written out
+    this test stands outside `verus!`, where Verus does not see it; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt explain scenario` shows its forms)
+
+rules: a test in a domain crate
+    this test stands outside `verus!`, where Verus does not see it; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt explain scenario` shows its forms)
+
+rules: a Default derived
+    this item stands outside `verus!`, where Verus does not see it, and a domain crate declares no type, implementation or constant by hand, inside `verus!` or out: a number, a choice, a record, a text or a list is declared in `value_objects!`, an aggregate and its states in `aggregate!`, a command in `command!` and the bounded context in `bounded_context!`, and nothing is by default (no `Default`): write it in its block
+
+imports: a name of another file not imported
+    fmt: example/lender/domain/src/context.rs:7: the imports of the names this crate declares and of the blocks the file calls are not what the tool writes: `crate::loan::aggregate::Loan` is used here and not imported; `crate::loan::aggregate::LoanEvent` is used here and not imported; run `trustbelt fmt`, which writes them
+
+imports: an import for a proof without cfg(verus_only)
+    fmt: example/lender/domain/src/context.rs:7: the imports of the names this crate declares and of the blocks the file calls are not what the tool writes: `crate::loan::aggregate::OutstandingLoan` is imported without it, and is imported only under `#[cfg(verus_only)]`, since the plain build does not use it; run `trustbelt fmt`, which writes them
+
+rules: a file that does not parse
+    error: expected one of `!` or `::`, found `order`
+
+rules: include!
+    a domain crate calls at the top of a file only the frame's blocks (`value_objects!`, `aggregate!`, `command!`, `bounded_context!`, `scenario!`) and `verus!`, and declares no macro of its own; delete this one, and write what it stood for in a block, or by hand inside `verus!`
+
+rules: a requires on an impl of a trait
+    `impl Clone for ..` is written by hand; the blocks write every implementation of the frame's traits, and Verus proves what they write: write the aggregate, command or bounded context in its block, and a proof the block cannot write as a `proof fn` the command's row names (`proved by lemma_..`)
+
+manifest: a dependency the domain may not have
+    depends on `syn`; a domain crate depends only on vstd, trustbelt-domain, trustbelt-macros and the workspace's crates of shared values: let what it needs arrive as a value
+
+manifest: dev-dependencies
+    has `[dev-dependencies]` (trustbelt-domain), which only tests and examples use; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt explain scenario` shows its forms)
+
+manifest: a key in metadata.verus
+    `[package.metadata.verus]` has the key `skip`, which changes what `cargo verus` does with the crate behind the rules' back; delete it: the table holds `verify` alone
+
+manifest: lints not from the workspace
+    sets lints of its own under `[lints]` (rust), which can loosen what the workspace denies; write `[lints] workspace = true` and nothing else under `[lints]`: the lints are set once, in the workspace's lint table, where loosening one is seen
+
+by hand: a helper with a name a block takes
+    `a_member_joins_with_a_card_nobody_holds` is a helper formula written by hand here, and the lemma of the scenario `a_member_joins_with_a_card_nobody_holds` and the module `a_member_joins_with_a_card_nobody_holds` of what it writes beside it, which `scenario!` `a_member_joins_with_a_card_nobody_holds` writes at example/grammar/domain/src/lib.rs:667: both are written at the top of the module under this name, so rustc would report it defined twice, at the block, with no word on why; give one of them another name. For example, the shop's scenario `the_last_failed_payment_closes_the_order` writes its lemma under that name, and beside it the module of the same name that holds the rest (`the_last_failed_payment_closes_the_order::then`, ..), and no helper or proof of the shop is called so
+
+by hand: a helper without a doc comment
+    `spec fn is_member` is a statement: a block calls it, directly or through another helper, so `DOMAIN.md` prints it, and it has no doc comment to print with it. Write above it what it gives, in the words of the business, for a reader who has not seen the code, as the lender does: /// The borrower of a loan that is open, and `None` for a loan not opened or closed. pub open spec fn open_borrower(loan: Loan) -> Option<PersonId> { .. }
+
+by hand: a helper with a wildcard
+    `_` matches every case not named above it; name each case, so that a new one fails the build until someone decides it
+
+parts: a part not named in parts
+    `parts` of `Lender` does not name the part `people`, so nothing reads it: add its path to `parts`, `parts: crate::person::people,`, or delete the part
+
+parts: a part named that no file holds
+    `parts` of `Lender` names the part `persons` (`crate::person::persons`), and no block of the crate is `part persons of Lender;`, so the compiler would only say it cannot find a macro: write the part in the module the path names, for example: bounded_context! { /// What the part holds. part persons of Lender; commands { external Repay(id) on loans, sent by Borrower(command.by), facts: none, shown by a_repayment_is_recorded; } policies { Loan(id) { Repay::Repaid => nothing; } } } each field the part holds something in, as in the block that declares the context, and no other or take its path out of `parts`
+
+parts: two parts of one name
+    `parts` of `Lender` names the part `loans` (`crate::loan::context::loans`), and no block of the crate is `part loans of Lender;`, so the compiler would only say it cannot find a macro: write the part in the module the path names, for example: bounded_context! { /// What the part holds. part loans of Lender; commands { external Repay(id) on loans, sent by Borrower(command.by), facts: none, shown by a_repayment_is_recorded; } policies { Loan(id) { Repay::Repaid => nothing; } } } each field the part holds something in, as in the block that declares the context, and no other or take its path out of `parts`
+
+parts: a part of a context not declared
+    `parts` of `Lender` names the part `loans` (`crate::loan::context::loans`), and no block of the crate is `part loans of Lender;`, so the compiler would only say it cannot find a macro: write the part in the module the path names, for example: bounded_context! { /// What the part holds. part loans of Lender; commands { external Repay(id) on loans, sent by Borrower(command.by), facts: none, shown by a_repayment_is_recorded; } policies { Loan(id) { Repay::Repaid => nothing; } } } each field the part holds something in, as in the block that declares the context, and no other or take its path out of `parts`
+
+parts: a part with a field of the declaring block
+    `bounded_context!` (line 58): `actors` is written once, in the block that declares `Lender`, and not in a part: the part `people` holds `commands`, `requests`, `waiting`, `policies` and `invariants`, in this order, each only where it holds something, for example: bounded_context! { /// What the shop does with an order. part orders of Shop; commands { external RecordPayment(id) on orders, sent by PaymentProvider, facts: none, proved by lemma_recording_a_payment_keeps_the_invariants, shown by a_paid_order_is_packed_in_the_same_unit_of_work; } policies { Order(id) { RecordPayment::Paid { address, items } => now Pack(id), outside Ship(id, address, items); } } } each field the part holds something in, as in the block that declares the context, and no other
+
+facts: a fact that reads a field the command does not have
+    the fact of `Register` reads `command.used`, and the command `Register` has no `used`: its fields are `pan` and `taken`
+
+facts: a field from facts with facts: none
+    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/lib.rs:165): its value is read from the context, not sent, and the row of `Join` holds it true; the row says `facts: none`: write the condition that holds `command.card_use` true, as in `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`
+
+facts: a fact that does not read a field from facts
+    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/lib.rs:165): its value is read from the context, not sent, and the row of `Join` holds it true; its fact does not read `command.card_use`: the condition after `facts:` holds each field `from facts` true, as in `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`
+
+facts: a fact on the context alone
+    the fact of `RecordPayment` reads no field `from facts` (`command!` at example/shop/domain/src/lib.rs:139 declares none): a fact holds true a value the command carries, which `decide` reads and an example gives; a condition on the context alone is a rejection nobody reads, answered `Untrue` with no error, no example and no scenario that says it, and no field the application could read again; carry the value as a field `from facts` and reject in `decide`, as the lender does: `room: BookRoom from facts` in `command!`, the fact `(command.room == BookRoom::HasRoom) == <the condition>`, and `if command.room == BookRoom::Full { reject BookFull }` in `decide`, with its example `reject BookFull: given offered, when AcceptOffer { room: BookRoom::Full, ..accept };`
+
+facts: a fact that says when a field from facts may be a value
+    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/lib.rs:165): its value is read from the context, not sent, and the row of `Join` holds it true; the fact must say exactly when `command.card_use` is which value, and here it stands under `||`: write an equality that says what it equals, `(command.card_use == Case) == <condition>` or `command.card_use == <value>`, whose other side reads the context and no field `from facts`, alone or under `&&`, parentheses, an arm of a `match` or a branch of `if`, as in `(command.card_use == CardUse::Taken) == members.any(..)`
+
+facts: an internal command with a field from facts
+    `Take` declares `amount` `from facts` (`command!` at example/grammar/domain/src/lib.rs:359): its value is read from the context, not sent, and the row of `Take` holds it true; facts enter only with an external command an actor or the outside sends: route `Take` `external` with its fact, `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`, or let the field be the sender's, without `from facts`
+
+facts: a fact's match that leaves a state out
+    the fact of `Register` reads `people` and says nothing of `NotRegistered`, a state of `Person`: a `match` in a fact has an arm for every state, so write `NotRegistered => ..,` or name it in an arm of several states
+
+facts: a fact's match with a wildcard
+    `bounded_context!` part `people` of `Lender` (line 58), gathered with the other parts of `Lender`: `bounded_context!`, in an arm of a fact on a table: write a state, such as `Open(order)` or `Paid`, not `_`. For example: members.any(|member| match member { Joined(held) | Rewarded(held) => held.card == command.card, NotJoined => false })
+
+rules: a file no mod reaches
+    no `mod` declaration reaches this file from the crate's root, so it is no part of the crate and nothing checks it; declare it with `mod name;` in the module above it, or delete it
+
+policies: attempt of an external command
+    `bounded_context!` (line 422): `attempt Open` issues `Open` in the same unit of work, and `Open` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Open(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal OpenNow(id) on <table>;`
+
+policies: later of an internal command
+    `bounded_context!` (line 422): `later Take` puts off `Take`, and `Take` is an internal command: a command put off is sent again later as an actor sends it, so it is external; carry it out in the same unit of work, `now Take(..) { .. }`, or declare it `external Take(id) on <table>, sent by <actor>, facts: none, shown by <scenario>;`
+
+policies: later with a reason the frame does not know
+    `bounded_context!` (line 422): `Busy` is no reason to put a command off: the frame's reasons are `HotAggregate` and `UnboundedFanOut`, as in `later Settle(..) { .. } because HotAggregate`
+
+policies: later without a reason
+    `bounded_context!` (line 422): a command put off says why: `because HotAggregate`
+
+aggregate: one state written as a state of several
+    `aggregate!` (line 152): `initial` writes `Opened`, and `Till` has no state `Opened`: its states are `Till`
+
+context: a refused context its invariant keeps
+    error: the context written after `refuses` keeps `paid_orders_are_packed`: write a steady context that `paid_orders_are_packed` refuses; if none can be written, `paid_orders_are_packed` follows from the invariants of the states, or holds of every context, and says nothing of its own: delete it
+
+context: an example names a scenario of another command
+    `shown by` names `an_order_is_placed_and_its_payment_asked_for` for `RecordPayment`, and `an_order_is_placed_and_its_payment_asked_for` sends `PlaceOrder` (`when:`, line 306), so it does not show `RecordPayment` carried out; name a scenario whose `when:` sends `RecordPayment`, `shown by <scenario>`, or name `an_order_is_placed_and_its_payment_asked_for` in the row of `PlaceOrder`
+
+scenario: an actor turned away from a context
+    `scenario!` (line 378): `scenario!` for `an_actor_without_the_permit_is_turned_away` ends `unauthorized`, and writes a `given`: whether an actor may send a command is decided by `sent by` on the actor and the command alone, in no context, so a scenario that turns an actor away writes none; delete `given: ..,`, and start with `when:`
+
+command: a state of an example written with its aggregate
+    `command!` (line 177): an example of `command!` writes a state of its own aggregate by the state's name alone, since the block is about one aggregate: write `NotPacked`, not `Parcel::NotPacked`; a scenario, whose context holds several, writes `Parcel::NotPacked`
+
+command: a field whose type is an aggregate
+    the field `parcel` of the command `RecordPayment` is of type `Parcel`, an aggregate of this crate: a field holds a value of `value_objects!`, never a block whole, which nothing would check; carry what is needed of it as a value (its key, as `member: MemberId`), and let the command read the aggregate where it meets it, or in a fact
+
+scenario: an actor's value of another type
+    `Customer` carries a `MemberId` (`Customer(MemberId)` in `actors`), and the scenario writes a `BookingId`: write which `MemberId` sends the command, `when: Customer(MemberId(1)) sends ..`
+
+scenario: a key of another type
+    `Accept` is sent to an aggregate under a key of `BookingId`, and the scenario writes a `MemberId`: write `Accept(BookingId(1)) { .. }`
+
+scenario: a state of a context without its aggregate
+    `then`, in `bookings`, writes `Quoted` without its aggregate: a context holds several aggregates, so a state in it names its own, `Booking::Quoted { .. }`
+
+aggregate: a way on that the first state does not name
+    `aggregate!` (line 62): `may become` is not transitive from `NotPlaced`: `NotPlaced` leads to `Open`, and `Open` on to `Closed`, but `NotPlaced` does not lead to `Closed`, so the rule could be stepped around in two moves; add `Closed` to a row of `NotPlaced`, as in `NotPlaced => Open | Closed,`
+
+aggregate: the old field rank
+    `aggregate!` (line 62): `rank` is now written `steps left`, with the same rows, as in steps left { NotPlaced => 5, Open(order) => order.attempts.count() + 1, }
+
+context: the old words proved by one step
+    `bounded_context!` (line 196): the block writes the proof of the one step of every external command that names no lemma: delete `, proved by ..` from `PlaceOrder`, or name a lemma written by hand, `proved by lemma_..`
+
+aggregate: the states of terminal joined by commas
+    `aggregate!` (line 62): `aggregate!` for `Order`, in `terminal`: the states of `terminal` are joined by `|`, not `,`, which ends the field; write `terminal: Paid | Closed,`
+
+by hand: a message on a clause of ensures
+    `#[verifier::custom_err]` stands on a clause of `ensures`, which Verus then hides from the lemmas that call this one, so that a caller that relies on the clause fails in its own words: write the `ensures` without it, and put the message on an assertion of the clause at the end of the body, `#[verifier::custom_err("..")] assert(..);`
+
+scenario: a command its decision rejects, ending in then
+    error: `RecordPayment` is rejected, or carried out otherwise than `events:` says: list each event the command and the commands that follow it give, in the order they happen
+
+command: a closure that binds a name again reads its own value
+    `decide` of `RecordPayment` reads `order.quantity`, and `Open` of `Order` holds no `quantity`: it holds `buyer`, `address`, `lines` and `attempts`
+
+command: a field holds a value and no block (2)
+    the field `shop` of the command `RecordPayment` is of type `Shop`, the bounded context of this crate: a field holds a value of `value_objects!`, never a block whole, which nothing would check; carry what is needed of it as a value (its key, as `member: MemberId`), and let the command read the aggregate where it meets it, or in a fact
+
+command: a command changes an aggregate of the crate
+    `Pack` changes `Box`, and no `aggregate!` of this crate is `Box`: a command changes one aggregate of the crate, one of `Order` and `Parcel`; write it after `changes`, as in `Pack { .. } changes Order;`
+
+aggregate: a command is named in handles of its aggregate
+    `RecordPayment` changes `Order`, and `Order` does not name it in `handles` (`aggregate!` at example/shop/domain/src/lib.rs:62): an aggregate names every command that changes it, and its events are theirs; write `handles: PlaceOrder, RecordPayment,`
+
+context: every aggregate with events has a group in policies
+    the event `Packed` of `Pack` has no row in `policies` of `Shop` (`bounded_context!` at example/shop/domain/src/lib.rs:196): every event of `Parcel` says what follows it, `nothing` or what it issues; write a group for it: `Parcel(id) { Pack::Packed => nothing; }`, or what it issues, as `Pack::Packed => outside <a request>(..);`
+
+context: a row names a command of the crate
+    the event `Packed` of `Pack` has no row in `policies` of `Shop` (`bounded_context!` at example/shop/domain/src/lib.rs:196): every event of `Parcel` says what follows it, `nothing` or what it issues; write in the rows of `Parcel(id) { .. }`: `Pack::Packed => nothing;`, or what it issues, as `Pack::Packed => outside <a request>(..);`
+
+context: a row stands in the group of the aggregate its command changes
+    the event `ClosedOnLastAttempt` of `RecordPayment` has no row in `policies` of `Shop` (`bounded_context!` at example/shop/domain/src/lib.rs:196): every event of `Order` says what follows it, `nothing` or what it issues; write in the rows of `Order(id) { .. }`: `RecordPayment::ClosedOnLastAttempt => nothing;`, or what it issues, as `RecordPayment::ClosedOnLastAttempt => outside <a request>(..);`
+
+context: a row binds only what its event carries
+    the row `RecordPayment::Paid` names `total`, and `Paid` carries no `total`: it carries `address` and `items`; name what the row reads of it, as in `RecordPayment::Paid { address, items }`, or nothing of it, `RecordPayment::Paid`
+
+command: decide names only states of the aggregate
+    `decide` of `RecordPayment` names `Shipped`, and `Order` has no state `Shipped`: its states are `NotPlaced`, `Open`, `Paid` and `Closed`; write one of them, or declare `Shipped` in `aggregate!` `Order`
+
+command: a state nothing is read from is written by its name alone
+    `command!` (line 139): a state nothing is read from is written by its name alone, whether it holds something or not: write `Closed`, not `Closed(_)`; `Closed(held)` binds what it holds, to read `held.<field>`
+
+command: a state bound to a name nothing reads
+    `command!` (line 139): `Open(order)` binds `order`, and nothing here reads it: a state nothing is read from is written by its name alone, `Open`; bind a name only to read what the state holds, `order.<field>`
+
+command: an arrow gives each field of its state
+    the arrow of `FailedWithAttemptsLeft` writes `Open` without `lines`, which `Open` of `Order` holds: a value of it gives each of its fields, `Open { buyer: .., address: .., lines: .., attempts: .. }`
+
+command: an arrow gives only fields of its state
+    the arrow of `FailedWithAttemptsLeft` gives `Open` a field `due`, and `Open` of `Order` holds no `due`: it holds `buyer`, `address`, `lines` and `attempts`, `Open { buyer: .., address: .., lines: .., attempts: .. }`
+
+command: an arrow starts at a state of the aggregate
+    the arrow of `Placed` names `Draft`, and `Order` has no state `Draft`: its states are `NotPlaced`, `Open`, `Paid` and `Closed`; write one of them, or declare `Draft` in `aggregate!` `Order`
+
+command: an example writes its state as it holds
+    the example of `NothingOrdered` writes `NotPlaced` with fields, and `NotPlaced` of `Order` holds nothing: write `NotPlaced`
+
+command: an example writes each field of its command
+    the example of `Placed` writes `PlaceOrder` without `address`: a command is written with each of its fields, `PlaceOrder { buyer: .., address: .., lines: .. }`
+
+command: a row of several states reads what each holds
+    `decide` of `Expire` reads `booking.price`, and `Requested` of `Booking` holds no `price`: it holds `member` and `due`; a row of several states reads only fields each of them holds with one type: give `Requested` a row of its own
+
+command: a fact names states of the aggregate of its table
+    the fact of `Ask` reads `members` and says nothing of `Rewarded`, a state of `Member`: a `match` in a fact has an arm for every state, so write `Some(Rewarded) => ..,` or name it in an arm of several states
+
+command: a fact names every state
+    the fact of `Ask` reads `members` and says nothing of `Rewarded`, a state of `Member`: a `match` in a fact has an arm for every state, so write `Some(Rewarded) => ..,` or name it in an arm of several states
+
+command: a fact reads fields of its command
+    the fact of `Join` reads `command.cards`, and the command `Join` has no `cards`: its fields are `card` and `card_use`
+
+context: a row of waiting writes a state nothing is read from by its name alone
+    `bounded_context!` (line 196): a state nothing is read from is written by its name alone, whether it holds something or not: write `Open`, not `Open(_)`; `Open(held)` binds what it holds, to read `held.<field>`
+
+context: a row of waiting names a state of its table
+    the row of `Payment` in `waiting` names `order`, and `Order` has no state `order`: its states are `NotPlaced`, `Open`, `Paid` and `Closed`; write one of them, or declare `order` in `aggregate!` `Order`
+
+context: a state that lives without a row of waiting
+    `waiting` says nothing of `Packed`, a state of `Parcel` that is neither its initial state nor terminal: such a state waits for an answer or for nothing, and the table says which, so that a state added later is not taken to wait for nothing; write its row, `Parcel(id) { Packed => Packed(id: OrderId), asked by AskPacked(id); }` with the request that brings the answer, or `Parcel(id) { Packed => nothing; }`
+
+context: a row of waiting of a terminal state
+    `waiting` names `Paid`, a terminal state of `Order` (`terminal`): nothing comes after it, so nothing is awaited of it, and what follows from the aggregate is not written; delete the row
+
+context: a permit reads fields of its command
+    the permit of `PlaceOrder` reads `command.by`, and the command `PlaceOrder` has no `by`: its fields are `buyer`, `address` and `lines`
+
+context: a command a row issues is written with its fields
+    the row `Collect::Collected` writes `Settle` without `amount`: a command is written with each of its fields, `Settle { amount: .. }`
+
+context: the context an invariant refuses holds states of its tables
+    the context `paid_orders_are_packed` refuses, in `orders`, writes a state of `Parcel`, and holds `Order` there: write a state of `Order`, one of `NotPlaced`, `Open`, `Paid` and `Closed`, as `Order::NotPlaced`
+
+scenario: a scenario names an actor of the context
+    `Courier` is not an actor of `Shop`: its actors are `Buyer(BuyerId)` and `PaymentProvider`; write one of them after `when:`
+
+scenario: a scenario writes values of their types and states with their aggregate (3)
+    `then`, in `bookings`, writes a key of `MemberId`, and `bookings` keeps its aggregates under `BookingId`: write `BookingId(1) => ..`
+
+scenario: a scenario names no value of an actor that carries none
+    `PaymentProvider` carries nothing (`PaymentProvider` in `actors`), and the scenario writes `PaymentProvider(BuyerId(1))`: write `when: PaymentProvider sends ..`
+
+scenario: a scenario sends a command of the context
+    `Refund` is not a command of `Shop`: a scenario sends one of its external commands, `PlaceOrder` and `RecordPayment`
+
+scenario: a scenario sends an external command
+    `Pack` is an internal command of `Shop`: no actor sends it, a row of `policies` issues it; a scenario sends an external command whose chain issues it, one of `PlaceOrder` and `RecordPayment`
+
+scenario: a scenario writes the fields of its command
+    the scenario gives `RecordPayment` a field `paid`, and the command `RecordPayment` has no `paid`: its fields are `payment`, `RecordPayment { payment: .. }`
+
+scenario: a context written out names fields of the context
+    `then` names `boxes`, and `Shop` has no field `boxes`: its fields are `orders` and `parcels`
+
+scenario: a context written out holds each state as it holds
+    `then`, in `orders`, writes `Open` without `attempts`, which `Open` of `Order` holds: a value of it gives each of its fields, `Open { buyer: .., address: .., lines: .., attempts: .. }`
+
+scenario: a context written out holds the aggregates of its tables
+    `then`, in `parcels`, writes a state of `Order`, and holds `Parcel` there: write a state of `Parcel`, one of `NotPacked` and `Packed`, as `Parcel::NotPacked`
+
+scenario: events names an aggregate the context holds
+    `events` names `Box`, and no table or field of `Shop` holds an aggregate `Box`: it holds `Order` and `Parcel`
+
+scenario: events names the key of an aggregate held by key
+    `Order` is held by key in `orders`: write the key of the one that changed, `Order(<key>): RecordPayment::ClosedOnLastAttempt`
+
+scenario: events names no key of an aggregate alone
+    `Book` is an aggregate alone, named by no key: write `Book: Post::Posted`
+
+scenario: events names a command of the crate
+    `events` names `Refund`, and no `command!` of this crate is `Refund`: an event is named with the command that gives it, `Order(..): <command>::<event>`
+
+scenario: events names a command of the aggregate
+    `events` names `Pack` on `Order`, and `Pack` changes `Parcel`: write `Parcel(..): Pack::Packed`
+
+scenario: events states what each event carries
+    `RecordPayment::Paid` carries `address` and `items`, and `events` names it without: a scenario states what each event carries, `RecordPayment::Paid { address: .., items: .. }`
+
+scenario: events states nothing of an event that carries nothing
+    `Pack::Packed` carries nothing: write `Pack::Packed`
+
+scenario: outside names a request of the context
+    `outside` names `TellShipped`, and `Shop` has no request `TellShipped`: its requests are `AskPayment`, `Ship` and `TellClosed`
+
+scenario: outside gives a request one value for each type
+    `Ship` holds 3 value(s), and `outside` gives it 2: write one value for each type it holds, in order
+
+scenario: later puts off an external command
+    `later` names `Take`, an internal command: a command put off is sent again later, as an actor sends it, so only an external command is put off
+
+scenario: later gives one of the frames reasons
+    `Busy` is no reason to put a command off: the reasons are `HotAggregate` and `UnboundedFanOut`, as in `because HotAggregate`
+
+scenario: rejected names an error of the command
+    `Repay` has no error `Overpaid`: its errors are `NotOpen`, `NotTheBorrower`, `NothingPaid`, `MoreThanOwed` and `BookFull`; write `rejected: Repay::<error>`, or `rejected: NotCarriedOut` where the command is rejected elsewhere
+
+scenario: rejected states what the error carries
+    `Repay::MoreThanOwed` carries `owed`, and the scenario names the error without it: a scenario states the exact error, with the value of each field it carries, `rejected: Repay::MoreThanOwed { owed: .. }`
+
+scenario: rejected states only what the error carries
+    `Repay::MoreThanOwed` carries no `due`: it carries `owed`, `rejected: Repay::MoreThanOwed { owed: .. }`
+
+scenario: reply waits for a row of waiting
+    `reply` says the actor waits for `Shipment`, and `waiting` of `Shop` has no row `Shipment`: it names `Payment`; write `reply: Waiting(<one of them>(..))`, or `reply: Done` where nothing is awaited
+
+scenario: reply gives what is awaited one value for each type
+    `Payment` holds 1 value(s), and `reply` gives it 2: write one value for each type it holds, in order
+
+context: now carries out an internal command
+    `bounded_context!` (line 422): `now Settle` issues `Settle` in the same unit of work, and `Settle` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Settle(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal SettleNow(id) on <table>;`
+
+context: outside sends a request of the context
+    `bounded_context!` (line 196): `TellShipped` is not a request of `Shop`: `outside` sends one of `AskPayment`, `Ship`, `TellClosed`, or declare it in `requests` with a doc comment, `/// What it asks. TellShipped(OrderId),`
+
+context: a group of policies is of an aggregate a table holds
+    the event `Packed` of `Pack` has no row in `policies` of `Shop` (`bounded_context!` at example/shop/domain/src/lib.rs:196): every event of `Parcel` says what follows it, `nothing` or what it issues; write a group for it: `Parcel(id) { Pack::Packed => nothing; }`, or what it issues, as `Pack::Packed => outside <a request>(..);`
+
+aggregate: initial builds a state of the aggregate
+    `aggregate!` (line 62): `initial` writes `Draft`, and `Order` has no state `Draft`: its states are `NotPlaced`, `Open`, `Paid` and `Closed`
+
+aggregate: initial builds a state of the aggregate (2)
+    `aggregate!` (line 62): `initial` writes `Open` alone, and `Open` of `Order` holds `buyer`, `address`, `lines` and `attempts`: a value of it gives each, `Open { buyer: .., address: .., lines: .., attempts: .. }`
+
+aggregate: an entry without the `,` that ends it
+    `aggregate!` (line 62): a `,` ends each entry, the last too: write `initial: NotPlaced,`
+
+aggregate: a value refused that keeps its invariant
+    error: the value `refuses` writes for `Open` keeps the invariant of `Open`: write a value of `Open` that the invariant refuses; an invariant no value breaks says nothing, and is deleted with its `refuses`
+
+aggregate: may become that is not transitive
+    error: `may become` is not transitive from `Open`: a way from `Open` followed by a way on from the state it leads to must itself be a way from `Open`; name that state in a row of `Open`, with a condition that holds of the two ways together (`Open(before) => itself(after): after.attempts <= before.attempts`)
+
+aggregate: steps left that do not fall
+    error: an event of `PlaceOrder` from `NotPlaced` does not lower `steps left`: each event leaves `Order` with fewer steps left, so that the process ends; lower the steps left of the state the event leads to, or raise those of `NotPlaced` here
+
+command: an example that does not walk its arrow (another payment)
+    error: the example of `Paid` does not walk its arrow: `decide`, given the aggregate and the command the example writes, does not give `Paid` from `Open` to `Paid`; write an example that does, or change `decide`
+
+command: an arrow that breaks an invariant, from a decision that lets an empty order through
+    error: the arrow of `Placed` from `NotPlaced` builds a value of `Open` that breaks the invariant of `Open`: write the arrow so that what it builds keeps that invariant, or reject in `decide` the commands that would break it
+
+command: an error example that is not rejected, from a decision that lets an empty order through
+    error: the example of `reject NothingOrdered` is not rejected with `NothingOrdered`: `decide`, given the aggregate and the command the example writes, decides otherwise; write an example that `decide` rejects so, or change `decide`
+
+scenario: events that are false, of the first command
+    error: `PlaceOrder` is rejected, or carried out otherwise than `events:` says: list each event the command and the commands that follow it give, in the order they happen
+
+scenario: an actor that may not send
+    error: `Buyer` may not send `RecordPayment`: its `sent by` leaves `Buyer` out, or asks another value of it; name an actor it permits, or end the scenario `unauthorized`
+
+scenario: a then that leaves out a table the chain changes
+    error: the context the command ends in is not the one `then:` writes: the chain changes a table or a list `then` does not name, or leaves an aggregate alone otherwise than `then` writes it; name in `then:` each thing the chain changes, as it leaves it
+
+scenario: a false list of requests (none sent out)
+    error: `RecordPayment` is rejected, or carried out otherwise than `outside:` says: list each request the policies of its events send out, in the order they are sent
+
+scenario: a table the chain leaves otherwise
+    error: `orders` is not what the command leaves in it: write in `then:` each aggregate the chain changes or creates in `orders`, under its key, as the chain leaves it
+
+scenario: a context supposed that is not steady (no attempts left)
+    error: the `Order::Open` written here in the context `supposing` writes breaks the invariant of its state: a scenario starts from a steady context, each aggregate as the invariant of its state allows, though it may break an invariant across them; write a value of `Order` that keeps it
+
+scenario: a rejection that does not happen
+    error: `RecordPayment` is not rejected with `NotCarriedOut`: it is carried out, with every command that follows it at once; write a `given` or a command that a decision of the chain rejects, or end the scenario in `then:`
+
+aggregate: a way of may become a state cannot stay by
+    error: `may become` does not let `Open` stay as it is: a command that decides nothing leaves the aggregate as it was, so every state may become itself; write the way from `Open` to itself with a condition that holds of a value and the same value (`Open(before) => itself(after): after.attempts <= before.attempts`), or `Open => itself`
+
+aggregate: an event that goes along no way of may become
+    error: an event of `PlaceOrder` takes `Order` along no way of `may become`: each arrow of the events of `PlaceOrder`, from every value of the state it starts from and not only from one that keeps the state's invariant, is a way of `may become` whose condition holds, and an event leaves a state it has no arrow from as it was, which is the way from that state to itself; widen the condition of that way, or write the arrow so that it meets it
+
+aggregate: a terminal state in steps left
+    `aggregate!` (line 62): `Paid` is `terminal`, where no step is left, and the block writes 0 for it: delete `Paid` from `steps left`, which names the states that are not terminal
+
+command: an example that starts from a value its invariant refuses
+    error: the example of `Paid` starts from a value of `Open` that breaks the invariant of `Open`: write an aggregate that keeps it
+
+context: an invariant the initial context breaks
+    error: the context before anything happened, each table empty and each aggregate alone as its `initial` writes it, breaks `paid_orders_are_packed`: an invariant holds from the start, before any command is sent; write it so that the initial context keeps it
+
+context: a proof by hand that says no command follows where one does
+    error: precondition not satisfied
+
+context: a proof by hand that says a command follows where none does
+    error: precondition not satisfied
+
+context: a quantifier of a proof by hand without a trigger
+    error: could not automatically infer triggers for this quantifier; use `#[trigger]` annotations to manually mark trigger terms instead
+
+context: an aggregate in a context refused that breaks its state's invariant
+    error: the `Loan::Outstanding` written here in the context `every_loan_was_accepted` refuses breaks the invariant of its state: the context written after `refuses` is steady, each aggregate as the invariant of its state allows, and breaks the invariant across them alone; write a value of `Loan` that keeps it
+
+context: a context refused whose list does not hold the keys of its table
+    error: `opened` does not hold the key of each aggregate of `loans` once and no other key, in the context `one_open_loan_per_person` refuses: the bounded context keeps the keys of `loans` in `opened`, each once, in the order their aggregates were created, and a context is steady only so; write `opened: [LoanId { application: ApplicationId(1) }, LoanId { application: ApplicationId(2) }]`
+
+scenario: an aggregate alone that is not what the chain leaves
+    error: the context the command ends in is not the one `then:` writes: the chain changes a table or a list `then` does not name, or leaves an aggregate alone otherwise than `then` writes it; name in `then:` each thing the chain changes, as it leaves it
+
+scenario: facts that are false of the context
+    error: the facts `AcceptOffer` carries are false of the context it meets: write a `given` they are true of, or end the scenario `untrue`, which states that the command is refused for them
+
+scenario: a context supposed that writes a listed table without its list
+    error: a list of keys in the context `supposing` writes does not hold the key of each aggregate of its table once and no other key: the bounded context keeps the keys of a table listed in a list (`loans: Loan by LoanId, listed in opened`) in that list, each once, in the order their aggregates were created, and a scenario starts from a steady context; write the list beside its table, with the key of each aggregate written there (`opened: [LoanId { application: ApplicationId(1) }]`)
+
+scenario: a decision that does not reject with the error the scenario names
+    error: `decide` of `AcceptOffer` does not reject the command with `HasOpenLoan` in the aggregate it meets: write a `given` or a command that it rejects so, or name the error `decide` gives
+
+scenario: untrue facts that are true
+    error: the facts `AcceptOffer` carries are true of the context it meets, and the scenario says `untrue`: write a `given` they are false of
+
+context: the frame's lemma of a sum given the table after the step
+    error: precondition not satisfied
+
+scenario: an error that does not carry what the scenario says
+    error: `decide` of `Repay` does not reject the command with `MoreThanOwed` and what it carries in the aggregate it meets: write a `given` or a command that it rejects so, or name the error `decide` gives
+
+aggregate: an initial value that breaks its invariant
+    error: the value `initial` writes breaks the invariant of `Till`: the aggregate before its first event is a value of its state like any other, and keeps that state's invariant; write a value of `Till` that keeps it
+
+aggregate: a state that is not terminal and ranks 0
+    error: the steps left in `Accepted` here can be 0, and `Accepted` is not `terminal`: a process is in a terminal state exactly where no step is left, so a state it goes on from has more than 0, for every value that keeps the state's invariant; write a number above 0 for `Accepted` here, or name it in `terminal`
+
+command: an error example that starts from a value its invariant refuses
+    error: the example of `reject NotAccepted` starts from a value of `Quoted` that breaks the invariant of `Quoted`: write an aggregate that keeps it
+
+context: two keys of a table written out in a refused context that are one value
+    error: this key of `tills` in the context `bookings_belong_to_members_and_are_paid` refuses is the same value as `TillId(1)` written before it, so `tills` would hold one entry where the text shows two: write each key once
+
+scenario: a later left out, of a first event that issues several things
+    error: `Collect` is rejected, or its chain puts a command off, and the scenario writes no `later`: write after `outside` each command the policies put off, with its reason, `later: [Settle(TillId(1)) { .. } because HotAggregate],`
+
+scenario: two keys of a table written out in then that are one value
+    error: this key of `tills` in the context `then:` writes is the same value as `TillId(1)` written before it, so `tills` would hold one entry where the text shows two: write each key once
+
+scenario: a later that is false, of one command
+    error: `Open` is rejected, or carried out otherwise than `later:` says: list each command the policies of its events put off, with its reason, in the order they are put off
+
+context: a command that creates routed on its table
+    `PlaceOrder` is routed `on orders` here, and its `command!` says `creates Order` (at example/shop/domain/src/lib.rs:110): a command that creates its aggregate is routed `creates <table>`, one that changes an aggregate that stands under its key `on <table>`; write `creates orders` here, or `changes Order` in its `command!`
+
+command: a command that creates decided in a state not its initial one
+    `decide` of `Pack` names `Packed`, and `Pack` creates `Parcel`, whose state before anything happened to it is `NotPacked` (`initial`): the frame decides a command that creates only there, where no `Parcel` stands under its key yet; write the row of `NotPacked`, `NotPacked => ..`, its arrows from `NotPacked` and its examples `given NotPacked`
+
+scenario: a command written by its name alone that carries something
+    the scenario writes `RecordPayment` without `payment`: a command is written with each of its fields, `RecordPayment { payment: .. }`

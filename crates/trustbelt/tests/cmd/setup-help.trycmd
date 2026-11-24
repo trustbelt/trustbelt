@@ -1,0 +1,13 @@
+```
+$ trustbelt setup --help
+Install the pinned Verus and the pinned Rust toolchain.
+
+Verus goes to $TRUSTBELT_HOME/verus/<release>/verus-<platform> (TRUSTBELT_HOME is ~/.trustbelt unless set), shared by every checkout; its archive is checked by the sha256 pinned for this platform. An install there that reports the pinned release is kept; one that reports another release, or none, is replaced.
+
+Usage: trustbelt setup
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+```

@@ -1,0 +1,10 @@
+```
+$ trustbelt bogus
+? 2
+error: unrecognized subcommand 'bogus'
+
+Usage: trustbelt <COMMAND>
+
+For more information, try '--help'.
+
+```

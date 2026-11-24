@@ -1,0 +1,18 @@
+[package]
+name = "ordering-domain"
+description = "An example of two bounded contexts: ordering, which asks billing to charge an order"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros = { path = "../../../crates/trustbelt-macros" }
+pair-values = { path = "../values" }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

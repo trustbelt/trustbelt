@@ -1,0 +1,1062 @@
+# The domain layer
+
+A domain crate describes a bounded context in five blocks: `value_objects!`, `aggregate!`,
+`command!`, `bounded_context!` and `scenario!`, the procedural macros of `trustbelt-macros`. Each
+block writes, inside `verus! { .. }`, the implementations of the frame's traits that it stands for,
+and Verus proves them against the obligations the frame (`crates/trustbelt-domain`) states once.
+The definitions a block writes from the author's text (`consistent`, `transition`, `permitted`,
+`truthful`, `awaited`, `asked_for`, `reaction`, `sound`, `steady`, `step`, `applied`) are not
+proved to say what that text says: the macros' tests hold, for each place of each block, that a
+text written there stands in the function it becomes. Beside the blocks, by hand inside `verus!`,
+stand only proofs, helper formulas, and code proved equal to a formula (the rule `blocks`). Each
+name a block declares is declared by one block of the crate, and a name a block writes of yours
+(`OrderEvent` of `Order`) that you also declare is refused at your line (the rule `taken`).
+
+Read the shop, `example/shop/domain/src/lib.rs`, 384 lines, beside this page: it is the smallest
+complete domain. The other examples, and what each is for, are in the [README](../README.md).
+`trustbelt expand -p <crate> [<block>]` prints what a block becomes, as plain Rust inside `verus!`;
+`trustbelt document -p <crate>` the document generated from the blocks ([below](#the-document-generated-from-the-blocks)).
+
+## What a domain crate is
+
+- One crate for each bounded context. A small product starts with one.
+- It depends on `vstd`, `trustbelt-domain` and `trustbelt-macros`, and on crates of shared values
+  of its workspace, and on nothing else (the rule `manifest`; see [Several bounded
+  contexts](#several-bounded-contexts)). It has no database, no clock, no
+  network, no serialisation and no randomness, so there is nothing in it to mock.
+- Everything it knows about the world arrives as a value: the time, an external system's answer,
+  who is acting.
+- Everything it wants done leaves as a value: an event, or what its policy issues.
+- Its manifest sets `[package.metadata.verus] verify = true`, so `trustbelt verify` proves it.
+  That one key, which `cargo verus` reads too, makes a crate a domain crate.
+
+A crate Verus does not verify that depends on the frame is a plain crate: a crate of tests over
+`execute`, a store, an adapter. It may hold tests and depend on anything. Of the frame's traits it
+implements `Store` and `Stored` alone, and it calls none of the blocks (the rule `plain`): there,
+the obligations would be erased and nothing would prove them.
+
+### The imports
+
+`trustbelt fmt` writes them, `use trustbelt_macros::{..};` with the blocks a file calls among
+them, and the gate `format` fails while a file's imports are not what it writes. By hand a file
+imports only what a proof by hand names of `vstd` and the frame (under `#[cfg(verus_only)]` where only proofs use it; `trustbelt
+explain hidden`). A part of a bounded context is read where the declaring block stands, so its
+names are imported there.
+
+## The forms of the blocks
+
+`trustbelt explain <block>` prints every form of a block: what it is for, the block whole as
+`trustbelt new` writes it, each field in order with what it decides and how it is written, and
+every other form, each quoted from an example where one writes it (`value_objects`, `aggregate`,
+`command`, `bounded_context`, `part`, `scenario`). A test expands every form it prints with the
+block's own macro. The same text is the skill's [`forms.md`](../skills/trustbelt-domain/forms.md).
+The sections below say what each block becomes and what Verus proves of it. What a block refuses,
+it says at the line, with what to write.
+
+Each entry ends with one mark, the last of a list too: a `,` (`initial: NotPlaced,`, a row
+`NotPlaced => 5,`), or a `;` after the head of a command, a row of `examples` and a command of
+`commands`. An entry that ends in braces (`Order(id) { .. }` in `waiting` and `policies`) takes
+none. The other mark, or none, is refused with the entry written with its own.
+
+## Value objects
+
+Every number and every text of a domain has a type, with a name and a meaning. `value_objects!`
+declares them; outside it a bare number or text is refused (the rule `literals`), and so is taking
+a value apart with `.0` or building one from a bare number (the rule `inside`).
+
+**What it becomes.** A struct around the integer (`pub struct Attempts(pub u8)`) that can be a key
+of a table, its constants, and each operation twice: a formula (`spec_one_fewer`) that counts in
+mathematical integers, and code (`one_fewer`) that counts in the type's own integer. Two values of
+one number compare as `==` compares them: `<`, `<=`, `>` and `>=` (`after.attempts <= before.attempts`)
+are written in every formula and decision with no operation declared, a formula of each (`spec_lt`
+and its kin) and `PartialOrd` for the code, whose order `vstd` is told is that of the formulas. A
+list of names (`Payment`) becomes an enum, a record a struct with named fields, a choice whose
+variants carry values an enum; neither has operations. An operation that gives `nat` or `int` is a
+measure, a formula only (`count`, used by `steps left`). A text and a list become what [A text and
+a list](#a-text-and-a-list) below says.
+
+**What Verus proves.** The code of each operation equals its formula, so the code never overflows:
+`one_fewer` must check `self > NONE` before it subtracts. The code of a comparison gives what its
+formula says, as an operation's does.
+
+**The names an author reads.** In an operation, `self` and its parameters, each the number it
+holds, and the constants of its type by name (`other <= LIMIT`), each the number it stands for. A
+literal equal to a constant of the type is refused there, naming the constant, so that a changed
+constant changes the operation with it; an operation compares with a number of its own, as
+`at_least_one` does, and two values of the type with an operator.
+
+Example data is the one exception to "no bare number": in `examples`, in the value or the context
+after `refuses` beside an invariant of a state or of the context, and in `scenario!`, a value is
+written with its number inside, `OrderId(7)`,
+a text with its content, `Address("12 Mill Lane")`, and a list with its elements,
+`Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.
+
+**What a value may be made of.** A bare type of Rust names no meaning of the domain, so the blocks
+refuse one where a domain holds a value (`bool`, a machine integer, `nat`, `int`, text, a
+collection, `()`), at the type, with what to declare in its place:
+
+| Where | What it may be |
+|---|---|
+| what a number wraps, `Attempts(u8)` | one machine integer alone: `u8` to `u128`, `i8` to `i128`, `usize`, `isize`; a flag is a choice, a value made of others a record |
+| what a text wraps, `Address(Text)` | the frame's `Text` alone |
+| what a list holds, `Lines(List<Line>, at most 10)` | a value of the domain, a list among them (`List<Lines>`) |
+| a field of a record or of a variant of a choice | a value: a number, a choice, a record, a text or a list of `value_objects!`, of this crate or of a crate of shared values it depends on |
+| a parameter of an operation | a value, as a field; a number of the block is read inside as the number it holds |
+| what an operation gives | `bool` for a condition (what invariants and decisions read), `nat` or `int` for a measure (a formula only), or a value; never a bare integer |
+
+### A text and a list
+
+| | A text, `Address(Text);` | A list, `Lines(List<Line>, at most 10);` |
+|---|---|---|
+| what it is | text a domain stores, copies and compares for equality, and never looks into: no length, no characters, no joining | at most the number it states of a value of the domain, in the order they were added: every operation reads a list through that bound, so `count` is never more |
+| what it becomes | `pub struct Address(pub trustbelt_domain::text::Text)`, a key of a table as a number is | `pub struct Lines(pub trustbelt_domain::list::List<Line>)`, and the frame's operations written for it with its bound (below) |
+| what the frame holds | at most 255 bytes of UTF-8, in place (`text::BYTES`) | at most 32 elements, in place (`list::CAPACITY`); the bound written is from 1 to 32 |
+| how a value is made | the application gives it: `Text::new("12 Mill Lane")`, `None` for one too long; a decision copies one the command carries | `Lines::EMPTY`, and `.with(line)` for each element |
+| in example data | with its content, of at most 255 bytes: `Address("12 Mill Lane")` | with its elements, at most its bound: `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`, or `Lines::EMPTY` |
+| what Verus proves | two texts are equal exactly when they hold the same bytes, and two texts of example data with different contents are different, so an example shows the branch of a decision where two texts differ | each operation's code equals its formula, in the frame, once; the block's code of each calls the frame's |
+
+The operations of a list, each a formula and code proved equal in `crates/trustbelt-domain/src/list.rs`.
+A condition and a sum are written as a closure that names the type of what it binds, as a
+`forall` does; the closure's names are read in its body.
+
+| Written | What it is | Code |
+|---|---|---|
+| `Lines::EMPTY` | the list that holds nothing | the same constant |
+| `lines.with(line)` | the list with `line` at its end, or the list as it is once it holds its most: a decision that must not lose a line asks `is_full` first | yes |
+| `lines.count()` | how many it holds, a measure (`nat`), for `steps left` and invariants | no: a measure is a formula only |
+| `lines.is_empty()`, `lines.is_full()` | whether it holds nothing, whether it holds its most | yes |
+| `lines.has(line)` | whether it holds an element equal to `line` | yes |
+| `lines.all(\|line: Line\| line.quantity.at_least_one())` | whether every element satisfies the condition | yes |
+| `lines.any(\|line: Line\| line.item == command.item)` | whether some element does | yes |
+| `lines.sum(Quantity::NONE, \|total: Quantity, line: Line\| total.plus(line.quantity))` | the elements summed from a start, first to last, each step an operation of the domain's own, which says what happens at its bound | yes |
+
+### What a domain cannot hold
+
+Each is refused where it is written, with what to write instead:
+
+| What | Write instead |
+|---|---|
+| a map (`Map`, `HashMap`, `BTreeMap`) | a table of the bounded context (`orders: Order by OrderId`), or a list of records |
+| a set (`Set`, `HashSet`, `BTreeSet`) | a list of the block, `Items(List<ItemId>, at most 10);`, and `has` |
+| a list or a text held bare (`Vec<Line>`, `List<Line>`, `[Line; 3]`, `String`, `Text`) | a list or a text of `value_objects!`, `Lines(List<Line>, at most 10);`, `Name(Text);` |
+| a list of no stated bound, or above 32 | `at most` a bound from 1 to 32 |
+| an operation on a text, or anything read in it | nothing: a text is stored, copied and compared |
+| a text in a state `initial` builds | an event that carries the text, since a text has no constant |
+| time read from a clock (`Instant`, `SystemTime`, `Duration`) | a value the command carries, a number such as `Day(u32);` |
+
+## An aggregate
+
+An aggregate is a container of its states. Its head holds its name and its states, and `handles`,
+the commands that change it, is the first field after them, as the tables stand in the head of a
+bounded context. Each state says what it holds and the invariant that holds there, and a state
+with an invariant gives a value of it that the invariant refuses (`refuses`; `trustbelt explain
+aggregate`). An aggregate with `terminal` states is a process, and each command that changes it is
+a step of it; `terminal: none` says it is not one, and it then writes no `steps left`.
+
+The end of a process is said once, in `terminal`. `steps left` (the most events still to come)
+names only the states that are not terminal, and the block writes 0 for each terminal state. `may
+become` says what each state may ever become, `itself` for staying, and what is kept on the way;
+a terminal state has no row there: it may become only itself, with every field kept, and the block
+writes that row. A row that names a terminal state, in either field, is refused, and so is a
+state's own name on the right of its row (`Packed => itself`, not `Packed => Packed`). A row of
+several states, in `steps left` or `may become` (and in `decide`, a line of `events`, an arm of a
+fact and a row of `waiting`), becomes exactly what one row for each would.
+
+**What it becomes.** A struct for each state that holds something (`OpenOrder`), the enum of the
+states (`Order`; a struct for an aggregate of one state), the enum of its events (`OrderEvent`, one
+variant for each command of `handles`, holding that command's event), the enum of the invariants of
+its states (`OrderInvariant`; the frame's `NoInvariant` where no state has one), and `Aggregate`
+for it: `consistent` from the invariants of the states, `transition` from `may become` and the
+rows the block writes for the terminal states, `evolved` from the arrows of the commands' events,
+and `refused_example` from each `refuses`. A process also gets `Process` (`rank` from `steps left`,
+`terminal`), and each of its commands gets `Step`. Each obligation is asserted at the row of the
+author's text that says it (the steps left at each state's row of `steps left`, transitivity at the
+first row of `may become` from each state, each refused value at its `refuses`, and what the block
+writes for a terminal state at that state in `terminal`), so a failure is reported there.
+
+**The names an author reads.** Only those the text binds: an invariant reads the fields of its
+state (`attempts`), and a row of `steps left` or `may become` the states it binds (`Open(order)`,
+`Open(before) => itself(after)`, `Joined(before) | Rewarded(before) => itself(after)`). In every
+block, a name the block writes beside the author's text is its own: a name of the author's
+spelled the same neither reads it nor hides it.
+
+**What Verus proves.** Every event is a transition, and every loop of a process is bounded: a
+process in a terminal state takes no further event (`lemma_terminal_is_final`). An invariant that
+refuses nothing of its state does not verify. The full statement is the row of `Aggregate` in
+[the frame's table](#the-frames-blocks-behind-them).
+
+## A command
+
+A command is a request to do something, and it can be rejected. Its block says what can come of
+it (`trustbelt explain command`). Each line of `events` is an arrow of the aggregate, and the
+events of an aggregate are those of the commands that change it. `decide` is a tree of conditions
+over the states, written for every state; an event is decided only in a state it has an arrow
+from. Who may send a command is not said here: the bounded context says it, once, for each
+command. A command that carries nothing is written by its name alone, `Pack creates Parcel;`,
+and so wherever it is sent: `now Pack(id)`, `when Pack`, `sends Pack(OrderId(7))`.
+
+**A command that creates its aggregate** says so, `PlaceOrder { .. } creates Order;`, beside
+`RecordPayment { .. } changes Order;`, and the bounded context routes it `creates orders`, as the
+rule `known` holds. The frame decides it only where no order stands under its key yet, on the
+order's initial value (`created_in`), and rejects it before any decision where one stands. So its
+`decide` has the one row of the initial state, `NotPlaced => ..`, its arrows start there and its
+examples are given it; the block writes the rest of the decision, nothing, which the frame never
+asks for, and no error is declared for a case no context can give. The command implements the
+frame's `Creates`, one that changes `Changes`, and the frame's `created_in` takes only the first
+and `handled_in` only the second, so a command is decided only where its word says.
+
+**A command that changes its aggregate** is decided only on one that stands under its key: the
+frame rejects it where nothing stands there (`handled_in`). Where no arrow leads back to the
+initial state, an aggregate that stands is never in it, so `decide` has no row of the initial
+state, its arrows do not start there and its examples are not given it; the block writes the arm
+of that state, nothing, which is never read. The shop's `RecordPayment` writes `Paid | Closed =>
+nothing,`, and `NotPlaced | Paid | Closed => nothing,` is refused by the rule `known` with the row
+shown without `NotPlaced`. Where the initial state is met, because an arrow leads back to it, the
+context holds the aggregate alone, or it has one state, `decide` names it as every other state.
+
+**A field `from facts`** is a claim about the context, not data of the sender: the application
+reads its value from the context, and the row of the command in `bounded_context!` holds it true
+after `facts:`. The tool hire's `Join { card: Card, card_use: CardUse from facts } creates Member;`
+carries whether some member already holds the card, and its row says `facts: (command.card_use ==
+CardUse::Taken) == members.any(..)`. Such a row is refused with `facts: none`, and so is a fact
+that does not read each field `from facts`; the command is `external`, and no row of `policies`
+issues it, since facts enter only with a command an actor or the outside sends. A command whose
+every field is the sender's implements the frame's `NoFieldFromFacts`, which a row of `facts:
+none`, an `internal` row and a row of `policies` that issues it each take, so the compiler holds
+the first and the last at the row, and the rule `known` says which field.
+
+A fact holds true what the command claims of the context, so its condition reads at least one
+field `from facts`: a condition on the context alone (`facts: orders.any(..)` on a command that
+carries no such field) rejects the command where no `decide`, error or example says so, and the
+rule `known` refuses it at the condition. And it says exactly when each such field is which value,
+in one form: an equality, `(command.f == Case) == <condition>` or `command.f == <value>`, whose
+other side reads the context and no field `from facts`, alone or under `&&`, parentheses, an arm
+of a `match` or a branch of `if`; `true` stands as a whole arm of a `match` alone, for a state the
+command is rejected in (the lender's `AcceptOffer`). Under `||` or `!`, compared with itself or
+with a constant alone, the field is refused where it stands: `command.card_use == CardUse::Free ||
+members.any(..)` says when the card may be free, not when it is, and lets two members hold one
+card. A plain field may be read on the other side (`held.card == command.card`).
+
+**A state in a pattern** is written by its name alone where nothing of it is read, `Open`, whether
+it holds something or not, and with a name where what it holds is read, `Open(order)`; a name
+bound and not read is refused, so a binding always says that something is read. The same holds in
+`events`, `decide`, a row of `waiting`, a fact's `match`, a `match` of an invariant of the context
+over what a table holds, and `aggregate!`; a helper formula by hand is Verus, and writes a state
+with its aggregate's path.
+
+**The examples** of a command each name the arrow or the error they give, `given` the aggregate
+they start from, and the command sent `when`: `Paid: given open, when RecordPayment { payment:
+Payment::Succeeded };`. The state after `given` says which arrow an example walks, so the examples
+of an event from several states share its label (`Expired:`), one for each state. `let <name> =
+<value>;` at the top of `examples` names a state or a command two rows or more use; a row writes
+the name, or `Open { attempts: Attempts::ONE, ..open }` for a value that differs from it in the
+fields written. The block puts the values in place before it reads anything, so what Verus is
+given is what the values written out give, and the document prints each example written out.
+
+An error's kind is the error without what it carries, and each kind has one example, as each kind
+of event has. Give data to an error only where it says something: of the lender's four errors of
+`Repay`, only `MoreThanOwed` carries any. The actor is still told `Rejection::NotCarriedOut`
+([BACKLOG.md](../BACKLOG.md)).
+
+**The names an author reads.** `command` in `decide`, the command decided; and the names the
+text binds: the state in `decide` and in an arrow (`Open(order)`), what a `match` in `decide`
+binds, and the fields an arrow's event carries. A binding called `command` in `decide` is refused,
+and so is a name of `let` that begins with a capital or is a word of the block (`given`, `when`).
+
+**What it becomes.** The command's struct, and `Decider` for it, so the command is its own decider:
+the enums of its events (`RecordPaymentEvent`), of their kinds, of its errors (the shop's
+`PackError`) and of their kinds, and of its arrows (one for each state an event starts from,
+`ExpiredFromQuoted`); with `errors: none`, the frame's `NoError`; the decision twice, as a formula
+(`decided`) and as code (`decide`), for a command that creates its row of the initial state and
+nothing elsewhere, for one that changes its rows and nothing in a state they leave out; how each event changes the aggregate (`applied`, `apply`); `Creates` or
+`Changes`; and `NoFieldFromFacts` where no field comes `from facts`.
+The proofs are written as one assertion at the line of each arrow and each example, so a failure
+is reported there.
+
+**What Verus proves.** Every decision is one of the events and leaves the aggregate consistent;
+every arrow is walked by its example, and every error is given by its own. So an event or an error
+no input gives does not verify, and is deleted.
+
+## The bounded context
+
+`bounded_context!` holds the aggregates in tables, says who may do what, the policy of each event,
+what each state waits for and the invariants across the aggregates (`trustbelt explain
+bounded_context`). The key of a table, each value a request or a thing awaited holds, and what an
+actor carries are values of `value_objects!`; a command binds its key by its name alone,
+`PlaceOrder(id)`, as `policies` binds `Order(id)`, and its type is its table's, said once. A type
+written in a formula (`forall |id: OrderId|`), in a helper formula or in a proof is no value a
+domain holds: a helper over the lender's list of loans counts its places in `int`.
+
+**One row for each command.** Everything the context says of a command stands in its row of
+`commands`: `external` or `internal`, its key, `creates` or `on` and its table, and for an
+external command, in this order, who may send it (`sent by`), what it says of other aggregates
+(`facts:`, a condition, or `none` where it says nothing of them), the lemma written by hand that
+proves it where the block does not (`proved by`), and the scenario in which a permitted actor sends it and its chain is carried out (`shown by`):
+
+```rust
+commands {
+    external PlaceOrder(id) creates orders, sent by Buyer(command.buyer), facts: none,
+        shown by an_order_is_placed_and_its_payment_asked_for;
+    external RecordPayment(id) on orders, sent by PaymentProvider, facts: none,
+        proved by lemma_recording_a_payment_keeps_the_invariants,
+        shown by a_paid_order_is_packed_in_the_same_unit_of_work;
+    internal Pack(id) creates parcels;
+}
+```
+
+An internal command has none of them. A row has a doc comment only where it states a fact, and it
+says what the fact is: the command's own sentence is the doc comment of its `command!`, which the
+document prints. `facts` is always written, `facts: none` where the command says nothing of other
+aggregates, because nothing else decides it. A field the fact holds true is declared `from facts`
+in `command!` (the tool hire's `card_use`, the lender's `taken`), and then `facts: none` is
+refused at the row. A fact a command should carry and does not, where no field says so, is found
+by Verus only where an invariant of the context states the rule, as one the command does not
+keep (the lender's `one_person_per_pan` and `Register`), so a rule over a table is stated as an
+invariant as well.
+
+**Who may send a command (`sent by`).** The permit, which `execute` checks before anything else.
+An actor that carries who it is is always named with the value it must carry, and one that
+carries nothing never is. In a context of two or more actors, a list that names every actor, each
+without a value, is refused with the advice to write `sent by anyone`, so that a command every
+actor may send is said so, and is not mistaken for a list. A context of one actor names it
+(`sent by Customer`), and the permit stays that actor's alone when a second actor is declared;
+`sent by anyone` there means every actor, so a second actor declared later may send each command
+written so, with no block changed. What the permit cannot see is the aggregate: "only the
+applicant accepts the offer" is the permit (`sent by Borrower(command.by)`) and an error of the
+decider (`if command.by != application.applicant { reject NotTheApplicant }`) together. A permit
+holds the sender to the value it names and to nothing more, so a field of the command it compares
+is read by `decide`, in a condition or in the value of an event, or by the fact on its row; one
+that nothing reads is refused at the permit (the rule `known`), since every actor of that name
+could send the command by naming themselves. The lender's `Decide` records who decided,
+`Approved { by: command.by, due: .. }`, and `Repay` compares it, `if command.by != loan.borrower {
+reject NotTheBorrower }`.
+
+**What each state waits for (`waiting`).** One table for the whole context, in the shape of
+`policies`: a group for each aggregate a table holds by key, with its key, and in it a row for
+every state but the initial and the terminal ones, the state on the left, then what the actor is
+told with the type of each value it carries, then the requests that bring the answer; or
+`nothing`, where the state waits for nothing:
+
+```rust
+waiting {
+    Application(id) {
+        /// The application waits for the KYC provider until this day.
+        AwaitingKyc(application) => AwaitingKyc(id: ApplicationId, application.due: Day),
+            asked by AskKyc(id), WakeOn(id, application.due);
+    }
+    Loan(id) {
+        // The borrower repays unasked, and a closed loan takes no repayment.
+        Outstanding | Closed => nothing;
+    }
+}
+```
+
+A row of `nothing` tells the frame what no row would: the actor is told `Done`, and no request is
+owed. It is written so that a state added to an aggregate is not taken to wait for nothing until
+someone remembers the table: a state without a row is refused at the table (the rule `known`).
+The initial state and the terminal ones have no row, since nothing is awaited before an aggregate
+stands or after it ends, and a row of one is refused as following from the aggregate; an aggregate
+of one state has only its initial one. A context none of whose aggregates has another state
+writes `waiting: none`. A state waits for one thing, which is what the actor is told, so a table names
+each state once; one that waits for one of two things (an answer, or its due day) is one row asked
+by both requests. The tool hire's requested booking waits for a reviewer whom nobody asks, and the
+row is asked by the clock alone (`asked by WakeOn(id, booking.due)`): what the row promises is
+that the booking does not wait for ever, not that a reviewer was asked. It becomes two things:
+
+- **`awaited`**, what the actor of an external command is told once the command is carried out:
+  what the aggregate it was sent to then waits for (`Reply::Waiting(Payment(OrderId(7)))`), or
+  `Done` where its state waits for nothing. A command does not say it (there is no `waits` on a
+  command), so the lender's six commands on an application do not each write the same `match`.
+- **`asked_for`**, for each event, the requests the row of the state its aggregate is left in names,
+  and with it the frame's obligation `Chained::waiting_is_asked_for`: whenever a step leaves an
+  aggregate in a state the table names, the policy of that event sends each of those requests,
+  among whatever else it issues. The block proves it with no proof by hand, and asserts it at each
+  row of `policies`: drop `outside AskPayment(id)` from the shop's
+  `RecordPayment::FailedWithAttemptsLeft` and Verus refuses it at that row, saying which state waits
+  and what it is asked by. So a process that waits for something nobody asked for does not verify.
+
+Every event counts, also one that leaves the aggregate waiting for what it waited for before. A
+failed payment leaves the order `Open`, waiting for `Payment(id)` as before; its event is the
+answer to the payment asked for, so another must be asked, and a reading that held only an event
+that changes what is awaited would let that request be dropped and the order wait for ever. The
+frame does not know which command answers which request, so it cannot tell such an event from one
+that leaves the earlier request still open; an event into a state that waits asks again.
+
+What the table does not cover is a request no state waits for. The lender's pay-out (`PayOut`,
+sent when an accepted offer opens its loan) is not awaited by any state: the loan is outstanding
+whether the money left or not, so dropping it from the policy still passes every invariant, which
+sees only the context and never what is sent. A scenario catches it: every row of `policies` that
+issues something (`now`, `attempt`, `outside` or `later`, not `nothing`) has its event in the
+`events` of a scenario that ends in `then` (the rule `reached`; see [A scenario](#a-scenario)), and
+the lender's `accepting_an_offer_opens_the_loan_and_posts_it_in_the_same_unit_of_work` states
+that the chain of an accepted offer sends `PayOut`, so without it that scenario does not verify.
+
+`events` (in each `command!`) is where a reader sees the arrows of an aggregate, and `policies` is
+where they see the flow of the bounded context. They are read as written, or drawn in the document
+generated from the blocks (below).
+
+**A fact** of an external command is a condition over the command's key and the command, checked
+by the unit of work against what it read before any decision, and again on every repeat; it reads
+one aggregate by its key or every aggregate, and an aggregate alone by its name, as an invariant
+does (the lender's `Repay`: `book.cash.debit.can_add(command.amount)`).
+
+**An invariant of the context** is its name, its formula and, after the word `refuses`, a context
+it refuses, its tables in braces as a state's refused value is, with no `;` between them. A
+`forall` names its trigger at its binder, `forall |id: OrderId| #![trigger parcels.has(id)] ..`,
+the one form, which the document leaves out. In a `match` over what a table holds (`match
+orders.at(id) { .. }`) a state is written as in a fact, bare, with a binding where what it holds
+is read, and the block writes its aggregate's path; a helper formula by hand is Verus, and writes
+the path itself.
+
+**A table that lists its keys** (`listed in opened`) holds the list in the bounded context, and the
+unit of work holds it as a ghost: each creation that stores an aggregate adds the new key at its
+end. The frame keeps the list holding every key of its table, each once (`listed_once`, part of
+`steady`), so a proof by hand and an invariant read it from a steady context and write nothing to
+carry it (the lender's sum over its loans, `outstanding_of(loans, opened)`, counts each loan once
+by it). A context written out that holds something in a listed table writes its list beside it,
+`opened: [LoanId { application: ApplicationId(1) }]`.
+
+**An aggregate alone** is there from the start, so no command creates it, and a command to it names
+no key, in a scenario too. Its actor is told `Done`, and a proof by hand of it takes the context
+and the command alone (`proof fn lemma_..(lender: Lender, command: Adjust)`).
+
+**The names an author reads.** In a fact and in the value of an actor in `sent by`, `command`,
+the command sent, and its key by the name its row gives it (`id` in `RecordPayment(id)`); in a
+fact and an invariant, each table by its name (`orders.get(id)`,
+`orders.has(id)`); and the names the text binds: the key of a row of `policies` (`Order(id)`) and
+the fields of its event the row names, which it reads and nothing else (`RecordPayment::Paid {
+address, items }`, and the event alone, `PlaceOrder::Placed`, where it reads none; the block writes
+the `..`), the key a group of `waiting` binds and the state its row binds, and what a walk, an arm
+or a `forall` binds. A binding that would hide `command` or the key is refused. In a part, the same.
+
+**What it becomes**, in short; `trustbelt expand` shows the rest:
+
+| Written | Becomes |
+|---|---|
+| the block | the context's struct (a `Map` for each table, in specifications only), the enums `External`, `Internal`, `ExternalKind`, `DomainEvent`, `Request`, `Actor`, `Rejection`, `Awaited`, and `BoundedContext`, `Chained` and `Sound` for it |
+| `sent by` | `permitted` (a formula) and `permits` (its code) |
+| `facts` | `truthful` and `checks` over the unit of work, each fact in a function of its own whose one `ensures` says it gives `truthful` |
+| `waiting` | `awaited` (and `awaiting`, its code) and `asked_for` |
+| `commands` | `step`, an arm for each command, each the frame's one step on a table (`context::stepped_in`); `Meets` for each external command, the aggregate it decides on; for each external command without `proved by`, the lemma of its one step; `example_is_carried` from each `shown by` |
+| `policies` | the reaction, as formula and as code, and the weight of each command, so that a cycle of reactions is refused at the block |
+| `invariants` | a formula for each invariant over the tables it reads, `sound` that joins them, and `unsound_example` from each context after `refuses` |
+| the working set | `<Context>Working` with `Working`, `Happens` for each table, and a function of `apply` for each command, so that the code of no function reads every command |
+
+Each arm of `step`, `applied` and `reaction` is a formula of its own, and every proof the block
+writes hides `step` and reads the arms of its own chain alone, so that a proof costs about the
+same in a context of any size ([How large a context can be](#how-large-a-context-can-be)).
+
+**What Verus proves.** Every step keeps the context steady and is the context before it with its
+one event applied; every chain ends; every external command keeps the invariants, and each kind is
+carried out in its example, in a context the commands reach, so a command always rejected, one
+nobody may send or a fact never true does not verify. An invariant that refuses nothing beside the
+others, or that the states' invariants already imply, does not verify at its `refuses`. The full
+statement is the rows of `BoundedContext`, `Chained`, `Sound` and `Meets` in [the frame's
+table](#the-frames-blocks-behind-them).
+
+### A bounded context in parts
+
+A large context may be written in parts, in other files of its crate, each beside its aggregate
+(`trustbelt explain part`). The block that declares the context names each part in `parts`, which
+only a context in parts writes; the tables, `parts` and `actors` stand there alone.
+A crate is still one bounded context: one declaring block.
+
+**Each field once.** A part, and the block that declares a context in parts, write only the fields
+they hold something in, and a part never writes `<field>: none`. Of `commands`, `requests`,
+`waiting`, `policies` and `invariants`, one that no block of the context holds anything in is
+written `<field>: none` once, in the declaring block, so that "nothing waits" is still a statement
+someone wrote; a field left out everywhere is refused there, with its name. A context in one block
+writes all five, each a body or `none`.
+
+**The order.** What the context says is the declaring block's entries, then each part's, in the
+order of `parts`, field by field. After that everything is as for one block: the same checks, the
+same expansion, the same proofs and the same document, split by aggregate and not by part.
+
+**Names are read where the declaring block stands.** A type, a command, a lemma or a scenario a
+part names is imported in the file of the declaring block, and `trustbelt fmt` writes it there; a
+part's file needs only `use trustbelt_macros::bounded_context;`. A proof by hand a part names
+stands in the part's file and is read there: that file imports what the proof names, and the
+declaring file the lemma ([Writing a proof](proofs.md)).
+
+**What a part becomes.** A part is read in its own file first, so an error in its text is
+reported at its line there; then it becomes a `macro_rules!` that holds its text, and the last
+part expands the whole context where the declaring block stands. Every rule reads a finding in a
+part at the part's line. `trustbelt expand` prints the gathered context for the declaring block,
+and for a part the `macro_rules!` it becomes.
+
+## A scenario
+
+A scenario is one command carried out in a stated bounded context, and all that comes of it,
+proved on concrete values (`trustbelt explain scenario`). A domain crate holds no test: what a test
+would show is proved as a scenario. It starts from one of three contexts, written in `given`:
+
+| `given` | The context | What is proved of it |
+|---|---|---|
+| `initial` | the bounded context before anything happened | that it is reached, by no command |
+| `after <scenario>` | the context that scenario ends in, its `then` | that it is reached from the initial context by the commands of the scenarios before it, each true and carried out, from their endings |
+| `supposing Shop { .., rest: empty }` | a context written out, which no command need reach: the rows it names, every other table empty | that each aggregate keeps the invariant of its state; nothing more |
+| `supposing Shop { .., rest: after <scenario> }` | the context that scenario ends in, with the rows it names put in | the same, the rest being a context reached and so steady |
+
+The shop's scenarios are one history: `an_order_is_placed_and_its_payment_asked_for` starts from
+`initial`, the payment's stories start `after` it, and the last failed payment after the second.
+A scenario `after` names, or `rest: after` of a context supposed, ends in `then`, and every chain
+of `after` starts from `initial` (the rule `named`). A scenario that a row of `commands` names
+after `shown by` starts from `initial` or `after` another. Any other scenario may suppose its
+context, and says so in the word `supposing`, which the document prints: the shop's rejection
+inside a chain starts where an order is placed, with its parcel packed already, a context that
+breaks an invariant across aggregates and that no command reaches. A context supposed always ends
+in `rest:`, so that it says where it departs from: from nothing, or from a context reached.
+
+**`then` says what changed.** A table written in `then` names only the aggregates the command and
+its chain changed or created; every other aggregate of that table, every table it does not name,
+each list of keys and each aggregate alone it does not name, is as it was in `given`. An aggregate
+that stays in its state writes the fields that changed and `..before` for the rest; one that moves
+to another state is written whole; a list of keys that changed is written whole. A command that
+changes nothing ends `then: nothing,`.
+
+```text
+then:    Shop { orders: { OrderId(7) => Order::Open { attempts: Attempts::TWO, ..before } } },
+```
+
+Verus is given the context `given` with these rows put in (`given().orders.insert(OrderId(7),
+..)`, a field kept read from what `given` held under that key), a closed term, so the whole context
+is still stated; and, at the line each is about, that the aggregate written with `..before` stood
+in that state in `given`, that each row differs from what `given` held there ("this is what it
+was: delete the row"), and that each field written beside `..before` differs too. So what `then`
+lists is exactly what changed. `before` stands only after `..`, so that no ending is computed from
+the beginning.
+
+**An ending states values.** `events`, `outside` (the requests the policies send out, the word of
+the policy) and `reply` are written in every scenario that is carried out, also when a list is
+empty (`outside: []` says nobody is asked or told); `later` only where the chain puts a command
+off, and the block proves that nothing is put off where it is not written. An operation called in
+an ending (`due: Day(100).later_by(Days(7))`) is refused: the ending states the value, so that it
+checks the operation instead of computing it again. A constant (`Attempts::THREE`) is a value. A
+list too long for a line is written one entry a line.
+
+**Values named once.** `let <name> = <value>;` at the top of a scenario names a value two places
+of it or more write, and a field written alone, `{ buyer: BuyerId(1), address, lines }`, takes the
+value of that name, as in `command!`'s `examples`; a name used once or never is refused, and a
+short key such as `OrderId(7)` reads better written out. A scenario does not see another
+scenario's names, and the document prints each scenario written out.
+
+A scenario ends in `then` and the fields after it, in `rejected: NotCarriedOut` or with the error
+of its own command (`rejected: Repay::MoreThanOwed { owed: Paise(3000000) }`, proved in the
+aggregate the command meets, with exactly that value), in `untrue` (the command's facts are not
+true of `given`, so the unit of work turns it away before any step), or, for an actor who may not
+send the command, in `unauthorized` with no `given`: whether an actor may send a command does not
+depend on a context. `rejected: NotCarriedOut` is for a command rejected outside its own decision
+(its aggregate missing, or a command issued after it rejected): where the command's own decision
+rejects it, the block refuses `NotCarriedOut` at that word and asks for the error. An actor that
+carries who it is is written with its value, so `unauthorized` shows another person of the same
+role turned away, as the lender's `another_borrower_cannot_accept_in_the_applicants_name` does.
+
+**Every row of `policies` that issues something is shown by a scenario.** No invariant sees what
+a command sends or puts off, so the rule `reached` asks, of each row that issues something (`now`,
+`attempt`, `outside` or `later`; not `nothing`), a scenario that ends in `then` and names the
+row's event, of that command on that aggregate, in its `events`, wherever it starts. One is
+enough for an event, whatever it carries and however many arrows it has. Verus proves the
+scenario's `events`, `outside` and `later` exactly, the lists of the whole chain, so a scenario in
+which something is dropped from the row no longer verifies. A command issued at once that gives no
+event in the chain shown leaves no trace in it, so dropping it from the row is not noticed. A row
+no scenario shows is still proved as written, so `trustbelt verify` does not refuse it; `check`
+does.
+
+**What it becomes**, in short; `trustbelt expand` shows the rest:
+
+| Written | Becomes |
+|---|---|
+| the scenario's name | its lemma, and beside it a module of the same name that holds everything else it writes (`a_paid_order::then()`), so that one import brings both; under `#[cfg(verus_only)]` |
+| `given`, `when` | formulas for its bounded context, actor and command; from `initial` or `after` another, its `history` and a lemma that the history reaches its context (`is_reached`) |
+| `when` with a fact | a lemma at the line of `when` that the fact is true of `given` |
+| `then`, `events`, `outside`, `later`, `reply` | a lemma for each part of the ending, at its line, which walks the chain with the frame's lemmas, never unfolding it, and reads the arms of its own chain alone; `later` at the scenario's name where it is not written |
+| `then` | the context `given` with its rows put in, compared table by table at each table's line and field by field at `then`; and a lemma that each row, field beside `..before`, list and aggregate alone differs from `given` (`then_names_what_changed`) |
+| a context supposed | that every aggregate keeps the invariant of its state and each list holds the keys of its table once, each at its own line; after a scenario, that its ending is reached and so steady |
+| `rejected:` | the chain walked as far as a rejection a level in; with `NotCarriedOut`, a lemma at that word that the command's own decision does not reject it |
+
+A chain is walked in one of two shapes: a line, each event followed at once by one command,
+written first and alone in its row; or a first event that issues several things, none of whose
+commands leads on at once. A true scenario of another shape fails at its line, `then:` sometimes
+as a resource limit: write the command carried out at once first in its row, as the examples do
+(`now Post { .. }, outside PayOut(..)`), which makes the chain a line ([BACKLOG.md](../BACKLOG.md)).
+
+**What Verus proves.** The ending, part by part, and that a context reached is reached.
+
+**The names an author reads.** None: a scenario writes values, and names the scenario it starts
+after.
+
+## What one block names of another
+
+A block is a macro and sees only its own text. What one block names of another (an aggregate a
+command `changes`, a state `decide` or `waiting` names and what it holds, a row of `policies` for
+each event, the actor of a scenario and what it carries) the rule `known` reads over every block of
+the crate, before the compiler, and says at the author's line what to write; `trustbelt explain
+known` says it in full. A state is spelled the same in every block: `Open` where nothing of it is
+read, `Open(order)` where it is. While a block names another wrongly, the rule
+`reached` says nothing: what it would find unreached is then most often that mistake.
+
+## Where a proof the blocks write fails
+
+[Where Verus refuses a domain](failures.md) has a row for every obligation that can fail in a
+domain crate: what you wrote, where Verus points, what it says, what it means and what to do.
+
+## Writing a proof
+
+Each external command needs one proof that it keeps the invariants: the block writes the proof of
+its one step where its row names no lemma, as for one whose events issue nothing at once, and a
+lemma by hand, named after `proved by`, proves it otherwise ([Writing a proof](proofs.md)).
+
+## The frame's blocks behind them
+
+Each block writes implementations of the frame's traits. Read this table when an error names a
+trait, or when you change the frame. Every trait carries `#[diagnostic::on_unimplemented]`: the
+compiler's note says which block writes the trait and what in the block is missing, or, for a
+store, what the store must do.
+
+| Trait | Written by | What the frame requires of it |
+|---|---|---|
+| `aggregate::Aggregate` | `aggregate!` | the aggregate is `Copy`; `evolve` equals `evolved`; the initial aggregate is consistent; every event is a `transition`; `transition` is reflexive and transitive; a value is consistent exactly where it `keeps` each invariant of `Invariant`; the `refused_example` of each invariant is `of_state` and does not `keep` it, or (`NoInvariant`) every value is consistent |
+| `process::Process` | `aggregate!`, with `terminal` states and `steps left` | the rank, the steps left, is 0 exactly at the terminal states |
+| `process::Step` | `aggregate!`, for each command of a process | every event lowers the rank |
+| `decider::Decider` | `command!` | `decide` equals `decided` and `occurred` equals `aggregate_event`; `event_lands`; `example_walks_its_arrow`; `example_gives_its_error` |
+| `decider::Creates`, `decider::Changes` | `command!`, for a command that `creates` its aggregate or `changes` one | nothing: a command is created in a table (`created_in`, decided on the aggregate's initial value) only if it implements `Creates`, and handled in one or alone (`handled_in`, `handled_alone`) only if it implements `Changes` |
+| `table::Key` | `value_objects!` for each number, record and text; the frame for its own `store::CommandId` | `same_key` is equality |
+| `context::BoundedContext` | `bounded_context!` | the commands, the domain events, requests, rejections, actors, `permitted`, `awaited`, `asked_for`, `truthful`, `external_kind`, `initial`, `step`, `applied`, `reaction`, `weight`, `steady` and `sound` |
+| `context::Chained` | `bounded_context!` | every step keeps the bounded context steady; every step is the context before it with its one event applied, or as it was where nothing happened, and nothing else changed (`step_is_what_happened`); a command put off carries no fact; a command issued at once weighs less than the command that led to it; the policy of every event that leaves an aggregate in a state that waits sends what `asked_for` names (`waiting_is_asked_for`) |
+| `context::Sound` | `bounded_context!` | a context is sound exactly where it is steady and `keeps` each invariant of `Invariant`; the `unsound_example` of each invariant is steady and does not `keep` it, or (`NoInvariant`) every steady context is sound; the initial bounded context is sound; `command_keeps_sound`: every external command, carried out whole, leaves a sound context sound, and nothing after its own step rejects it; `example_is_carried` for each kind of external command, in a context its example's history reaches from the initial one |
+| `context::Commands` | `bounded_context!`, for `External` | that the context it names has these external commands: a bound the compiler checks |
+| `context::Meets` | `bounded_context!`, for each external command, with the key of its table, or `()` on an aggregate alone | `step` rejects the command where `meets` gives no aggregate, and otherwise exactly where the decision on the aggregate it gives rejects it (`step_decides_on_what_it_meets`) |
+| `table::Happens` | `bounded_context!`, for each table | `made` equals `of` |
+| `work::Working` | `bounded_context!` (the working set) | `new` shows the initial bounded context; `apply`, `react`, `permits`, `checks` and `awaiting` equal `step`, `reaction`, `permitted`, `truthful` and `awaited`; `same_command` and `same_actor` are equality; `kept_aside` copies |
+| `store::Stored`, `store::Store` | the author of a store, in a plain crate | the store's contract ([The store](#the-store)) |
+
+A part of a bounded context writes none of these: they are written once, for the whole context,
+where the declaring block stands. What the frame assumes of the names the blocks write and Verus
+cannot state (the kinds are the events, errors and external commands by name, each arrow is of its
+kind, each `meets` reads its command's table and key) the rule `unstated` holds, in `verify` too.
+
+## Carrying a command out
+
+A command is carried out as one unit of work: its own step, which gives one event or none, then
+everything the policy of that event issues `now`, depth first and in order, each seeing the
+bounded context the ones before it left. The frame defines this once, as `context::carried`, and proves the code (`work::carry`)
+equal to it.
+
+- **A rejection anywhere rejects the whole command.** Nothing of it is written. An `attempt` is
+  the stated exception: it is skipped. And the frame asks that nothing after the first step
+  rejects it (`Sound::command_keeps_sound`): in a sound context with its facts true, a command
+  whose own step is carried out is carried out whole. So every rejection a command meets is one
+  its own block writes (`decide`, `sent by`, `facts`), where a reader sees it; the block's lemma
+  of one step states it, and after a lemma by hand the block asserts it at the lemma's name.
+- **A chain ends**, because a command issued at once weighs less than the command that led to it.
+- **A command starts a chain, or happens only inside one, and the two are different types.**
+  `execute` and a `later` take only an external command, `now` and `attempt` only an internal one,
+  so sending an internal command on its own, or putting one off, does not compile.
+- **Facts enter only with an external command.** An internal command carries no fact, and a
+  command put off carries none either. What a later link must know, the first link checks, or an
+  aggregate of its own holds.
+- **Between the steps, aggregates are consistent; after the command, the invariants hold.** In the
+  shop, an order is paid exactly when its parcel exists: marking the order paid breaks that until
+  the parcel is packed.
+- **What happened gives the context back.** Each step leaves the context before it with the step's
+  one event applied to the aggregate it names by that aggregate's `evolved`, or as it was where
+  nothing happened, and nothing else changed; an event of a command that `creates` is applied to
+  the aggregate's `initial()`, since its key is free. The block proves it of its `step` with no
+  call at all, since every arm is the frame's one step on a table, which stores what its event
+  gives, with no proof by hand. The frame lifts
+  it: the context after a whole command, with everything its policies issue at once, is the
+  context before it with everything that happened replayed (`lemma_carried_is_replayed`), and the
+  context a history of external commands reaches from the initial one is the initial one with the
+  whole journal of the history replayed (`context::journal`, everything that happened along the
+  history; `lemma_reached_is_replayed`). So keeping only what happened would be enough to
+  give the context back; a store that keeps only its journal is not built, and the store's
+  contract does not tie its context to its journal.
+
+The author of a domain does not choose a transaction boundary. It follows from `policies`: what is
+`now` or `attempt` is in the unit of work, what is `outside` or `later` is not. Putting a command
+off names its reason.
+
+A bounded context is never loaded. At run time a unit of work holds aggregates in memory, in
+`table::Table`s, and `view` says which bounded context it shows. Today a working set shows the
+whole bounded context, as the in-memory store does; a store that loads only the aggregates a
+command touches is not built.
+
+A fact is never taken on trust. `checks` is `truthful` as code, and `execute` runs it inside the
+unit of work, against what the unit read: a command whose fact is untrue is turned away
+(`Unavailable::Untrue`) and nothing is written. After a conflict the check runs again, so a fact
+cannot go stale between a read and a write.
+
+## The store
+
+`store::Store` is the contract of storage and **the only assumption the proofs make about it**. A
+store may serve many writers at once; the contract says what it promises and the adapter chooses
+how ([Writing a store](writing-a-store.md) states it). `store::execute` carries out a command an
+actor sent, and `store::answer` the answer to a request of the outbox. Verus proves of both that
+only a permitted actor is served, that a command sent again gets the reply it got the first time,
+that the facts were true of the context the command met, that the whole chain is written at once or
+a rejection recorded, and that the context stays sound. The actor is told a `Reply`: `Rejected`,
+`Done`, or `Waiting` with what `waiting` names; a failure that is no decision of the context is
+`Unavailable`. `memory::Memory` is the reference store, proved to keep the contract; no real store
+is built, and the conformance run gives evidence for one ([conformance.md](conformance.md)).
+
+A command is named by the frame's `store::CommandId`, the same for every context, which a domain
+does not write: `Sent(u128)`, a number the actor chooses, as wide as a UUID, or `Answer(u64)`, the
+answer to the request at a place of the outbox. An answer's identifier is never one an actor sends
+(`lemma_answers_stand_apart`), and `execute` refuses it from an actor (`ReservedForAnswers`).
+
+## Several bounded contexts
+
+A system larger than one context is one domain crate for each bounded context. `example/pair` is
+the smallest such system: ordering and billing, and the values they share ([its
+README](../example/pair/README.md)).
+
+| Between two contexts | How |
+|---|---|
+| what is shared | a crate of shared values: a domain crate of `value_objects!` alone, with the helper formulas and codes of formulas over its values (`pair-values`: a customer, an order's number, a sum of money, and `within_limit`) |
+| what one wants of the other | a request of the one (`outside AskCharge(id, customer, amount)`), answered by an external command of the other (billing's `Charge`), sent by an actor that stands for whatever delivers it (billing's `Ordering`); the answer comes back the same way (billing's `TellCharged`, ordering's `RecordCharge`) |
+| what is refused | a domain crate that depends on another holding an `aggregate!`, a `command!`, a `bounded_context!` or a `scenario!` (the rule `manifest`, at the line of the dependency): a context does not read another's aggregates, it sends a request |
+| what is not built | the delivery between them, which reads one context's outbox and sends the other the command; and any proof about the two together: each context is proved alone, and nothing says that what one asks the other answers, or answers once |
+
+A context that depends on a crate of shared values imports its values by name, as any import of
+another crate (`trustbelt fmt` leaves it as written), and uses them as its own: in fields, keys and
+actors, in example data written with their numbers (`CustomerId(1)`, `Money(2500)`), with their
+constants, operations and comparisons (`Money::LIMIT`, `amount <= Money::LIMIT`), and in its
+conditions, which may
+call the crate's helper formulas (billing's `invariant within_limit(amount)`), imported under
+`#[cfg(verus_only)]` where only a formula names one. Every rule reads the values of the crates of
+shared values a crate depends on as its own: `literals` and `inside` take their example data,
+`hidden` takes a `#[cfg(verus_only)]` import from such a crate, and `taken` refuses at the import a
+shared value whose name a block of the file takes or declares again. Each context's document
+prints the helper formulas of a shared crate that its blocks call, under their crate's name, and
+links that crate's own document; in the crate of shared values every helper is offered to the
+contexts that depend on it, so each needs a doc comment whether a block of its own calls it or
+not (the rule `named`). Each crate passes every gate on its own: `trustbelt check -p
+billing-domain` reads `pair-values` and proves billing alone.
+
+## The document generated from the blocks
+
+Each domain crate keeps a document for a reader who has never seen the code: how each aggregate
+moves, what happens when someone sends a command, and which invariants hold. It is Markdown with
+Mermaid diagrams, laid out the same way in every domain: an index, `DOMAIN.md` (the whole bounded
+context, its aggregates, its invariants and how each command is proved to keep them, the helper
+formulas the blocks call, as written, and the value objects), and a file for each aggregate in
+`DOMAIN/` (`Order` is `DOMAIN/order.md`: its diagram and states, its commands, what never goes
+back, what happens when each external command is sent, and its stories). A crate of shared values
+has one file, `DOMAIN.md`, of its values and helpers.
+
+It is generated from the blocks, read by the parser the macros use, and the helper formulas they
+call, and from nothing else; it is never an input to a proof or a rule, and it says nothing of what
+Verus proved, since it is published once every gate has passed. So a doc comment is required on
+everything it names, a helper among them: a block refuses one left out, and the rule `named` a
+helper without one. Never edit it by hand; after a change to a block or a helper it calls, write
+it again:
+
+```sh
+trustbelt document -p shop-domain            # prints each file under a line that names it, `==> DOMAIN/order.md <==`
+trustbelt document -p shop-domain --write    # writes example/shop/domain/DOMAIN.md and DOMAIN/
+trustbelt document -p shop-domain --check    # fails when a file is missing, stale or of no aggregate
+```
+
+The gate `document` of `trustbelt check` runs the check on every domain crate, after Clippy and
+before the tests and Verus.
+
+The gate holds the document current; a test of `trustbelt-dsl` (`src/document/complete.rs`) holds
+it complete. It changes each name, number, text and doc comment of every example's blocks, and of
+each helper formula they call, one at a time, and asks that the document change or the block be
+refused. What the document leaves out on purpose is listed there by place, with its reason: a
+trigger, a part's doc comment and where the parts stand, the name the rows of `policies` give a
+key.
+
+## What Verus does not check
+
+A proof is only as wide as what Verus is shown. Four things passed `--no-cheating` and proved
+nothing, and a rule of the tool now refuses each:
+
+| What | What it allowed | What refuses it now |
+|---|---|---|
+| an implementation of a frame trait outside `verus!` | Verus accepts it as meeting the trait and never proves it | the rules `unverified` and `blocks` |
+| `#[verifier::exec_allows_no_decreases_clause]` | code that never returns, accepted as equal to its model | the rule `escapes` |
+| a `#[cfg(...)]` on code | code hidden from Verus and shipped in the plain build | the rule `hidden` |
+| a name imported under `#[cfg(verus_only)]` that executable code calls | Verus proves a decision with the function the import names, and the plain build, which has no such import, calls another of that name, from a `*` or a prelude (shown on the shop: an order left open with no attempt left) | the rule `hidden`: such a name stands only where the plain build erases it, in specifications and proofs |
+
+The tool runs these rules on what is written by hand and on what each block becomes, expanded by
+its own copy of the macros; it refuses to run on a workspace whose macros are not that copy, byte
+for byte (the rule `macros`), so what the rules read of a block is what the compiler builds.
+`trustbelt rules` lists every rule, and `trustbelt explain <rule>` shows a case it accepts and a
+case it rejects.
+
+One thing nothing refuses: a caller in plain Rust. `execute` requires a sound bounded context;
+code outside `verus!`, a test included, can call it on a store built by hand (the fields of
+`Memory` are public), and then it promises nothing. `Memory::new()` holds the initial context, and
+the frame offers no other way to build a store with aggregates in it.
+
+## A worked example: a buyer cancels an order
+
+This adds one command with one event to the shop's order, from the first line written to
+`trustbelt check` passing. It was run on 23 November in a scratch copy of this repository, and
+every message below is copied from that run, shortened only where marked with `...`. Commands
+were run as `cargo run -q -p trustbelt -- check -p shop-domain`, written `trustbelt check` here;
+the runs of the last step check the three packages the example changes.
+
+The tool's test `the_worked_example_plays_as_written` (`crates/trustbelt/tests/examples.rs`)
+plays this section on a copy of the repository, Verus included, so a change of the shop or of a
+message changes this section and the test together.
+
+**1. The command.** An open order can be cancelled, by the buyer who placed it and by nobody
+else; a paid one cannot. The command names who cancels (`by`), and the decision compares it with
+the buyer the order holds: the permit (step 3) holds the actor to `by`, and cannot see the order.
+
+```rust
+command! {
+    /// The buyer cancels an order not yet paid.
+    Cancel { by: BuyerId } changes Order;
+
+    events {
+        /// The order is closed unpaid.
+        Cancelled: Open => Closed,
+    }
+    errors {
+        /// Only the buyer who placed the order cancels it.
+        NotTheBuyer,
+        /// A paid order is not cancelled.
+        AlreadyPaid,
+    }
+
+    decide {
+        Open(order) => if command.by != order.buyer { reject NotTheBuyer } else { Cancelled },
+        Paid => reject AlreadyPaid,
+        Closed => nothing,
+    }
+}
+```
+
+The block has no `examples`. The rules gate refuses it, names the field and shows one:
+
+```text
+unparsed: example/shop/domain/src/lib.rs:196: `command!` (line 196): `command!` for `Cancel` has no `examples` here: for each arrow and each error, the aggregate the example is `given` and the command sent `when`, which give it; `let` names a value several rows use. Write it, for example:
+    examples { Packed: given NotPacked, when Pack; reject NothingOrdered: given NotPlaced, when PlaceOrder { lines: Lines::EMPTY, ..place }; }
+Nothing is left out and nothing is by default: every field is written, in this order: `events`, `errors`, `decide`, `examples`
+```
+
+**2. The examples**, one for the arrow and one for each error, each `given` the order it starts
+from and sending the command `when`; the open order two of them start from is named once, with
+`let`:
+
+```rust
+    examples {
+        let open = Open { buyer: BuyerId(1), address: Address("12 Mill Lane"),
+                          lines: Lines([Line { item: ItemId(3), quantity: Quantity(2) }]), attempts: Attempts::THREE };
+
+        Cancelled:          given open, when Cancel { by: BuyerId(1) };
+        reject NotTheBuyer: given open, when Cancel { by: BuyerId(2) };
+        reject AlreadyPaid: given Paid, when Cancel { by: BuyerId(1) };
+    }
+```
+
+Left out, the error's example is named too: ``the error `AlreadyPaid` has no example: write an
+aggregate and a command that give it in `examples`, as in `reject AlreadyPaid: given <state>,
+when Cancel { .. };`; an error no input gives is deleted``. The block now expands, and `known`, which
+reads every block of the crate together, says that the order does not name it. `reached`, which
+says what nothing reaches (here, that nothing sends the command), waits until no block names
+another wrongly, since what it would find unreached is most often that mistake seen from
+elsewhere:
+
+```text
+known: example/shop/domain/src/lib.rs:198: `Cancel` changes `Order`, and `Order` does not name it in `handles` (`aggregate!` at example/shop/domain/src/lib.rs:62): an aggregate names every command that changes it, and its events are theirs; write `handles: PlaceOrder, RecordPayment, Cancel,`
+```
+
+**3. The aggregate.** It names the commands that change it, in `handles`:
+
+```rust
+    handles: PlaceOrder, RecordPayment, Cancel,
+```
+
+`may become` needs no change: it already allows `Open => Paid | Closed`. The event now belongs
+to the order, and `known` asks what follows it:
+
+```text
+known: example/shop/domain/src/lib.rs:202: the event `Cancelled` of `Cancel` has no row in `policies` of `Shop` (`bounded_context!` at example/shop/domain/src/lib.rs:227): every event of `Order` says what follows it, `nothing` or what it issues; write in the rows of `Order(id) { .. }`: `Cancel::Cancelled => nothing;`, or what it issues, as `Cancel::Cancelled => outside <a request>(..);`
+```
+
+**4. The policy.** Under `policies`, in the order's rows: the buyer is told, as when the last
+payment fails.
+
+```rust
+            Cancel::Cancelled                      => outside TellClosed(id);
+```
+
+No block names another wrongly now, so `reached` speaks. Nothing routes the command yet, which
+step 5 writes; and the row issues something, so `reached` asks for a scenario that shows it,
+which step 6 writes:
+
+```text
+reached: example/shop/domain/src/lib.rs:198: no routed command of the bounded context carries `Cancel`, so nothing ever decides it: name it in `commands` of `bounded_context!` (`external Cancel(id) on .., sent by .., facts: .., shown by ..;` or `internal Cancel(id) on ..;`), or delete the command
+reached: example/shop/domain/src/lib.rs:276: no scenario shows what the row `Cancel::Cancelled` of `Order` issues (`outside TellClosed(..)`): no `scenario!` of the crate that ends in `then` has `Order(..): Cancel::Cancelled` in its `events`. No invariant sees what a command sends or puts off, so a request or a command dropped from this row would pass every gate. Write a scenario in which that event happens: Verus then proves everything its chain issues, this row's among it, each request it sends in `outside`, each command it puts off in `later`, and what a command it issues at once gives in `events`. For example:
+...
+```
+
+**5. The external command.** In `bounded_context!`, a row under `commands`, which says everything
+the context says of the command. The buyer carries who they are (`Buyer(BuyerId)` in `actors`),
+and the permit lets in only the buyer the command names. The command says nothing of other
+aggregates (`facts: none`), and its policy issues nothing at once (`outside TellClosed(id)`), so the block writes the proof of its
+one step and the row names no lemma. Last, the row names the scenario that shows the command
+carried out, which step 6 writes:
+
+```rust
+        external Cancel(id) on orders, sent by Buyer(command.by), facts: none,
+            shown by an_open_order_is_cancelled;
+```
+
+The gate names the scenario still missing:
+
+```text
+named: example/shop/domain/src/lib.rs:248: `shown by` names `an_open_order_is_cancelled`, which no `scenario!` of this crate declares; write `scenario! { an_open_order_is_cancelled { given: .., when: <actor> sends <command>(..) { .. }, then: .., events: [..], outside: [..], reply: .. } }` in which a permitted actor sends the command and its whole chain is carried out
+```
+
+**6. The scenario**, at the end of the file. It is the example of a command, so it starts
+somewhere the shop reaches: where the order is placed (`given: after ..`), not from a context
+written out. Its `then` names the one order the command changes, its `events` names the row of
+step 4, and `outside` states what that row sends; it writes no `later`, since nothing is put off.
+
+```rust
+scenario! {
+    /// The buyer cancels the order just placed: it is closed, and the buyer is told.
+    an_open_order_is_cancelled {
+        given:   after an_order_is_placed_and_its_payment_asked_for,
+        when:    Buyer(BuyerId(1)) sends Cancel(OrderId(7)) { by: BuyerId(1) },
+        then:    Shop { orders: { OrderId(7) => Order::Closed } },
+        events:  [Order(OrderId(7)): Cancel::Cancelled],
+        outside: [TellClosed(OrderId(7))],
+        reply:   Done,
+    }
+}
+```
+
+Every rule now passes and Clippy builds the crate; the gate `document`, which comes after Clippy
+so that it reads blocks the compiler accepts, says that two files of the document are not what
+they give, the index and the order's file:
+
+```text
+document: example/shop/domain/DOMAIN.md is not what the blocks of `shop-domain` and the helper formulas they call give today (it differs from line 18): write it with `trustbelt document -p shop-domain --write`
+document: example/shop/domain/DOMAIN/order.md is not what the blocks of `shop-domain` and the helper formulas they call give today (it differs from line 19): write it with `trustbelt document -p shop-domain --write`
+```
+
+**7. The document.** Write it with `trustbelt document -p shop-domain --write`. Its diff is the
+change seen as a reader sees it. In the index, the buyer sends `Cancel` to the order too, and
+`Cancel` stands in the table of proofs, proved in one step. In `DOMAIN/order.md`, the arrow
+`p_Open --> p_Closed : Cancel<br/>Cancelled`, a section for `Cancel` with its tables, a tree "When
+the buyer sends Cancel", and the story "An open order is cancelled", which starts where the story
+of the order placed ends. Then `trustbelt check -p shop-domain` passes every
+gate: `verify: shop-domain: 247 verified, 0 errors`.
+
+**8. The rest of the workspace.** `trustbelt check -p shop-domain -p shop-conformance -p
+trustbelt-dsl` builds the shop's conformance crate (`example/shop/conformance`), a plain crate
+whose model names every external command. The compiler shows its `match` on `External` that
+does not cover `Cancel` (`kind`):
+
+```text
+error[E0004]: non-exhaustive patterns: `&shop_domain::External::Cancel(_, _)` not covered
+   --> example/shop/conformance/src/lib.rs:169:15
+...
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern or an explicit pattern as shown
+```
+
+Do not follow the help: an arm written for `Cancel`, not a wildcard or `todo!()`, keeps the next
+command failing the build here too. Add `Cancel` to the `match`, to `KINDS`, and to the commands
+the run draws, one in five, by either buyer and mostly sent by the buyer it names. Its errors need
+nothing here: the run counts a rejection once, whatever its reason, since every reply to one is
+`NotCarriedOut`. The weight is not free: drawn one in three, `Cancel` leaves
+the shop's test `a_dropped_reply_is_caught` failing on a store the run did catch (as "the answers
+differ"), since that test accepts one of the ways a dropped write is caught
+([BACKLOG.md](../BACKLOG.md)). One more thing is particular to this repository: two tests of
+`trustbelt-dsl` (`document/tests.rs`) read the shop and count its scenarios and its processes:
+
+```text
+---- document::tests::the_model_holds_the_blocks_as_written stdout ----
+...
+  left: 8
+ right: 7
+...
+---- document::tests::a_process_is_the_tree_of_decide_and_policies stdout ----
+...
+  left: 3
+ right: 2
+```
+
+The counts become 8 and 3. That changes a file of `trustbelt-dsl`, so `cargo run` builds the
+tool again, and its copy of the macros is the workspace's: a build of the tool from before the
+change refuses the workspace (the rule `macros`). Then `trustbelt check -p shop-domain -p
+shop-conformance -p trustbelt-dsl`, the packages the example changes, passes every gate:
+
+```text
+verify: shop-domain: 247 verified, 0 errors
+verify: 1 of 1 crates proved without error
+check: summary
+  format   passed
+  rules    passed
+  clippy   passed
+  document passed
+  test     passed
+  verify   passed
+check: all 6 gates passed
+```
+
+The whole `trustbelt check` passes as well. Its gate `test` runs
+`the_worked_example_plays_as_written` on the finished example too: the test finds the example
+played, undoes it, and plays it again.
+
+**What a broken change meets.** Each was run on the finished example, one at a time, with
+`trustbelt check -p shop-domain`:
+
+| The change | The message |
+|---|---|
+| a bare number in `decide`: `Open(order) => if command.by != order.buyer { reject NotTheBuyer } else if order.attempts.count() > 2 { Cancelled } else { nothing },` | ``literals: example/shop/domain/src/lib.rs:212: `2` is a bare number in a block; every number of a domain has a type and a name in `value_objects!`: declare a constant there (`Attempts(u8) { const THREE = 3; }`) and write `Attempts::THREE` here, or an operation of the value (`attempts.more_than_one()`)`` |
+| the state `Closed` left out of `decide` | ``known: example/shop/domain/src/lib.rs:212: `decide` of `Cancel` says nothing of `Closed`, a state of `Order`: the decision is written for every state, so write a row for it, `Closed => nothing,` ...``, at `decide`, before the compiler |
+| an example that does not walk its arrow: `Cancelled: given open, when Cancel { by: BuyerId(2) };` | the gate `document` first (the document prints the examples); written again, Verus: ``error: the example of `Cancelled` does not walk its arrow`` at ``--> example/shop/domain/src/lib.rs:221:``, that line of `examples`, and says that `decide` does not give `Cancelled` from `Open` to `Closed` for the aggregate and the command the example writes |
+| an arrow that breaks an invariant: `Cancelled: Open => Paid,` (paid, with no parcel) | the gate `document` first; written again, Verus: ``error: the invariant `paid_orders_are_packed` is not kept by `Cancel` without a proof`` at ``--> example/shop/domain/src/lib.rs:247:``, the command's name in its row of `commands`, and ``error: `orders` is not what the command leaves in it`` at the scenario's `then:`; `trustbelt verify --explain -p shop-domain` opens the invariant there and marks `after.orders.index(id) is Paid ✘` |
+| a command that `changes` a type that is no aggregate: `Cancel { by: BuyerId } changes Payment;` | ``known: example/shop/domain/src/lib.rs:198: `Cancel` changes `Payment`, and no `aggregate!` of this crate is `Payment`: a command changes one aggregate of the crate, one of `Order` and `Parcel`; write it after `changes`, as in `Cancel { .. } changes Order;` `` |
+| the scenario's actor written without who they are: `when: Buyer sends Cancel(OrderId(7)) { by: BuyerId(1) },` | ``known: example/shop/domain/src/lib.rs:424: `Buyer` carries who it is (`Buyer(BuyerId)` in `actors`): write which one sends the command, `when: Buyer(BuyerId(1)) sends ..` `` |
+
+## How many lines a person writes
+
+The lines written by hand, not blank, for a typical task, counted with `git diff` against the
+shop; both tasks passed every gate. The test of the worked example counts the last two columns of
+its row on every run; the second row was counted once, on an earlier shop.
+
+| Task | `value_objects!` | `aggregate!` | `command!` | `bounded_context!` | proof by hand | `scenario!` | domain crate | conformance crate |
+|---|---|---|---|---|---|---|---|---|
+| a command with one event: the worked example, `Cancel` | 0 | 1 changed | 26 | 3 | 0 | 11 | 41 (40 new, 1 changed) | 11 new, 3 removed or re-laid out |
+| an aggregate with one command: `Review`, which a customer rates once (`Rate`) | 2 | 14 | 21 | 10 new, 1 changed | 17 | 12 new, 5 changed | 82 (76 new, 6 changed) | 26 new, 15 removed or re-laid out |
+
+## How large a context can be
+
+Measured on 23 November by the test `measure` of `crates/trustbelt/tests/scale.rs`, which writes a
+context of the lender's shape, ten commands a group, and runs `trustbelt check` on it, on 12 arm64
+cores and 24 GB (`TRUSTBELT_SCALE=10,20,30,100 cargo test -p trustbelt --test scale measure --
+--ignored --nocapture`). Each row and each bullet below is a measurement of its day, at the
+grammar of that hour: each change of what the blocks write moves the counts of Verus by a few in a
+hundred, so a later run gives other numbers (1,149 verified at 30 commands after the last step of
+the grammar of 23 November, where the row says 1,125):
+
+| Commands | Source lines | Expansion lines | Verus | format, rules, Clippy, document, test | `verify` alone | Its peak memory | Document |
+|---|---|---|---|---|---|---|---|
+| 10 | 1,004 | 21,172 | 413 verified | 1.0 s, 1.0 s, 0.6 s, 0.0 s, 1.0 s | 7.3 s | 1.0 GB | 778 lines, 42 kB |
+| 20 | 1,902 | 41,855 | 769 verified | 1.9 s, 2.0 s, 1.0 s, 0.1 s, 1.8 s | 14.9 s | 1.5 GB | 1,480 lines, 80 kB |
+| 30 | 2,800 | 62,717 | 1,125 verified | 2.9 s, 3.0 s, 1.5 s, 0.1 s, 2.7 s | 24.8 s | 2.1 GB | 2,182 lines, 118 kB |
+| 100 | 9,086 | 214,034 | 3,617 verified | 10.2 s, 10.6 s, 5.1 s, 0.3 s, 9.3 s | 3 min 39 s | 8.4 GB | 7,096 lines, 385 kB |
+
+- **A context of a hundred commands passes every gate; one of some hundreds meets the solver's
+  limit**, in the obligations that dispatch over every command ([BACKLOG.md](../BACKLOG.md)). Two
+  contexts that share values are the cure there ([Several bounded
+  contexts](#several-bounded-contexts)). The lender has 11 commands.
+- **`then` that names only what changed costs the solver nothing.** Measured again at 30 commands
+  on 23 November, before and after the change: 1,129 and 1,156 verified, `verify` alone 26.6 s and
+  25.4 s, its peak memory 2.1 GB both; the lender's `verify`, whose scenarios chain eight deep, 16.2
+  s and 16.9 s.
+- **Every gate but Verus grows linearly and stays seconds.** `verify` takes minutes at a hundred
+  commands, and the proof of one block alone is not built ([BACKLOG.md](../BACKLOG.md)).
+
+## Not built yet
+
+[BACKLOG.md](../BACKLOG.md) holds everything that is open, grouped by how likely an author is to meet
+it.

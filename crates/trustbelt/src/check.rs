@@ -1,0 +1,319 @@
+//! `trustbelt check`: the gates a change passes before an agent says it is done.
+
+use anyhow::{Context, Result};
+use cargo_metadata::Package;
+
+use crate::compiled;
+use crate::document;
+use crate::format;
+use crate::rules;
+use crate::run::{self, Tools};
+use crate::verify;
+use crate::workspace::{self, Kind, Workspace};
+
+/// What every gate is given: the workspace and the packages chosen, all of them when none was
+/// named.
+pub struct Scope<'a> {
+    pub workspace: &'a Workspace,
+    pub names: &'a [String],
+    pub chosen: Vec<&'a Package>,
+}
+
+impl Scope<'_> {
+    fn whole(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// `-p` for each chosen package, or `--workspace`.
+    fn selection(&self) -> Vec<&str> {
+        if self.whole() {
+            vec!["--workspace"]
+        } else {
+            self.chosen
+                .iter()
+                .flat_map(|p| ["-p", p.name.as_str()])
+                .collect()
+        }
+    }
+
+    fn tools(&self) -> Result<Tools> {
+        Tools::new(None, &self.workspace.settings.verus.toolchain)
+    }
+}
+
+/// A gate: its name, what it runs, what to do when it fails, and the gate itself.
+pub struct Gate {
+    pub name: &'static str,
+    pub runs: &'static str,
+    pub advice: &'static str,
+    pub run: fn(&Scope) -> Result<bool>,
+}
+
+const RULE_ADVICE: &str = "change the code, not the rule; if the change contradicts a rule, stop \
+                           and report it (`trustbelt explain <rule>` shows what each rule wants)";
+
+/// The gates, in the order they run. The rules come before Clippy, so that what the tool knows
+/// of the blocks is said in its own words before the compiler speaks of the code they write; the
+/// files the compiler read are compared with those the rules checked once Clippy has built them.
+/// The document comes after Clippy, so that it is written from blocks the compiler accepts and an
+/// author is not told to write the document again before being told what is wrong with a block,
+/// and before the tests and Verus, the slow gates.
+pub const GATES: [Gate; 6] = [
+    Gate {
+        name: "format",
+        runs: "the imports of each domain crate, cargo fmt --check, and verusfmt inside \
+               `verus!` of each proved crate; a block's text is left as written",
+        advice: "run `trustbelt fmt`, then check again",
+        run: format_gate,
+    },
+    Gate {
+        name: "rules",
+        runs: "the rules of each crate's kind (`trustbelt rules`), on what is written and on \
+               what each block of a domain crate becomes",
+        advice: RULE_ADVICE,
+        run: rules_gate,
+    },
+    Gate {
+        name: "clippy",
+        runs: "cargo clippy --all-targets -- -D warnings, and the files the compiler read against \
+               those the rules checked (rule `unverified`)",
+        advice: "fix what Clippy or the rule reports; a relaxation of a lint is a person's \
+                 decision",
+        run: clippy_gate,
+    },
+    Gate {
+        name: "document",
+        runs: "the document of each domain crate, `DOMAIN.md` and a file for each aggregate in \
+               `DOMAIN/`, against what its blocks give today (`trustbelt document`)",
+        advice: "write it again with `trustbelt document -p <crate> --write`; never edit it by \
+                 hand: change the blocks, and where the document cannot be written, the block \
+                 the line above names",
+        run: document_gate,
+    },
+    Gate {
+        name: "test",
+        runs: "cargo test",
+        advice: "fix the code or the test that fails; do not delete or weaken a test to pass",
+        run: test_gate,
+    },
+    Gate {
+        name: "verify",
+        runs: "Verus with --no-cheating on the proved crates (`trustbelt verify`)",
+        advice: "change the code, not the rule; if the change contradicts a rule, stop and \
+                 report it (`trustbelt verify --explain` names the part of a condition that broke)",
+        run: verify_gate,
+    },
+];
+
+fn format_gate(scope: &Scope) -> Result<bool> {
+    let domains: Vec<&Package> = held(scope)
+        .into_iter()
+        .filter(|(_, kind)| *kind == Kind::Domain)
+        .map(|(package, _)| package)
+        .collect();
+    format::format(
+        &scope.tools()?,
+        scope.workspace.root(),
+        &scope.chosen,
+        &domains,
+        scope.whole(),
+        true,
+    )
+}
+
+/// What the Clippy gate passes after the selection of packages; the comparison of the files
+/// the compiler read passes the same, so that cargo finds what Clippy built fresh.
+const CLIPPY: [&str; 4] = ["--all-targets", "--", "-D", "warnings"];
+
+/// The crates the rules hold among the chosen packages, with their kinds.
+fn held<'a>(scope: &Scope<'a>) -> Vec<(&'a Package, Kind)> {
+    scope
+        .chosen
+        .iter()
+        .filter_map(|p| scope.workspace.kind(p).map(|kind| (*p, kind)))
+        .collect()
+}
+
+fn clippy_gate(scope: &Scope) -> Result<bool> {
+    let mut clippy = scope.tools()?.cargo(scope.workspace.root(), &["clippy"])?;
+    clippy.args(scope.selection()).args(CLIPPY);
+    if !run::status(clippy)?.success() {
+        return Ok(false);
+    }
+    // What the compiler read for each library, from the dep-info of the build just made: part of
+    // the rule `unverified`, for the kinds that rule holds for.
+    let compared = rules::rule("unverified")
+        .context("the rule `unverified` is missing from the registry")?
+        .applies;
+    let held: Vec<(&Package, Kind)> = held(scope)
+        .into_iter()
+        .filter(|(_, kind)| compared.contains(kind))
+        .collect();
+    if held.is_empty() {
+        return Ok(true);
+    }
+    let root = scope.workspace.root();
+    let mut args = scope.selection();
+    args.extend(CLIPPY);
+    let read = compiled::read_by_compiler(&scope.tools()?, root, &args)?;
+    let mut count = 0;
+    for (package, _) in held {
+        let checked = crate::modules::files(package)?.files;
+        let findings = compiled::compare(package, &read, &checked, root);
+        for finding in &findings {
+            println!("{finding}");
+        }
+        count += findings.len();
+    }
+    println!(
+        "clippy: the files the compiler read against those the rules checked: {count} findings"
+    );
+    Ok(count == 0)
+}
+
+fn document_gate(scope: &Scope) -> Result<bool> {
+    document::gate(scope.workspace, &scope.chosen)
+}
+
+/// What the gate `rules` finds, in the order it prints it: the findings of the workspace as a
+/// whole, then those of each crate held, with the crate and its kind.
+pub type RulesFound<'a> = (
+    Vec<rules::Finding>,
+    Vec<(&'a Package, Kind, Vec<rules::Finding>)>,
+);
+
+/// The findings of the gate `rules` on the crates `held` of the workspace.
+pub fn rules_findings<'a>(
+    workspace: &Workspace,
+    held: &[(&'a Package, Kind)],
+) -> Result<RulesFound<'a>> {
+    let names = workspace.domain_names();
+    let whole = workspace.findings()?;
+    let root = workspace.root();
+    let mut crates = Vec::new();
+    for (package, kind) in held {
+        let dependencies = workspace.domain_dependencies(package);
+        let findings = rules::check_crate(package, *kind, &names, &dependencies, root)?;
+        crates.push((*package, *kind, findings));
+    }
+    Ok((whole, crates))
+}
+
+/// Prints what the gate `rules` found, as it prints it, and says how many findings there are.
+pub fn print_rules(found: &RulesFound) -> usize {
+    let (whole, crates) = found;
+    for finding in whole {
+        println!("{finding}");
+    }
+    println!("rules: the workspace: {} findings", whole.len());
+    let mut count = whole.len();
+    for (package, kind, findings) in crates {
+        for finding in findings {
+            println!("{finding}");
+        }
+        println!(
+            "rules: {} ({}): {} findings",
+            package.name,
+            kind.name(),
+            findings.len()
+        );
+        count += findings.len();
+    }
+    count
+}
+
+fn rules_gate(scope: &Scope) -> Result<bool> {
+    let held = held(scope);
+    let found = rules_findings(scope.workspace, &held)?;
+    let count = print_rules(&found);
+    if held.is_empty() {
+        println!("rules: no crate the rules hold among the chosen packages");
+    }
+    Ok(count == 0)
+}
+
+fn test_gate(scope: &Scope) -> Result<bool> {
+    let mut test = scope.tools()?.cargo(scope.workspace.root(), &["test"])?;
+    test.args(scope.selection());
+    Ok(run::status(test)?.success())
+}
+
+/// Proves the chosen crates that are proved, without running again the rules the gate `rules`
+/// ran. With packages named and none of them proved, there is nothing to prove and the gate says
+/// so and passes; the whole workspace with no proved crate fails.
+fn verify_gate(scope: &Scope) -> Result<bool> {
+    if scope.whole() {
+        return verify::prove(scope.workspace, &[], false);
+    }
+    let names: Vec<String> = scope
+        .chosen
+        .iter()
+        .filter(|p| workspace::proved(p))
+        .map(|p| p.name.to_string())
+        .collect();
+    if names.is_empty() {
+        println!(
+            "verify: no proved crate among the chosen packages ({}), so nothing to prove here",
+            scope
+                .chosen
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        return Ok(true);
+    }
+    verify::prove(scope.workspace, &names, false)
+}
+
+/// Runs the gates in order and stops at the first that fails. Says whether all passed.
+pub fn check(workspace: &Workspace, names: &[String]) -> Result<bool> {
+    let scope = Scope {
+        workspace,
+        names,
+        chosen: workspace.chosen(names)?,
+    };
+    workspace.refuse_unsafe_layout()?;
+    workspace.refuse_other_macros()?;
+    let mut passed = Vec::new();
+    for (index, gate) in GATES.iter().enumerate() {
+        println!(
+            "check: [{}/{}] {}: {}",
+            index + 1,
+            GATES.len(),
+            gate.name,
+            gate.runs
+        );
+        let outcome = (gate.run)(&scope);
+        let ok = match outcome {
+            Ok(ok) => ok,
+            Err(error) => {
+                println!("{}: {error:#}", gate.name);
+                false
+            }
+        };
+        if !ok {
+            summary(&passed, Some(gate.name));
+            println!("check: FAILED at {}: {}", gate.name, gate.advice);
+            return Ok(false);
+        }
+        passed.push(gate.name);
+    }
+    summary(&passed, None);
+    println!("check: all {} gates passed", GATES.len());
+    Ok(true)
+}
+
+fn summary(passed: &[&str], failed: Option<&str>) {
+    println!("check: summary");
+    for gate in &GATES {
+        let state = if passed.contains(&gate.name) {
+            "passed"
+        } else if failed == Some(gate.name) {
+            "FAILED"
+        } else {
+            "not run"
+        };
+        println!("  {:<8} {state}", gate.name);
+    }
+}

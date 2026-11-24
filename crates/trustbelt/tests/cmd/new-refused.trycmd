@@ -1,0 +1,6 @@
+```
+$ trustbelt new Desk
+? 1
+trustbelt: `Desk` is not the name of a bounded context: write it in small words of letters and digits joined by `-`, each starting with a letter, as `desk` or `tool-hire`; the crate is then `desk-domain` and the context `Desk`
+
+```

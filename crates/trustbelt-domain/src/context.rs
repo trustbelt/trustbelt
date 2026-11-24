@@ -1,0 +1,1948 @@
+//! The whole bounded context as one state machine, and the invariants that hold across it.
+
+#[cfg(verus_only)]
+use crate::aggregate::Aggregate;
+use crate::decider::Decider;
+#[cfg(verus_only)]
+use crate::decider::{AggregateEventOf, Changes, Creates, lemma_handled, rejected_by};
+use crate::policy::Deferral;
+#[cfg(verus_only)]
+use crate::policy::Then;
+#[cfg(verus_only)]
+use crate::table::Happens;
+use vstd::prelude::*;
+
+verus! {
+
+/// The whole bounded context: every aggregate it holds, every command that can change it, what
+/// the policy of each thing that happens issues, and the invariants that hold whatever happens.
+///
+/// A bounded context exists only in specifications. No code loads it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is used as a bounded context, but no `bounded_context!` block declares it",
+    note = "a `bounded_context!` block writes `BoundedContext`, `Chained`, `Sound` and the working set for the bounded context it names; write one for `{Self}` with its tables, `parts`, `actors`, `commands`, `requests`, `waiting`, `policies` and `invariants`, each with the context it refuses, as the shop's `bounded_context!` block does"
+)]
+pub trait BoundedContext: Sized {
+    /// A command that may start a chain: an actor sends it, the outside answers with it, or it was
+    /// put off. One variant for each command and its target.
+    type External: Copy;
+
+    /// A command only a reaction issues, inside a chain. It is never sent on its own, and it
+    /// carries no fact: `truthful` is not defined on it.
+    type Internal;
+
+    /// The kinds of external commands: an enum of the domain with one variant for each variant of
+    /// `External`, of the same name, none carrying anything. `Sound::carried_example` gives one
+    /// command of each kind.
+    type ExternalKind;
+
+    /// Everything that can happen: an event of an aggregate, with what names that aggregate.
+    type DomainEvent;
+
+    /// What the context asks of the outside: an external system or the clock.
+    type Request;
+
+    /// Why a command did not happen.
+    type Rejection;
+
+    /// Who can act in this context.
+    type Actor;
+
+    /// What an actor is told it still waits for: which process, where it stands, and what for.
+    type Waiting;
+
+    /// The context before anything happened.
+    spec fn initial() -> Self;
+
+    /// What holds between the steps of one command: every aggregate is consistent, and the list of
+    /// the keys of each table that has one (`listed in`) holds every key of its table, each once
+    /// (`listed_once`).
+    spec fn steady(&self) -> bool;
+
+    /// What holds after every command: the named invariants, joined.
+    spec fn sound(&self) -> bool;
+
+    /// The facts an external command carries about the rest of the context are true of it.
+    spec fn truthful(&self, routed: &Self::External) -> bool;
+
+    /// The kind of an external command: a `match` with one arm for each variant of `External`,
+    /// giving the kind of the same name.
+    spec fn external_kind(routed: &Self::External) -> Self::ExternalKind;
+
+    /// One step: the context after the command's own decision and what happened, its one event
+    /// or nothing, or why not.
+    spec fn step(self, routed: Routed<Self::External, Self::Internal>) -> Result<
+        (Self, Option<Self::DomainEvent>),
+        Self::Rejection,
+    >;
+
+    /// The context after one thing that happened: its event applied to the aggregate it names, by
+    /// that aggregate's `evolved`, and nothing else changed. A `match` with one arm for each
+    /// table: `applied_in` for a table with a key, with `listed_after` for the list of its keys
+    /// (`listed in`), and `evolved` for an aggregate alone. `Chained::step_is_what_happened`
+    /// holds every step to it.
+    spec fn applied(self, happened: Self::DomainEvent) -> Self;
+
+    /// Everything the policy of one thing that happened issues, in order.
+    spec fn reaction(happened: Self::DomainEvent) -> Seq<
+        Then<Self::Internal, Self::External, Self::Request>,
+    >;
+
+    /// A measure that every command issued at once lowers, so that no chain of reactions is
+    /// endless.
+    spec fn weight(routed: Routed<Self::External, Self::Internal>) -> nat;
+
+    /// Whether this actor may send this external command at all: the general permit, a `match`
+    /// with one arm for each external command. It is the one place that says who may send what;
+    /// `store::execute` checks it, through `Working::permits`, before anything else. A rule that
+    /// depends on the aggregate is a decider's.
+    spec fn permitted(actor: &Self::Actor, routed: &Self::External) -> bool;
+
+    /// What the actor of an external command still waits for once the command is carried out, in
+    /// the context it left: what the state of the aggregate the command was sent to waits for, in
+    /// the context's one table of what each state waits for. `None` means everything it asked for
+    /// is done.
+    spec fn awaited(&self, routed: &Self::External) -> Option<Self::Waiting>;
+
+    /// The requests that bring what the aggregate `happened` happened to waits for, as it stands
+    /// in this context: where the table of what each state waits for names its state, the
+    /// requests that row is asked by; nothing where its state waits for nothing.
+    /// `Chained::waiting_is_asked_for` holds the policy of every event to send them.
+    spec fn asked_for(&self, happened: Self::DomainEvent) -> Seq<Self::Request>;
+}
+
+/// A command of a bounded context with its key, a routed command: an external one, which may
+/// start a chain, or an internal one, which only a reaction issues.
+pub enum Routed<External, Internal> {
+    External(External),
+    Internal(Internal),
+}
+
+/// The routed commands of a bounded context.
+pub type RoutedOf<B> = Routed<<B as BoundedContext>::External, <B as BoundedContext>::Internal>;
+
+/// The facts a command carries are true of the context. An internal command carries none.
+pub open spec fn true_of<B: BoundedContext>(context: B, routed: RoutedOf<B>) -> bool {
+    match routed {
+        Routed::External(external) => context.truthful(&external),
+        Routed::Internal(_) => true,
+    }
+}
+
+/// What one command did once everything it leads to at once was carried out.
+pub ghost struct Carried<B: BoundedContext> {
+    /// The context after the whole chain.
+    pub context: B,
+    /// Everything that happened, in order.
+    pub happened: Seq<B::DomainEvent>,
+    /// The requests to the outside, in order.
+    pub outbox: Seq<B::Request>,
+    /// The commands put off, each with its reason, in order.
+    pub later: Seq<(B::External, Deferral)>,
+}
+
+/// One chain joined to the chain that ran inside it.
+pub open spec fn joined<B: BoundedContext>(outer: Carried<B>, inner: Carried<B>) -> Carried<B> {
+    Carried {
+        context: inner.context,
+        happened: outer.happened + inner.happened,
+        outbox: outer.outbox + inner.outbox,
+        later: outer.later + inner.later,
+    }
+}
+
+/// A command carried out as one unit of work: its own step, then everything the policy of its
+/// event issues at once, depth first and in order, each seeing the context the ones before it
+/// left. A step gives one event or none; a chain gives several, one from each step.
+///
+/// A rejection anywhere rejects the whole command, but for an `Attempt`, which is then skipped.
+pub open spec fn carried<B: BoundedContext>(context: B, routed: RoutedOf<B>) -> Result<
+    Carried<B>,
+    B::Rejection,
+>
+    decreases B::weight(routed), 1nat, 0nat,
+{
+    match context.step(routed) {
+        Err(rejection) => Err(rejection),
+        Ok(done) => match done.1 {
+            None => Ok(begun(done)),
+            Some(event) => after_thens(begun(done), B::reaction(event), B::weight(routed)),
+        },
+    }
+}
+
+/// What a step gives as happened, as the events of a chain: its one event, or none.
+pub open spec fn events_in<E>(happened: Option<E>) -> Seq<E> {
+    match happened {
+        Some(event) => seq![event],
+        None => seq![],
+    }
+}
+
+/// The chain after each of `thens`, in order.
+///
+/// A command of weight not below the bound is skipped; `Chained::issued_commands_weigh_less` makes
+/// that case impossible, and it is here only so that the definition ends.
+pub open spec fn after_thens<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    bound: nat,
+) -> Result<Carried<B>, B::Rejection>
+    decreases bound, 0nat, thens.len(),
+{
+    if thens.len() == 0 {
+        Ok(so_far)
+    } else {
+        let rest = thens.drop_first();
+        match thens.first() {
+            Then::Now(routed) => if B::weight(Routed::Internal(routed)) < bound {
+                match carried(so_far.context, Routed::Internal(routed)) {
+                    Err(rejection) => Err(rejection),
+                    Ok(inner) => after_thens(joined(so_far, inner), rest, bound),
+                }
+            } else {
+                after_thens(so_far, rest, bound)
+            },
+            Then::Attempt(routed) => if B::weight(Routed::Internal(routed)) < bound {
+                match carried(so_far.context, Routed::Internal(routed)) {
+                    Err(_) => after_thens(so_far, rest, bound),
+                    Ok(inner) => after_thens(joined(so_far, inner), rest, bound),
+                }
+            } else {
+                after_thens(so_far, rest, bound)
+            },
+            Then::Outside(request) => after_thens(
+                Carried { outbox: so_far.outbox.push(request), ..so_far },
+                rest,
+                bound,
+            ),
+            Then::Later(routed, why) => after_thens(
+                Carried { later: so_far.later.push((routed, why)), ..so_far },
+                rest,
+                bound,
+            ),
+        }
+    }
+}
+
+/// A command a reaction puts off is truthful in this context.
+pub open spec fn fits<B: BoundedContext>(
+    context: B,
+    then: Then<B::Internal, B::External, B::Request>,
+) -> bool {
+    match then {
+        Then::Later(routed, _) => context.truthful(&routed),
+        Then::Now(_) | Then::Attempt(_) | Then::Outside(_) => true,
+    }
+}
+
+/// A command a reaction issues to be carried out at once weighs less than the bound.
+pub open spec fn lighter<B: BoundedContext>(
+    then: Then<B::Internal, B::External, B::Request>,
+    bound: nat,
+) -> bool {
+    match then {
+        Then::Now(routed) | Then::Attempt(routed) => B::weight(Routed::Internal(routed)) < bound,
+        Then::Outside(_) | Then::Later(_, _) => true,
+    }
+}
+
+/// The commands of a context are carried out as chains that end and never meet an inconsistent
+/// aggregate.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is a bounded context whose chains are not proved well formed",
+    note = "`bounded_context!` writes `Chained` for the bounded context it names, from its `commands`, `waiting` and `policies`; `{Self}` has no `bounded_context!` block"
+)]
+pub trait Chained: BoundedContext {
+    /// Every step leaves every aggregate consistent.
+    proof fn step_keeps_steady(self, routed: RoutedOf<Self>)
+        requires
+            self.steady(),
+            true_of(self, routed),
+        ensures
+            self.step(routed) matches Ok(done) ==> done.0.steady(),
+    ;
+
+    /// What happened gives the context back: the context after a step is the context before it
+    /// with the step's event applied to the aggregate it names (`applied`), or the context as it
+    /// was where nothing happened, and nothing else changed. An event of a command that creates
+    /// its aggregate is applied to that aggregate's `initial()`, since its key is free. It holds
+    /// in every context, sound or not, and it lifts to a whole command
+    /// (`lemma_carried_is_replayed`) and to every history from the initial context
+    /// (`lemma_reached_is_replayed`): a journal of what happened gives the context back.
+    proof fn step_is_what_happened(self, routed: RoutedOf<Self>)
+        ensures
+            self.step(routed) matches Ok(done) ==> done.0 == match done.1 {
+                Some(event) => self.applied(event),
+                None => self,
+            },
+    ;
+
+    /// A command a reaction puts off carries no fact about the context: facts enter only with a
+    /// command an actor or the outside sends. A command carried out at once is internal and
+    /// carries none by its type.
+    proof fn put_off_commands_carry_no_facts(self, happened: Self::DomainEvent, index: int)
+        requires
+            0 <= index < Self::reaction(happened).len(),
+        ensures
+            fits(self, Self::reaction(happened)[index]),
+    ;
+
+    /// A command a reaction issues to be carried out at once weighs less than the command that led
+    /// to it, so the reactions form no cycle.
+    proof fn issued_commands_weigh_less(self, routed: RoutedOf<Self>, index: int)
+        requires
+            self.step(routed) is Ok,
+            self.step(routed)->Ok_0.1 is Some,
+            0 <= index < Self::reaction(self.step(routed)->Ok_0.1->Some_0).len(),
+        ensures
+            lighter::<Self>(
+                Self::reaction(self.step(routed)->Ok_0.1->Some_0)[index],
+                Self::weight(routed),
+            ),
+    ;
+
+    /// An event that leaves its aggregate in a state that waits sends out what brings the
+    /// answer: each request the table of what each state waits for names for the state the step
+    /// left the aggregate in is among what the policy of that event sends out, whatever else it
+    /// issues. Every event counts, also one that leaves the aggregate waiting for what it waited
+    /// for before (a failed payment that leaves an order open): the event is the answer to the
+    /// request sent before, or the frame cannot tell that it is not, so the wait is asked for
+    /// again. So no process waits for something nobody was asked for.
+    proof fn waiting_is_asked_for(self, routed: RoutedOf<Self>, at: int)
+        requires
+            self.step(routed) is Ok,
+            self.step(routed)->Ok_0.1 is Some,
+            0 <= at < self.step(routed)->Ok_0.0.asked_for(self.step(routed)->Ok_0.1->Some_0).len(),
+        ensures
+            sends::<Self>(
+                Self::reaction(self.step(routed)->Ok_0.1->Some_0),
+                self.step(routed)->Ok_0.0.asked_for(self.step(routed)->Ok_0.1->Some_0)[at],
+            ),
+    ;
+}
+
+/// Whether `thens` sends `request` out: one of them is `Then::Outside(request)`.
+pub open spec fn sends<B: BoundedContext>(
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    request: B::Request,
+) -> bool
+    decreases thens.len(),
+{
+    thens.len() > 0 && (thens.first() == Then::<B::Internal, B::External, B::Request>::Outside(
+        request,
+    ) || sends::<B>(thens.drop_first(), request))
+}
+
+/// Every truthful step keeps `holds`.
+spec fn steps_keep<B: BoundedContext>(holds: spec_fn(B) -> bool) -> bool {
+    forall|context: B, routed: RoutedOf<B>|
+        holds(context) && true_of(context, routed) ==> (#[trigger] context.step(routed) matches Ok(
+            done,
+        ) ==> holds(done.0))
+}
+
+/// What every truthful step keeps, a whole command keeps.
+proof fn lemma_carried_keeps<B: Chained>(holds: spec_fn(B) -> bool, context: B, routed: RoutedOf<B>)
+    requires
+        steps_keep::<B>(holds),
+        holds(context),
+        true_of(context, routed),
+    ensures
+        carried(context, routed) matches Ok(done) ==> holds(done.context),
+    decreases B::weight(routed), 1nat, 0nat,
+{
+    if let Ok(done) = context.step(routed) {
+        if let Some(event) = done.1 {
+            lemma_after_thens_keeps::<B>(holds, begun(done), B::reaction(event), B::weight(routed));
+        }
+    }
+}
+
+proof fn lemma_after_thens_keeps<B: Chained>(
+    holds: spec_fn(B) -> bool,
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    bound: nat,
+)
+    requires
+        steps_keep::<B>(holds),
+        holds(so_far.context),
+    ensures
+        after_thens(so_far, thens, bound) matches Ok(done) ==> holds(done.context),
+    decreases bound, 0nat, thens.len(),
+{
+    if thens.len() > 0 {
+        let rest = thens.drop_first();
+        match thens.first() {
+            Then::Now(routed) => {
+                if B::weight(Routed::Internal(routed)) < bound {
+                    lemma_carried_keeps::<B>(holds, so_far.context, Routed::Internal(routed));
+                    if let Ok(inner) = carried(so_far.context, Routed::Internal(routed)) {
+                        lemma_after_thens_keeps::<B>(holds, joined(so_far, inner), rest, bound);
+                    }
+                } else {
+                    lemma_after_thens_keeps::<B>(holds, so_far, rest, bound);
+                }
+            },
+            Then::Attempt(routed) => {
+                if B::weight(Routed::Internal(routed)) < bound {
+                    lemma_carried_keeps::<B>(holds, so_far.context, Routed::Internal(routed));
+                    match carried(so_far.context, Routed::Internal(routed)) {
+                        Ok(inner) => {
+                            lemma_after_thens_keeps::<B>(holds, joined(so_far, inner), rest, bound);
+                        },
+                        Err(_) => {
+                            lemma_after_thens_keeps::<B>(holds, so_far, rest, bound);
+                        },
+                    }
+                } else {
+                    lemma_after_thens_keeps::<B>(holds, so_far, rest, bound);
+                }
+            },
+            Then::Outside(request) => {
+                lemma_after_thens_keeps::<B>(
+                    holds,
+                    Carried { outbox: so_far.outbox.push(request), ..so_far },
+                    rest,
+                    bound,
+                );
+            },
+            Then::Later(routed, why) => {
+                lemma_after_thens_keeps::<B>(
+                    holds,
+                    Carried { later: so_far.later.push((routed, why)), ..so_far },
+                    rest,
+                    bound,
+                );
+            },
+        }
+    }
+}
+
+/// A command carried out leaves every aggregate consistent, whatever it does to the invariants in
+/// between.
+pub proof fn lemma_carried_is_steady<B: Chained>(context: B, routed: RoutedOf<B>)
+    requires
+        context.steady(),
+        true_of(context, routed),
+    ensures
+        carried(context, routed) matches Ok(done) ==> done.context.steady(),
+{
+    let holds = |context: B| context.steady();
+    assert forall|context: B, routed: RoutedOf<B>|
+        holds(context) && true_of(context, routed) implies (#[trigger] context.step(
+        routed,
+    ) matches Ok(done) ==> holds(done.0)) by {
+        context.step_keeps_steady(routed);
+    }
+    lemma_carried_keeps::<B>(holds, context, routed);
+}
+
+/// The context after `happened`, each event applied in order (`BoundedContext::applied`).
+pub open spec fn replayed<B: BoundedContext>(context: B, happened: Seq<B::DomainEvent>) -> B
+    decreases happened.len(),
+{
+    if happened.len() == 0 {
+        context
+    } else {
+        replayed(context.applied(happened.first()), happened.drop_first())
+    }
+}
+
+/// Two stretches of what happened, replayed one after the other, are both replayed at once.
+pub proof fn lemma_replayed_joined<B: BoundedContext>(
+    context: B,
+    first: Seq<B::DomainEvent>,
+    second: Seq<B::DomainEvent>,
+)
+    ensures
+        replayed(context, first + second) == replayed(replayed(context, first), second),
+    decreases first.len(),
+{
+    if first.len() == 0 {
+        assert(first + second =~= second);
+    } else {
+        assert((first + second).first() == first.first());
+        assert((first + second).drop_first() =~= first.drop_first() + second);
+        lemma_replayed_joined::<B>(context.applied(first.first()), first.drop_first(), second);
+    }
+}
+
+/// What happened in a whole command gives the context back: the context after the command, with
+/// everything its policies issue at once, is the context before it with everything that happened
+/// applied in order.
+pub proof fn lemma_carried_is_replayed<B: Chained>(context: B, routed: RoutedOf<B>)
+    ensures
+        carried(context, routed) matches Ok(done) ==> done.context == replayed(
+            context,
+            done.happened,
+        ),
+    decreases B::weight(routed), 1nat, 0nat,
+{
+    context.step_is_what_happened(routed);
+    if let Ok(done) = context.step(routed) {
+        match done.1 {
+            None => {},
+            Some(event) => {
+                assert(seq![event].first() == event);
+                assert(replayed(context.applied(event), seq![event].drop_first())
+                    == context.applied(event));
+                lemma_after_thens_replayed::<B>(
+                    context,
+                    begun(done),
+                    B::reaction(event),
+                    B::weight(routed),
+                );
+            },
+        }
+    }
+}
+
+/// The chain after `thens` is still `start` with what happened replayed.
+proof fn lemma_after_thens_replayed<B: Chained>(
+    start: B,
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    bound: nat,
+)
+    requires
+        so_far.context == replayed(start, so_far.happened),
+    ensures
+        after_thens(so_far, thens, bound) matches Ok(done) ==> done.context == replayed(
+            start,
+            done.happened,
+        ),
+    decreases bound, 0nat, thens.len(),
+{
+    if thens.len() > 0 {
+        let rest = thens.drop_first();
+        match thens.first() {
+            Then::Now(routed) => {
+                if B::weight(Routed::Internal(routed)) < bound {
+                    lemma_carried_is_replayed::<B>(so_far.context, Routed::Internal(routed));
+                    if let Ok(inner) = carried(so_far.context, Routed::Internal(routed)) {
+                        lemma_replayed_joined::<B>(start, so_far.happened, inner.happened);
+                        lemma_after_thens_replayed::<B>(start, joined(so_far, inner), rest, bound);
+                    }
+                } else {
+                    lemma_after_thens_replayed::<B>(start, so_far, rest, bound);
+                }
+            },
+            Then::Attempt(routed) => {
+                if B::weight(Routed::Internal(routed)) < bound {
+                    lemma_carried_is_replayed::<B>(so_far.context, Routed::Internal(routed));
+                    match carried(so_far.context, Routed::Internal(routed)) {
+                        Ok(inner) => {
+                            lemma_replayed_joined::<B>(start, so_far.happened, inner.happened);
+                            lemma_after_thens_replayed::<B>(
+                                start,
+                                joined(so_far, inner),
+                                rest,
+                                bound,
+                            );
+                        },
+                        Err(_) => {
+                            lemma_after_thens_replayed::<B>(start, so_far, rest, bound);
+                        },
+                    }
+                } else {
+                    lemma_after_thens_replayed::<B>(start, so_far, rest, bound);
+                }
+            },
+            Then::Outside(request) => {
+                lemma_after_thens_replayed::<B>(
+                    start,
+                    Carried { outbox: so_far.outbox.push(request), ..so_far },
+                    rest,
+                    bound,
+                );
+            },
+            Then::Later(routed, why) => {
+                lemma_after_thens_replayed::<B>(
+                    start,
+                    Carried { later: so_far.later.push((routed, why)), ..so_far },
+                    rest,
+                    bound,
+                );
+            },
+        }
+    }
+}
+
+/// The chain of a command once its own step is done: the context the step left and what happened
+/// in it, with nothing sent out or put off yet. `carried` starts every command so.
+pub open spec fn begun<B: BoundedContext>(done: (B, Option<B::DomainEvent>)) -> Carried<B> {
+    Carried {
+        context: done.0,
+        happened: events_in(done.1),
+        outbox: Seq::empty(),
+        later: Seq::empty(),
+    }
+}
+
+/// One link of a chain: one thing the policy of an event issues, carried out on the chain so far.
+/// A command carried out at once is joined to the chain with everything it leads to, and its
+/// rejection rejects the chain; an attempt is joined where it is carried out and leaves no trace
+/// where it is rejected; a request is sent out, and a command put off is put off.
+pub open spec fn link<B: BoundedContext>(
+    so_far: Carried<B>,
+    then: Then<B::Internal, B::External, B::Request>,
+) -> Result<Carried<B>, B::Rejection> {
+    match then {
+        Then::Now(routed) => match carried(so_far.context, Routed::Internal(routed)) {
+            Err(rejection) => Err(rejection),
+            Ok(inner) => Ok(joined(so_far, inner)),
+        },
+        Then::Attempt(routed) => match carried(so_far.context, Routed::Internal(routed)) {
+            Err(_) => Ok(so_far),
+            Ok(inner) => Ok(joined(so_far, inner)),
+        },
+        Then::Outside(request) => Ok(Carried { outbox: so_far.outbox + seq![request], ..so_far }),
+        Then::Later(routed, why) => Ok(
+            Carried { later: so_far.later + seq![(routed, why)], ..so_far },
+        ),
+    }
+}
+
+/// The links of `thens`, in order, each on the chain the link before it left; the first rejection
+/// rejects them all.
+pub open spec fn linked<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+) -> Result<Carried<B>, B::Rejection>
+    decreases thens.len(),
+{
+    if thens.len() == 0 {
+        Ok(so_far)
+    } else {
+        match link(so_far, thens.first()) {
+            Err(rejection) => Err(rejection),
+            Ok(next) => linked(next, thens.drop_first()),
+        }
+    }
+}
+
+/// A command carried out is its own step, then the links the policy of its event issues, in order
+/// (`linked`, read by place as `linked_from`); a command its step rejects is rejected, and one
+/// whose step gives no event is its step alone. The argument that a chain ends is made once, in
+/// `carried`: each command carried out at once weighs less than the one that led to it
+/// (`Chained::issued_commands_weigh_less`), so the links, which carry each such command out by
+/// `carried`, need no bound. With `lemma_link`, a proof walks a chain of any shape one link at a
+/// time. It needs no guard.
+pub proof fn lemma_carried_reacts<B: Chained>(context: B, routed: RoutedOf<B>)
+    ensures
+        carried(context, routed) == match context.step(routed) {
+            Err(rejection) => Err::<Carried<B>, B::Rejection>(rejection),
+            Ok((after, None)) => Ok(begun::<B>((after, None))),
+            Ok((after, Some(event))) => linked(
+                begun::<B>((after, Some(event))),
+                B::reaction(event),
+            ),
+        },
+        carried(context, routed) == match context.step(routed) {
+            Err(rejection) => Err::<Carried<B>, B::Rejection>(rejection),
+            Ok((after, None)) => Ok(begun::<B>((after, None))),
+            Ok((after, Some(event))) => linked_from(
+                begun::<B>((after, Some(event))),
+                B::reaction(event),
+                0,
+            ),
+        },
+{
+    if let Ok(done) = context.step(routed) {
+        if let Some(event) = done.1 {
+            assert forall|index: int| 0 <= index < B::reaction(event).len() implies lighter::<B>(
+                #[trigger] B::reaction(event)[index],
+                B::weight(routed),
+            ) by {
+                context.issued_commands_weigh_less(routed, index);
+            }
+            lemma_after_thens_links::<B>(begun(done), B::reaction(event), B::weight(routed));
+            lemma_linked_from::<B>(begun(done), B::reaction(event));
+        }
+    }
+}
+
+/// The chain after `thens`, with a bound none of them reaches, is their links.
+proof fn lemma_after_thens_links<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    bound: nat,
+)
+    requires
+        forall|index: int|
+            0 <= index < thens.len() ==> lighter::<B>(#[trigger] thens[index], bound),
+    ensures
+        after_thens(so_far, thens, bound) == linked(so_far, thens),
+    decreases thens.len(),
+{
+    if thens.len() > 0 {
+        let rest = thens.drop_first();
+        assert(lighter::<B>(thens[0], bound));
+        assert(thens.first() == thens[0]);
+        assert forall|index: int| 0 <= index < rest.len() implies lighter::<B>(
+            #[trigger] rest[index],
+            bound,
+        ) by {
+            assert(rest[index] == thens[index + 1]);
+            assert(lighter::<B>(thens[index + 1], bound));
+        }
+        match thens.first() {
+            Then::Outside(request) => {
+                assert(so_far.outbox.push(request) =~= so_far.outbox + seq![request]);
+            },
+            Then::Later(routed, why) => {
+                assert(so_far.later.push((routed, why)) =~= so_far.later + seq![(routed, why)]);
+            },
+            Then::Now(_) | Then::Attempt(_) => {},
+        }
+        if let Ok(next) = link(so_far, thens.first()) {
+            lemma_after_thens_links::<B>(next, rest, bound);
+        }
+    }
+}
+
+/// The links of `thens` from the one at `at` on, each on the chain the link before it left; the
+/// first rejection rejects them all. It is `linked` of what is left of `thens` (`lemma_linked_from`),
+/// read by its place, so that a proof walks it without taking `thens` apart. Closed: `lemma_link`
+/// says what it is, one link at a time.
+pub closed spec fn linked_from<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    at: int,
+) -> Result<Carried<B>, B::Rejection>
+    decreases thens.len() - at,
+{
+    if at < 0 || at >= thens.len() {
+        Ok(so_far)
+    } else {
+        match link(so_far, thens[at]) {
+            Err(rejection) => Err(rejection),
+            Ok(next) => linked_from(next, thens, at + 1),
+        }
+    }
+}
+
+/// The links of `thens` are the links from the first of them on.
+proof fn lemma_linked_from<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+)
+    ensures
+        linked(so_far, thens) == linked_from(so_far, thens, 0),
+{
+    lemma_linked_from_at::<B>(so_far, thens, 0);
+    assert(thens.skip(0) =~= thens);
+}
+
+/// The links of what is left of `thens` from `at` on are the links from `at` on.
+proof fn lemma_linked_from_at<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    at: int,
+)
+    requires
+        0 <= at <= thens.len(),
+    ensures
+        linked(so_far, thens.skip(at)) == linked_from(so_far, thens, at),
+    decreases thens.len() - at,
+{
+    if at == thens.len() {
+        assert(thens.skip(at).len() == 0);
+    } else {
+        assert(thens.skip(at).first() == thens[at]);
+        assert(thens.skip(at).drop_first() =~= thens.skip(at + 1));
+        if let Ok(next) = link(so_far, thens[at]) {
+            lemma_linked_from_at::<B>(next, thens, at + 1);
+        }
+    }
+}
+
+/// A link of a chain: the links of `thens` from `at` on are the link of the thing at `at`, then
+/// the links from the next on, on the chain it leaves, or the rejection of that link; from the
+/// last, the link alone. The lemma hands back what the link gives (`next`), and names the chain
+/// it leaves (`linked_at`), so that a proof walks a chain one link at a time, from the first
+/// (`lemma_carried_reacts`) to the last. It needs no guard: it says what holds whether the link is
+/// carried out or rejected.
+pub proof fn lemma_link<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    at: int,
+) -> (next: Result<Carried<B>, B::Rejection>)
+    requires
+        0 <= at < thens.len(),
+    ensures
+        next == link(so_far, thens[at]),
+        linked_from(so_far, thens, at) == match next {
+            Err(rejection) => Err::<Carried<B>, B::Rejection>(rejection),
+            Ok(after) => linked_from(after, thens, at + 1),
+        },
+        at + 1 == thens.len() ==> linked_from(so_far, thens, at) == next,
+        next matches Ok(after) ==> linked_at(so_far, thens, at) == after,
+{
+    reveal_with_fuel(linked_from, 2);
+    link(so_far, thens[at])
+}
+
+/// The chain the link of the thing at `at` of `thens` leaves on `so_far`, where it is carried
+/// out; `so_far` where it is rejected or past the last. Closed, so that a proof names the chain
+/// after each link without Verus reading a link that is not there; `lemma_link` says what it is.
+pub closed spec fn linked_at<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    at: int,
+) -> Carried<B> {
+    if 0 <= at < thens.len() {
+        match link(so_far, thens[at]) {
+            Ok(after) => after,
+            Err(_) => so_far,
+        }
+    } else {
+        so_far
+    }
+}
+
+/// Nothing in `thens` is carried out at once.
+pub open spec fn nothing_now<B: BoundedContext>(
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+) -> bool {
+    forall|index: int|
+        0 <= index < thens.len() ==> (#[trigger] thens[index] is Outside || thens[index] is Later)
+}
+
+/// A command whose event leads to nothing at once is its one step; a command its step rejects is
+/// rejected. It needs no guard: where the step rejects the command, or gives no event, it asks
+/// nothing.
+pub proof fn lemma_quiet_command<B: BoundedContext>(context: B, routed: RoutedOf<B>)
+    requires
+        context.step(routed) matches Ok((_, Some(event))) ==> nothing_now::<B>(B::reaction(event)),
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok(done) => carried(context, routed) matches Ok(whole) && whole.context == done.0
+                && whole.happened == events_in(done.1),
+        },
+{
+    lemma_quiet_or_rejected::<B>(context, routed);
+}
+
+/// The first thing `thens` issues is `next`, carried out at once, and nothing after it is carried
+/// out at once or attempted: a row of `policies` that writes its one command at once first.
+pub open spec fn leads_with<B: BoundedContext>(
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    next: B::Internal,
+) -> bool {
+    &&& thens.len() > 0
+    &&& thens[0] == Then::<B::Internal, B::External, B::Request>::Now(next)
+    &&& forall|index: int|
+        1 <= index < thens.len() ==> (#[trigger] thens[index] is Outside || thens[index] is Later)
+}
+
+/// A link of a chain: where the event of a command issues one command at once, first in its row
+/// (`leads_with`), the whole command is its own step, then that one command's chain, with what
+/// the rest of the row sends out and puts off after it, in order; a rejection of that one command
+/// rejects the whole command, and a command its step rejects is rejected. It needs no guard:
+/// where the step rejects the command it asks nothing.
+///
+/// A proof that a chain keeps the invariants walks it link by link with this lemma, from the last
+/// command back to the first, and checks the invariants once, on the context the last command
+/// leaves. A row whose one command at once is not written first is walked with
+/// `lemma_carried_reacts` and `lemma_link`, as a row that issues several is. Together with
+/// `lemma_quiet_or_rejected` for the last command of a chain, it gives everything a chain does
+/// from the steps and the reactions of a concrete context, without unfolding `carried`.
+pub proof fn lemma_one_command_follows<B: BoundedContext>(
+    context: B,
+    routed: RoutedOf<B>,
+    next: B::Internal,
+)
+    requires
+        context.step(routed) matches Ok(done) ==> {
+            &&& done.1 is Some
+            &&& leads_with::<B>(B::reaction(done.1->Some_0), next)
+            &&& B::weight(Routed::Internal(next)) < B::weight(routed)
+        },
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok(done) => match carried(done.0, Routed::Internal(next)) {
+                Ok(inner) => carried(context, routed) == Ok::<Carried<B>, B::Rejection>(
+                    Carried {
+                        context: inner.context,
+                        happened: seq![done.1->Some_0] + inner.happened,
+                        outbox: inner.outbox + requests_in::<B>(
+                            B::reaction(done.1->Some_0).skip(1),
+                        ),
+                        later: inner.later + put_off_in::<B>(B::reaction(done.1->Some_0).skip(1)),
+                    },
+                ),
+                Err(rejection) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(
+                    rejection,
+                ),
+            },
+        },
+{
+    if let Ok(done) = context.step(routed) {
+        let thens = B::reaction(done.1->Some_0);
+        let start = begun::<B>(done);
+        let rest = thens.drop_first();
+        assert(thens.first() == thens[0]);
+        assert(thens.skip(1) =~= rest);
+        if let Ok(inner) = carried(done.0, Routed::Internal(next)) {
+            assert forall|k: int| 0 <= k < rest.len() implies (#[trigger] rest[k] is Outside
+                || rest[k] is Later) by {
+                assert(rest[k] == thens[k + 1]);
+            }
+            let joined = joined(start, inner);
+            lemma_quiet_thens_give::<B>(joined, rest, B::weight(routed));
+            assert(joined.outbox + requests_in::<B>(rest) =~= inner.outbox + requests_in::<B>(
+                rest,
+            ));
+            assert(joined.later + put_off_in::<B>(rest) =~= inner.later + put_off_in::<B>(rest));
+        }
+    }
+}
+
+/// The requests among `thens`, in order.
+pub open spec fn requests_in<B: BoundedContext>(
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+) -> Seq<B::Request>
+    decreases thens.len(),
+{
+    if thens.len() == 0 {
+        seq![]
+    } else {
+        match thens.first() {
+            Then::Outside(request) => seq![request] + requests_in::<B>(thens.drop_first()),
+            Then::Now(_) | Then::Attempt(_) | Then::Later(_, _) => requests_in::<B>(
+                thens.drop_first(),
+            ),
+        }
+    }
+}
+
+/// The commands put off among `thens`, each with its reason, in order.
+pub open spec fn put_off_in<B: BoundedContext>(
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+) -> Seq<(B::External, Deferral)>
+    decreases thens.len(),
+{
+    if thens.len() == 0 {
+        seq![]
+    } else {
+        match thens.first() {
+            Then::Later(routed, why) => seq![(routed, why)] + put_off_in::<B>(thens.drop_first()),
+            Then::Now(_) | Then::Attempt(_) | Then::Outside(_) => put_off_in::<B>(
+                thens.drop_first(),
+            ),
+        }
+    }
+}
+
+/// What a command gives where its event leads to nothing at once: its one step, with what the
+/// policy of its event sends out and puts off, in order; and its rejection where its step rejects
+/// it. It needs no guard: it says nothing of a command whose event leads to something at once,
+/// which is a level of its own (`lemma_carried_reacts`).
+pub proof fn lemma_quiet_or_rejected<B: BoundedContext>(context: B, routed: RoutedOf<B>)
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok((after, None)) => carried(context, routed) == Ok::<Carried<B>, B::Rejection>(
+                Carried { context: after, happened: seq![], outbox: seq![], later: seq![] },
+            ),
+            Ok((after, Some(event))) => nothing_now::<B>(B::reaction(event)) ==> carried(
+                context,
+                routed,
+            ) == Ok::<Carried<B>, B::Rejection>(
+                Carried {
+                    context: after,
+                    happened: seq![event],
+                    outbox: requests_in::<B>(B::reaction(event)),
+                    later: put_off_in::<B>(B::reaction(event)),
+                },
+            ),
+        },
+{
+    if let Ok(done) = context.step(routed) {
+        if let Some(event) = done.1 {
+            if nothing_now::<B>(B::reaction(event)) {
+                let start = begun::<B>(done);
+                let thens = B::reaction(event);
+                lemma_quiet_thens_give::<B>(start, thens, B::weight(routed));
+                assert(start.outbox + requests_in::<B>(thens) =~= requests_in::<B>(thens));
+                assert(start.later + put_off_in::<B>(thens) =~= put_off_in::<B>(thens));
+            }
+        }
+    }
+}
+
+/// The chain after `thens`, none of which is carried out at once.
+proof fn lemma_quiet_thens_give<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    bound: nat,
+)
+    requires
+        nothing_now::<B>(thens),
+    ensures
+        after_thens(so_far, thens, bound) == Ok::<Carried<B>, B::Rejection>(
+            Carried {
+                outbox: so_far.outbox + requests_in::<B>(thens),
+                later: so_far.later + put_off_in::<B>(thens),
+                ..so_far
+            },
+        ),
+    decreases thens.len(),
+{
+    if thens.len() == 0 {
+        assert(so_far.outbox + requests_in::<B>(thens) =~= so_far.outbox);
+        assert(so_far.later + put_off_in::<B>(thens) =~= so_far.later);
+    } else {
+        let rest = thens.drop_first();
+        assert forall|index: int| 0 <= index < rest.len() implies (#[trigger] rest[index] is Outside
+            || rest[index] is Later) by {
+            assert(rest[index] == thens[index + 1]);
+        }
+        assert(thens[0] is Outside || thens[0] is Later);
+        match thens.first() {
+            Then::Now(_) | Then::Attempt(_) => {},
+            Then::Outside(request) => {
+                let next = Carried { outbox: so_far.outbox.push(request), ..so_far };
+                lemma_quiet_thens_give::<B>(next, rest, bound);
+                assert(next.outbox + requests_in::<B>(rest) =~= so_far.outbox + requests_in::<B>(
+                    thens,
+                ));
+                assert(so_far.later + put_off_in::<B>(rest) =~= so_far.later + put_off_in::<B>(
+                    thens,
+                ));
+            },
+            Then::Later(routed, why) => {
+                let next = Carried { later: so_far.later.push((routed, why)), ..so_far };
+                lemma_quiet_thens_give::<B>(next, rest, bound);
+                assert(so_far.outbox + requests_in::<B>(rest) =~= so_far.outbox + requests_in::<B>(
+                    thens,
+                ));
+                assert(next.later + put_off_in::<B>(rest) =~= so_far.later + put_off_in::<B>(
+                    thens,
+                ));
+            },
+        }
+    }
+}
+
+/// One part of what `lemma_one_command_follows` says, where the step is carried out, for a proof
+/// that states one part of a chain alone, so that Verus does not read the others: the context the
+/// chain ends in.
+pub proof fn lemma_one_command_follows_context<B: BoundedContext>(
+    context: B,
+    routed: RoutedOf<B>,
+    next: B::Internal,
+)
+    requires
+        context.step(routed) is Ok,
+        context.step(routed)->Ok_0.1 is Some,
+        leads_with::<B>(B::reaction(context.step(routed)->Ok_0.1->Some_0), next),
+        B::weight(Routed::Internal(next)) < B::weight(routed),
+    ensures
+        match carried(context.step(routed)->Ok_0.0, Routed::Internal(next)) {
+            Ok(inner) => carried(context, routed) matches Ok(whole) && whole.context
+                == inner.context,
+            Err(rejection) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(
+                rejection,
+            ),
+        },
+{
+    lemma_one_command_follows::<B>(context, routed, next);
+}
+
+/// One part of what `lemma_one_command_follows` says, where the step is carried out: everything
+/// that happened in the chain.
+pub proof fn lemma_one_command_follows_happened<B: BoundedContext>(
+    context: B,
+    routed: RoutedOf<B>,
+    next: B::Internal,
+)
+    requires
+        context.step(routed) is Ok,
+        context.step(routed)->Ok_0.1 is Some,
+        leads_with::<B>(B::reaction(context.step(routed)->Ok_0.1->Some_0), next),
+        B::weight(Routed::Internal(next)) < B::weight(routed),
+    ensures
+        match carried(context.step(routed)->Ok_0.0, Routed::Internal(next)) {
+            Ok(inner) => carried(context, routed) matches Ok(whole) && whole.happened == seq![
+                context.step(routed)->Ok_0.1->Some_0,
+            ] + inner.happened,
+            Err(rejection) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(
+                rejection,
+            ),
+        },
+{
+    lemma_one_command_follows::<B>(context, routed, next);
+}
+
+/// One part of what `lemma_one_command_follows` says, where the step is carried out: what the
+/// chain sends out.
+pub proof fn lemma_one_command_follows_outbox<B: BoundedContext>(
+    context: B,
+    routed: RoutedOf<B>,
+    next: B::Internal,
+)
+    requires
+        context.step(routed) is Ok,
+        context.step(routed)->Ok_0.1 is Some,
+        leads_with::<B>(B::reaction(context.step(routed)->Ok_0.1->Some_0), next),
+        B::weight(Routed::Internal(next)) < B::weight(routed),
+    ensures
+        match carried(context.step(routed)->Ok_0.0, Routed::Internal(next)) {
+            Ok(inner) => carried(context, routed) matches Ok(whole) && whole.outbox == inner.outbox
+                + requests_in::<B>(B::reaction(context.step(routed)->Ok_0.1->Some_0).skip(1)),
+            Err(rejection) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(
+                rejection,
+            ),
+        },
+{
+    lemma_one_command_follows::<B>(context, routed, next);
+}
+
+/// One part of what `lemma_one_command_follows` says, where the step is carried out: what the
+/// chain puts off.
+pub proof fn lemma_one_command_follows_later<B: BoundedContext>(
+    context: B,
+    routed: RoutedOf<B>,
+    next: B::Internal,
+)
+    requires
+        context.step(routed) is Ok,
+        context.step(routed)->Ok_0.1 is Some,
+        leads_with::<B>(B::reaction(context.step(routed)->Ok_0.1->Some_0), next),
+        B::weight(Routed::Internal(next)) < B::weight(routed),
+    ensures
+        match carried(context.step(routed)->Ok_0.0, Routed::Internal(next)) {
+            Ok(inner) => carried(context, routed) matches Ok(whole) && whole.later == inner.later
+                + put_off_in::<B>(B::reaction(context.step(routed)->Ok_0.1->Some_0).skip(1)),
+            Err(rejection) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(
+                rejection,
+            ),
+        },
+{
+    lemma_one_command_follows::<B>(context, routed, next);
+}
+
+/// One part of what `lemma_quiet_or_rejected` says, for a proof that states one part of a chain
+/// alone: the context a command whose event leads to nothing at once ends in, its one step's; and
+/// its rejection where its step rejects it. It needs no guard.
+pub proof fn lemma_quiet_or_rejected_context<B: BoundedContext>(context: B, routed: RoutedOf<B>)
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok((after, None)) => carried(context, routed) matches Ok(whole) && whole.context
+                == after,
+            Ok((after, Some(event))) => nothing_now::<B>(B::reaction(event)) ==> (carried(
+                context,
+                routed,
+            ) matches Ok(whole) && whole.context == after),
+        },
+{
+    lemma_quiet_or_rejected::<B>(context, routed);
+}
+
+/// One part of what `lemma_quiet_or_rejected` says: what happened, its one step's event.
+pub proof fn lemma_quiet_or_rejected_happened<B: BoundedContext>(context: B, routed: RoutedOf<B>)
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok((_, None)) => carried(context, routed) matches Ok(whole) && whole.happened == Seq::<
+                B::DomainEvent,
+            >::empty(),
+            Ok((_, Some(event))) => nothing_now::<B>(B::reaction(event)) ==> (carried(
+                context,
+                routed,
+            ) matches Ok(whole) && whole.happened == seq![event]),
+        },
+{
+    lemma_quiet_or_rejected::<B>(context, routed);
+}
+
+/// One part of what `lemma_quiet_or_rejected` says: what the policy of its event sends out.
+pub proof fn lemma_quiet_or_rejected_outbox<B: BoundedContext>(context: B, routed: RoutedOf<B>)
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok((_, None)) => carried(context, routed) matches Ok(whole) && whole.outbox == Seq::<
+                B::Request,
+            >::empty(),
+            Ok((_, Some(event))) => nothing_now::<B>(B::reaction(event)) ==> (carried(
+                context,
+                routed,
+            ) matches Ok(whole) && whole.outbox == requests_in::<B>(B::reaction(event))),
+        },
+{
+    lemma_quiet_or_rejected::<B>(context, routed);
+}
+
+/// One part of what `lemma_quiet_or_rejected` says: what the policy of its event puts off.
+pub proof fn lemma_quiet_or_rejected_later<B: BoundedContext>(context: B, routed: RoutedOf<B>)
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok((_, None)) => carried(context, routed) matches Ok(whole) && whole.later == Seq::<
+                (B::External, Deferral),
+            >::empty(),
+            Ok((_, Some(event))) => nothing_now::<B>(B::reaction(event)) ==> (carried(
+                context,
+                routed,
+            ) matches Ok(whole) && whole.later == put_off_in::<B>(B::reaction(event))),
+        },
+{
+    lemma_quiet_or_rejected::<B>(context, routed);
+}
+
+/// The invariants of a bounded context hold: the obligations a person cares about.
+///
+/// It stands apart from `Chained` so that its proofs can use the frame's lemmas about chains.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is a bounded context whose invariants are not proved",
+    note = "`bounded_context!` writes `Sound` for the bounded context it names, from its `invariants` with the context each refuses (`broken`), `proofs` (for each external command, `one step` or a proof written by hand) and `examples` (a `scenario!` for each external command); `{Self}` has no `bounded_context!` block"
+)]
+pub trait Sound: Chained {
+    /// The named invariants: an enum of the domain with one variant for each invariant of
+    /// `invariants`, of its name in upper camel case, none carrying anything; the frame's
+    /// `NoInvariant` for a context with `invariants: none`.
+    type Invariant;
+
+    /// Whether the context keeps the named invariant.
+    spec fn keeps(&self, invariant: Self::Invariant) -> bool;
+
+    /// For each named invariant, a context in which every aggregate is consistent and that
+    /// invariant is broken. Data, not a proof. A `match` on the invariant with `Some(context)` in
+    /// every arm; `None` only for `NoInvariant`, the invariant of a context that asks no more than
+    /// `steady`.
+    spec fn unsound_example(invariant: Self::Invariant) -> Option<Self>;
+
+    /// A context is sound exactly where it is steady and keeps every named invariant.
+    proof fn sound_is_every_invariant_kept(self)
+        ensures
+            self.sound() <==> (self.steady() && forall|invariant: Self::Invariant| #[trigger]
+                self.keeps(invariant)),
+    ;
+
+    /// Each invariant says something: its example is steady and breaks that invariant, not merely
+    /// some invariant; or, for `NoInvariant`, the context asks no more than `steady`. An invariant
+    /// that the invariants of the aggregates' states imply is broken by no steady context, so its
+    /// example cannot be given: it says nothing those do not say already.
+    proof fn unsound_example_is_unsound(invariant: Self::Invariant)
+        ensures
+            match Self::unsound_example(invariant) {
+                Some(example) => example.steady() && !example.keeps(invariant),
+                None => forall|context: Self| context.steady() ==> #[trigger] context.sound(),
+            },
+    ;
+
+    proof fn initial_is_sound()
+        ensures
+            Self::initial().sound(),
+    ;
+
+    /// No command that starts a chain breaks an invariant, once everything it leads to at once is
+    /// done; and nothing after its own step rejects it. Where the context is sound and the facts
+    /// are true, as `store::execute` has found them before it carries the command out, a command
+    /// whose own step is carried out is carried out whole: every command its policies issue `now`
+    /// is carried out too, and an `attempt`, which may be rejected, is skipped. So the one
+    /// rejection a command meets is one its own block writes (`decide`), never one hidden inside
+    /// its chain.
+    proof fn command_keeps_sound(self, routed: Self::External)
+        requires
+            self.sound(),
+            self.truthful(&routed),
+        ensures
+            carried(self, Routed::External(routed)) matches Ok(done) ==> done.context.sound(),
+            self.step(Routed::External(routed)) is Ok ==> carried(
+                self,
+                Routed::External(routed),
+            ) is Ok,
+    ;
+
+    /// One input for each kind of external command: a history of external commands that leads
+    /// from the initial context to the context the example starts from, an actor and a command of
+    /// that kind. Data, not a proof.
+    spec fn carried_example(kind: Self::ExternalKind) -> (
+        Seq<Self::External>,
+        Self::Actor,
+        Self::External,
+    );
+
+    /// Every kind of external command is carried out somewhere the context reaches: its example's
+    /// history reaches a context from the initial one, each of its commands true and carried out;
+    /// its actor may send its command, and in the context reached the command's facts are true,
+    /// its whole chain is carried out, and something happens. So an external command that is
+    /// always rejected, one nobody may send, a command issued at once that is always rejected
+    /// inside every chain of some kind, a `truthful` that never holds for some kind, and an
+    /// example that starts from a context no command builds do not verify: rejecting is not always
+    /// safe. A context reached is sound (`lemma_reached_is_sound`).
+    proof fn example_is_carried(kind: Self::ExternalKind)
+        ensures
+            Self::permitted(&Self::carried_example(kind).1, &Self::carried_example(kind).2),
+            Self::external_kind(&Self::carried_example(kind).2) == kind,
+            reached::<Self>(Self::carried_example(kind).0) matches Some(context)
+                && context.truthful(&Self::carried_example(kind).2) && (carried(
+                context,
+                Routed::External(Self::carried_example(kind).2),
+            ) matches Ok(done) && done.happened.len() > 0),
+    ;
+}
+
+/// The bounded context whose external commands these are: `bounded_context!` writes it for its
+/// `External`, so that a block that names a command and not its context, a scenario that starts
+/// from the initial context or after another, names the context as `<External as
+/// Commands>::Context`. The compiler holds that the context's external commands are these.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not the type of the external commands of a bounded context",
+    note = "`bounded_context!` writes `External` and `Commands` for the bounded context it names; a `scenario!` that writes `given: initial` or `given: after <scenario>` stands where that `External` is in scope"
+)]
+pub trait Commands {
+    type Context: BoundedContext<External = Self>;
+}
+
+/// The context a history of external commands reaches from the initial context, first to last,
+/// each command's facts true of the context it meets and its whole chain carried out there;
+/// `None` where one of them is not.
+pub open spec fn reached<B: BoundedContext>(history: Seq<B::External>) -> Option<B>
+    decreases history.len(),
+{
+    if history.len() == 0 {
+        Some(B::initial())
+    } else {
+        match reached::<B>(history.drop_last()) {
+            None => None,
+            Some(before) => if before.truthful(&history.last()) {
+                match carried(before, Routed::External(history.last())) {
+                    Ok(done) => Some(done.context),
+                    Err(_) => None,
+                }
+            } else {
+                None
+            },
+        }
+    }
+}
+
+/// One command more: what a history and one more command reach is what that command, true and
+/// carried out, leaves of what the history reaches. A scenario that starts where another ends is
+/// proved reached with it, from the other's ending.
+pub proof fn lemma_reached_one_more<B: BoundedContext>(
+    history: Seq<B::External>,
+    command: B::External,
+)
+    ensures
+        reached::<B>(history.push(command)) == match reached::<B>(history) {
+            None => None,
+            Some(before) => if before.truthful(&command) {
+                match carried(before, Routed::External(command)) {
+                    Ok(done) => Some(done.context),
+                    Err(_) => None,
+                }
+            } else {
+                None
+            },
+        },
+{
+    assert(history.push(command).drop_last() =~= history);
+}
+
+/// A context a history reaches from the initial context is sound: the initial context is, and each
+/// command of the history, true and carried out, keeps it so (`Sound::command_keeps_sound`).
+pub proof fn lemma_reached_is_sound<B: Sound>(history: Seq<B::External>)
+    ensures
+        reached::<B>(history) matches Some(context) ==> context.sound(),
+    decreases history.len(),
+{
+    if history.len() == 0 {
+        B::initial_is_sound();
+    } else {
+        lemma_reached_is_sound::<B>(history.drop_last());
+        if let Some(before) = reached::<B>(history.drop_last()) {
+            if before.truthful(&history.last()) {
+                before.command_keeps_sound(history.last());
+            }
+        }
+    }
+}
+
+/// Every kind of external command may be sent by some actor, and is carried out in some context
+/// a history reaches from the initial context, which is sound and its facts are true of, and
+/// something happens.
+pub proof fn lemma_every_external_kind_is_carried<B: Sound>(kind: B::ExternalKind)
+    ensures
+        exists|history: Seq<B::External>, actor: B::Actor, routed: B::External|
+            #![trigger B::permitted(&actor, &routed), reached::<B>(history)]
+            B::permitted(&actor, &routed) && B::external_kind(&routed) == kind && (reached::<B>(
+                history,
+            ) matches Some(context) && context.sound() && context.truthful(&routed) && (carried(
+                context,
+                Routed::External(routed),
+            ) matches Ok(done) && done.happened.len() > 0)),
+{
+    B::example_is_carried(kind);
+    let (history, actor, routed) = B::carried_example(kind);
+    lemma_reached_is_sound::<B>(history);
+    let context = reached::<B>(history)->Some_0;
+    assert(carried(context, Routed::<B::External, B::Internal>::External(routed)) is Ok);
+}
+
+/// What happened along a history of external commands from the initial context, first to last:
+/// everything the whole chain of each command did where `reached` carries it out. It speaks of a
+/// history that reaches a context (`lemma_reached_is_replayed`).
+pub open spec fn journal<B: BoundedContext>(history: Seq<B::External>) -> Seq<B::DomainEvent>
+    decreases history.len(),
+{
+    if history.len() == 0 {
+        seq![]
+    } else {
+        match reached::<B>(history.drop_last()) {
+            Some(before) => match carried(before, Routed::External(history.last())) {
+                Ok(done) => journal::<B>(history.drop_last()) + done.happened,
+                Err(_) => journal::<B>(history.drop_last()),
+            },
+            None => journal::<B>(history.drop_last()),
+        }
+    }
+}
+
+/// A context a history reaches from the initial context is the initial context with the whole
+/// journal of the history replayed, so what happened alone is enough to give it back.
+pub proof fn lemma_reached_is_replayed<B: Chained>(history: Seq<B::External>)
+    ensures
+        reached::<B>(history) matches Some(context) ==> context == replayed(
+            B::initial(),
+            journal::<B>(history),
+        ),
+    decreases history.len(),
+{
+    if history.len() > 0 {
+        let before = history.drop_last();
+        lemma_reached_is_replayed::<B>(before);
+        if let Some(start) = reached::<B>(before) {
+            let routed = Routed::<B::External, B::Internal>::External(history.last());
+            lemma_carried_is_replayed::<B>(start, routed);
+            if let Ok(done) = carried(start, routed) {
+                lemma_replayed_joined::<B>(B::initial(), journal::<B>(before), done.happened);
+            }
+        }
+    }
+}
+
+/// Where `step` rejects an external command, in every context: wherever `meets` gives no aggregate
+/// under its key, and otherwise exactly where the decision on the aggregate `meets` gives rejects
+/// it; that aggregate is the one a scenario reads when it names the error the command is rejected
+/// with. Only rejections are compared, so an aggregate made up where none is stored, on which the
+/// command is always rejected, passes too. A command on an aggregate alone, which is there from
+/// the start and named by no key, is sent with the key `()` and always meets that aggregate.
+///
+/// A scenario that ends in `rejected: AcceptOffer::HasOpenLoan` proves that the decision gives
+/// that error on what `meets` gives, and that the bounded context rejects the command; the two say
+/// the same thing because `step` rejects the command exactly where that decision does, which
+/// `step_decides_on_what_it_meets` proves for this command against the context's own `step`.
+#[diagnostic::on_unimplemented(
+    message = "`{D}` is not an external command of `{Self}`, so nothing says which aggregate it decides on",
+    note = "`bounded_context!` writes `Meets` for each `external` command of its `commands`, on a table with the key of its table (`external RecordPayment(id: OrderId) on orders, ..`) or on an aggregate alone without one (`external Adjust on book, ..`); a scenario names an error only of such a command"
+)]
+pub trait Meets<D: Decider>: BoundedContext {
+    /// The key the command is sent with: `()` for a command on an aggregate alone.
+    type Key;
+
+    /// The external command of `D`, sent with its key.
+    spec fn routed(key: Self::Key, command: D) -> Self::External;
+
+    /// The aggregate the command decides on under its key: the one its table holds there, or the
+    /// aggregate's `initial()` where the key is free for a command that creates one; `None` where
+    /// the command is rejected before it is decided.
+    spec fn meets(self, key: Self::Key) -> Option<D::Aggregate>;
+
+    /// `step` decides the command on the aggregate `meets` gives: it rejects the command where
+    /// `meets` gives none, and otherwise exactly where the decision on that aggregate rejects it.
+    proof fn step_decides_on_what_it_meets(self, key: Self::Key, command: D)
+        ensures
+            match self.meets(key) {
+                None => self.step(Routed::External(Self::routed(key, command))) is Err,
+                Some(aggregate) => (self.step(Routed::External(Self::routed(key, command))) is Err)
+                    == rejected_by::<D>(&aggregate, &command),
+            },
+    ;
+}
+
+/// The aggregate a command on a table (`on`) meets under `id`: the one stored there; `None` where
+/// none is, and the command is rejected before it is decided. What `handled_in` decides on, and
+/// what `Meets::meets` gives for such a command.
+pub open spec fn held_in<K, S>(aggregates: Map<K, S>, id: K) -> Option<S> {
+    if aggregates.contains_key(id) {
+        Some(aggregates[id])
+    } else {
+        None
+    }
+}
+
+/// The aggregate a command that creates one (`creates`) meets under `id`: the aggregate before
+/// anything happened to it, its `initial()`, where the key is free; `None` where an aggregate is
+/// stored there already, and the command is rejected before it is decided. What `created_in`
+/// decides on, and what `Meets::meets` gives for such a command.
+pub open spec fn free_in<K, S: Aggregate>(aggregates: Map<K, S>, id: K) -> Option<S> {
+    if aggregates.contains_key(id) {
+        None
+    } else {
+        Some(S::initial())
+    }
+}
+
+/// One step of a command on a table of aggregates, the same for every command: the command's
+/// decider decides on `met`, the aggregate the command meets under `id`; what it decides is stored
+/// under `id` (`stored_in`), and its event is what happened, named by `id` as the bounded context
+/// names it (`happened_on`). The table after the step and what happened; `None` where the decider
+/// rejects the command. A decision of nothing stores nothing, since an aggregate changes only by
+/// its events: the table stays as it was, and a free key stays free.
+///
+/// The table and what happened are two formulas of their own, each read from the decision, and
+/// not two parts of one `match` on it: of the forms tried, this is the one with which the
+/// examples' scenarios that Verus unfolds with fuel verify fastest (those proofs are
+/// fragile).
+pub open spec fn stepped_in<K, D: Decider, H: Happens<K, AggregateEventOf<D>>>(
+    aggregates: Map<K, D::Aggregate>,
+    id: K,
+    met: D::Aggregate,
+    command: D,
+) -> Option<(Map<K, D::Aggregate>, Option<H>)> {
+    if rejected_by::<D>(&met, &command) {
+        None
+    } else {
+        Some(
+            (
+                stored_in::<K, D>(aggregates, id, met, command),
+                happened_on::<K, D, H>(id, met, command),
+            ),
+        )
+    }
+}
+
+/// The table after a decision that does not reject: the aggregate after its event stored under
+/// `id`, or the table as it was where nothing happened.
+pub open spec fn stored_in<K, D: Decider>(
+    aggregates: Map<K, D::Aggregate>,
+    id: K,
+    met: D::Aggregate,
+    command: D,
+) -> Map<K, D::Aggregate> {
+    match D::decided(&met, &command) {
+        Ok(Some(event)) => aggregates.insert(id, met.evolved(D::aggregate_event(event))),
+        Ok(None) => aggregates,
+        Err(error) => aggregates,
+    }
+}
+
+/// What a decision on the aggregate under `id` gives as what happened in the bounded context:
+/// its one event, named by `id`, or nothing.
+pub open spec fn happened_on<K, D: Decider, H: Happens<K, AggregateEventOf<D>>>(
+    id: K,
+    met: D::Aggregate,
+    command: D,
+) -> Option<H> {
+    match D::decided(&met, &command) {
+        Ok(Some(event)) => Some(H::of(id, D::aggregate_event(event))),
+        Ok(None) => None,
+        Err(error) => None,
+    }
+}
+
+/// A command handled by the aggregate stored under `id` (`on`): one step on what the table holds
+/// there (`held_in`). `None` when there is no such aggregate or the decider rejects the command.
+pub open spec fn handled_in<K, D: Changes, H: Happens<K, AggregateEventOf<D>>>(
+    aggregates: Map<K, D::Aggregate>,
+    id: K,
+    command: D,
+) -> Option<(Map<K, D::Aggregate>, Option<H>)> {
+    if aggregates.contains_key(id) {
+        stepped_in::<K, D, H>(aggregates, id, aggregates[id], command)
+    } else {
+        None
+    }
+}
+
+/// A command that creates the aggregate stored under `id` (`creates`): one step on the
+/// aggregate's `initial()` under a free key (`free_in`). `None` when the key is taken or the
+/// decider rejects the command. An aggregate is stored exactly when something happened to it.
+pub open spec fn created_in<K, D: Creates, H: Happens<K, AggregateEventOf<D>>>(
+    aggregates: Map<K, D::Aggregate>,
+    id: K,
+    command: D,
+) -> Option<(Map<K, D::Aggregate>, Option<H>)> {
+    if aggregates.contains_key(id) {
+        None
+    } else {
+        stepped_in::<K, D, H>(aggregates, id, D::Aggregate::initial(), command)
+    }
+}
+
+/// A command handled by an aggregate alone, named by no key (`on` an aggregate alone): the
+/// aggregate after the decision and what happened, named by `()`. `None` when the decider rejects
+/// the command.
+pub open spec fn handled_alone<D: Changes, H: Happens<(), AggregateEventOf<D>>>(
+    aggregate: D::Aggregate,
+    command: D,
+) -> Option<(D::Aggregate, Option<H>)> {
+    match D::decided(&aggregate, &command) {
+        Err(error) => None,
+        Ok(None) => Some((aggregate, None)),
+        Ok(Some(event)) => Some(
+            (
+                aggregate.evolved(D::aggregate_event(event)),
+                Some(H::of((), D::aggregate_event(event))),
+            ),
+        ),
+    }
+}
+
+/// Every stored aggregate is consistent.
+pub open spec fn each_consistent<K, S: Aggregate>(aggregates: Map<K, S>) -> bool {
+    forall|id: K| #[trigger] aggregates.contains_key(id) ==> aggregates[id].consistent()
+}
+
+/// A handled command changes the one aggregate it names and keeps the others as they were; where
+/// every aggregate was consistent, every aggregate is, and the one it names may follow the one
+/// before (`Aggregate::transition`). It needs no guard: where the command is rejected, or the
+/// table was not consistent, it says what holds of that alone.
+pub proof fn lemma_handled_in<K, D: Changes, H: Happens<K, AggregateEventOf<D>>>(
+    aggregates: Map<K, D::Aggregate>,
+    id: K,
+    command: D,
+)
+    ensures
+        handled_in::<K, D, H>(aggregates, id, command) matches Some((next, _)) ==> {
+            &&& aggregates.contains_key(id)
+            &&& next.dom() == aggregates.dom()
+            &&& forall|other: K|
+                other != id && #[trigger] aggregates.contains_key(other) ==> next[other]
+                    == aggregates[other]
+            &&& each_consistent(aggregates) ==> each_consistent(next) && aggregates[id].transition(
+                &next[id],
+            )
+            &&& forall|keys: Seq<K>| #[trigger]
+                listed_once(aggregates, keys) ==> listed_once(next, keys)
+        },
+{
+    if each_consistent(aggregates) && aggregates.contains_key(id) && !rejected_by::<D>(
+        &aggregates[id],
+        &command,
+    ) {
+        lemma_handled::<D>(aggregates[id], command);
+    }
+    if aggregates.contains_key(id) {
+        assert(aggregates.insert(id, aggregates[id]).dom() =~= aggregates.dom());
+    }
+}
+
+/// A created aggregate is stored under a key that was free exactly when something happened to it,
+/// and every other aggregate is as it was; where every aggregate was consistent, every aggregate
+/// is. A decision of nothing leaves the table as it was. It needs no guard: where the command is
+/// rejected, or the table was not consistent, it says what holds of that alone.
+pub proof fn lemma_created_in<K, D: Creates, H: Happens<K, AggregateEventOf<D>>>(
+    aggregates: Map<K, D::Aggregate>,
+    id: K,
+    command: D,
+)
+    ensures
+        created_in::<K, D, H>(aggregates, id, command) matches Some((next, happened)) ==> {
+            &&& !aggregates.contains_key(id)
+            &&& next.contains_key(id) == (happened is Some)
+            &&& next.dom() == (if next.contains_key(id) {
+                aggregates.dom().insert(id)
+            } else {
+                aggregates.dom()
+            })
+            &&& forall|other: K| #[trigger]
+                aggregates.contains_key(other) ==> next[other] == aggregates[other]
+            &&& each_consistent(aggregates) ==> each_consistent(next)
+            &&& forall|keys: Seq<K>| #[trigger]
+                listed_once(aggregates, keys) ==> listed_once(
+                    next,
+                    if next.contains_key(id) {
+                        keys.push(id)
+                    } else {
+                        keys
+                    },
+                )
+        },
+{
+    if each_consistent(aggregates) && !aggregates.contains_key(id) && !rejected_by::<D>(
+        &D::Aggregate::initial(),
+        &command,
+    ) {
+        D::Aggregate::initial_is_consistent();
+        lemma_handled::<D>(D::Aggregate::initial(), command);
+    }
+    if let Some((next, _)) = created_in::<K, D, H>(aggregates, id, command) {
+        assert forall|keys: Seq<K>| #[trigger] listed_once(aggregates, keys) implies listed_once(
+            next,
+            if next.contains_key(id) {
+                keys.push(id)
+            } else {
+                keys
+            },
+        ) by {
+            if next.contains_key(id) {
+                lemma_listed_once_created(aggregates, keys, next, id);
+            }
+        }
+    }
+}
+
+/// A key not yet stored, added at the end of a list that holds every key of its table once, gives
+/// a list that holds every key of the table with the key stored, once.
+proof fn lemma_listed_once_created<K, S>(
+    aggregates: Map<K, S>,
+    keys: Seq<K>,
+    next: Map<K, S>,
+    id: K,
+)
+    requires
+        listed_once(aggregates, keys),
+        !aggregates.contains_key(id),
+        next.dom() == aggregates.dom().insert(id),
+    ensures
+        listed_once(next, keys.push(id)),
+{
+    let pushed = keys.push(id);
+    assert forall|i: int, j: int|
+        0 <= i < pushed.len() && 0 <= j < pushed.len() && i != j implies pushed[i] != pushed[j] by {
+        if i < keys.len() {
+            assert(pushed[i] == keys[i]);
+            assert(keys.contains(keys[i]));
+        }
+        if j < keys.len() {
+            assert(pushed[j] == keys[j]);
+            assert(keys.contains(keys[j]));
+        }
+    }
+    assert forall|key: K|
+        #![trigger next.contains_key(key)]
+        #![trigger pushed.contains(key)]
+        next.contains_key(key) <==> pushed.contains(key) by {
+        if keys.contains(key) {
+            let i = choose|i: int| 0 <= i < keys.len() && keys[i] == key;
+            assert(pushed[i] == key);
+        }
+        if pushed.contains(key) && key != id {
+            let i = choose|i: int| 0 <= i < pushed.len() && pushed[i] == key;
+            assert(keys[i] == key);
+        }
+        assert(pushed[keys.len() as int] == id);
+    }
+}
+
+/// A command handled by an aggregate alone: where the aggregate was consistent, it is after the
+/// command, and may follow the one before. It needs no guard.
+pub proof fn lemma_handled_alone<D: Changes, H: Happens<(), AggregateEventOf<D>>>(
+    aggregate: D::Aggregate,
+    command: D,
+)
+    ensures
+        handled_alone::<D, H>(aggregate, command) matches Some((after, _)) ==> (
+        aggregate.consistent() ==> after.consistent() && aggregate.transition(&after)),
+{
+    if aggregate.consistent() && !rejected_by::<D>(&aggregate, &command) {
+        lemma_handled::<D>(aggregate, command);
+    }
+}
+
+/// A table after one event of the aggregate under `key`: the event applied by `evolved` to the
+/// aggregate stored there, or, where none is stored yet, to the aggregate's `initial()`, so that
+/// the event of a command that creates its aggregate starts from the aggregate before anything
+/// happened to it. Every other aggregate is as it was.
+pub open spec fn applied_in<K, S: Aggregate>(aggregates: Map<K, S>, key: K, event: S::Event) -> Map<
+    K,
+    S,
+> {
+    let before = if aggregates.contains_key(key) {
+        aggregates[key]
+    } else {
+        S::initial()
+    };
+    aggregates.insert(key, before.evolved(event))
+}
+
+/// Whether `keys`, the list of the keys of a table (`listed in`), holds every key the table
+/// `aggregates` holds, each once, and nothing else: what a bounded context keeps of a table and its
+/// list, part of `steady`. Each creation that stores an aggregate adds its key at the end of the
+/// list (`lemma_created_in` says it is kept), and nothing else changes the list or the keys of the
+/// table (`lemma_handled_in`).
+pub open spec fn listed_once<K, S>(aggregates: Map<K, S>, keys: Seq<K>) -> bool {
+    &&& keys.no_duplicates()
+    &&& forall|key: K|
+        #![trigger aggregates.contains_key(key)]
+        #![trigger keys.contains(key)]
+        aggregates.contains_key(key) <==> keys.contains(key)
+}
+
+/// The list of the keys of a table (`listed in`) after one event of the aggregate under `key`:
+/// the key added at its end where the table holds no aggregate under it yet, since the event
+/// stores the aggregate it creates; the list as it was where one is stored. The list is no
+/// aggregate and has no event of its own: the events of its table give it back.
+pub open spec fn listed_after<K, S>(keys: Seq<K>, aggregates: Map<K, S>, key: K) -> Seq<K> {
+    if aggregates.contains_key(key) {
+        keys
+    } else {
+        keys.push(key)
+    }
+}
+
+/// The sum of `measure` over the aggregates of a table, taken along a list of its keys: what a
+/// helper over a listed table adds up, as the lender's `outstanding_of` adds up what each loan in
+/// `opened` owes, `sum_along(loans, ids, |loan: Loan| owed(loan))`. The measure is the domain's.
+/// Each key counts once for each place it has in `keys`, so along the list a table keeps
+/// (`listed_once`) each aggregate counts once. A step carries the sum through the lemmas below:
+/// a key the list does not hold changes nothing (`lemma_sum_along_other`), an aggregate changed
+/// changes it by the difference of its measure (`lemma_sum_along_changed`), an aggregate created
+/// adds its measure (`lemma_sum_along_created`), and a list written out adds up
+/// (`lemma_sum_along_one`).
+pub open spec fn sum_along<K, S>(
+    aggregates: Map<K, S>,
+    keys: Seq<K>,
+    measure: spec_fn(S) -> int,
+) -> int
+    decreases keys.len(),
+{
+    if keys.len() == 0 {
+        0
+    } else {
+        sum_along(aggregates, keys.drop_last(), measure) + measure(aggregates[keys.last()])
+    }
+}
+
+/// A list of one key adds up to the measure of its one aggregate: what a bounded context written
+/// out with one aggregate in a list needs, wherever it is read (`broadcast use
+/// lemma_sum_along_one;` beside the `bounded_context!`).
+pub broadcast proof fn lemma_sum_along_one<K, S>(
+    aggregates: Map<K, S>,
+    key: K,
+    measure: spec_fn(S) -> int,
+)
+    ensures
+        #[trigger] sum_along(aggregates, seq![key], measure) == measure(aggregates[key]),
+{
+    reveal_with_fuel(sum_along, 2);
+    assert(seq![key].drop_last() =~= Seq::<K>::empty());
+}
+
+/// An aggregate stored under a key the list does not hold changes nothing in the sum along it.
+pub proof fn lemma_sum_along_other<K, S>(
+    aggregates: Map<K, S>,
+    keys: Seq<K>,
+    id: K,
+    aggregate: S,
+    measure: spec_fn(S) -> int,
+)
+    requires
+        !keys.contains(id),
+    ensures
+        sum_along(aggregates.insert(id, aggregate), keys, measure) == sum_along(
+            aggregates,
+            keys,
+            measure,
+        ),
+    decreases keys.len(),
+{
+    if keys.len() > 0 {
+        let rest = keys.drop_last();
+        assert(keys[keys.len() - 1] == keys.last());
+        if rest.contains(id) {
+            let i = choose|i: int| 0 <= i < rest.len() && rest[i] == id;
+            assert(keys[i] == id);
+        }
+        lemma_sum_along_other(aggregates, rest, id, aggregate, measure);
+    }
+}
+
+/// An aggregate of a table changed, along the list that holds its table once, changes the sum by
+/// the difference of its measure: what a step that changes one aggregate does to the sum.
+pub proof fn lemma_sum_along_changed<K, S>(
+    aggregates: Map<K, S>,
+    keys: Seq<K>,
+    id: K,
+    aggregate: S,
+    measure: spec_fn(S) -> int,
+)
+    requires
+        listed_once(aggregates, keys),
+        aggregates.contains_key(id),
+    ensures
+        sum_along(aggregates.insert(id, aggregate), keys, measure) == sum_along(
+            aggregates,
+            keys,
+            measure,
+        ) - measure(aggregates[id]) + measure(aggregate),
+{
+    lemma_sum_along_changed_once(aggregates, keys, id, aggregate, measure);
+}
+
+/// A key held once in a list: changing its aggregate changes the sum along the list by the
+/// difference of its measure.
+proof fn lemma_sum_along_changed_once<K, S>(
+    aggregates: Map<K, S>,
+    keys: Seq<K>,
+    id: K,
+    aggregate: S,
+    measure: spec_fn(S) -> int,
+)
+    requires
+        keys.no_duplicates(),
+        keys.contains(id),
+    ensures
+        sum_along(aggregates.insert(id, aggregate), keys, measure) == sum_along(
+            aggregates,
+            keys,
+            measure,
+        ) - measure(aggregates[id]) + measure(aggregate),
+    decreases keys.len(),
+{
+    let rest = keys.drop_last();
+    let last = keys.len() - 1;
+    assert(keys[last] == keys.last());
+    if keys.last() == id {
+        if rest.contains(id) {
+            let i = choose|i: int| 0 <= i < rest.len() && rest[i] == id;
+            assert(keys[i] == keys[last]);
+        }
+        lemma_sum_along_other(aggregates, rest, id, aggregate, measure);
+    } else {
+        let i = choose|i: int| 0 <= i < keys.len() && keys[i] == id;
+        assert(rest[i] == id);
+        assert forall|a: int, b: int|
+            0 <= a < rest.len() && 0 <= b < rest.len() && a != b implies rest[a] != rest[b] by {
+            assert(rest[a] == keys[a] && rest[b] == keys[b]);
+        }
+        lemma_sum_along_changed_once(aggregates, rest, id, aggregate, measure);
+    }
+}
+
+/// An aggregate created under a key its table does not hold, added at the end of the list that
+/// holds the table once (`lemma_created_in`), adds its measure to the sum: what a step that
+/// creates an aggregate does to the sum.
+pub proof fn lemma_sum_along_created<K, S>(
+    aggregates: Map<K, S>,
+    keys: Seq<K>,
+    id: K,
+    aggregate: S,
+    measure: spec_fn(S) -> int,
+)
+    requires
+        listed_once(aggregates, keys),
+        !aggregates.contains_key(id),
+    ensures
+        sum_along(aggregates.insert(id, aggregate), keys.push(id), measure) == sum_along(
+            aggregates,
+            keys,
+            measure,
+        ) + measure(aggregate),
+{
+    assert(keys.push(id).drop_last() =~= keys);
+    lemma_sum_along_other(aggregates, keys, id, aggregate, measure);
+}
+
+} // verus!

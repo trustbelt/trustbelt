@@ -1,0 +1,879 @@
+//! The reference of the forms of each block, which `trustbelt explain <block>` prints, and the
+//! domain crate `trustbelt new` writes.
+//!
+//! One source: the fields of each block, in order and with what each decides, are the tables its
+//! parser reads them with (`FIELDS`); the complete example of each block is that block of the
+//! domain `trustbelt new` writes (`TEMPLATE`), which a test of the tool generates into a copy of
+//! the repository and holds to every gate, Verus included; and every other form the reference
+//! prints is expanded by the block's own macro in a test of this crate, alone or in the block of
+//! an example domain it is quoted from, so that no form it prints is one the block refuses.
+
+use crate::fields::Field;
+
+/// The blocks the reference describes, as `trustbelt explain` names them: the five blocks, and a
+/// part of a bounded context.
+pub const BLOCKS: [&str; 6] = [
+    "value_objects",
+    "aggregate",
+    "command",
+    "bounded_context",
+    "part",
+    "scenario",
+];
+
+/// The domain crate `trustbelt new` writes, with `__Context__` for the bounded context's name in
+/// upper camel case (`Desk`) and `__context__` for it in words (`desk`). Every other name is a
+/// plain placeholder the author renames.
+pub const TEMPLATE: &str = r##"//! The __context__: a bounded context written in the blocks of TrustBelt, as `trustbelt new`
+//! wrote it to start from. Every name in it but `__Context__` is a placeholder: rename it to what
+//! the business calls it, and grow each block from here. `trustbelt explain <block>` shows every
+//! form of a block; `DOMAIN.md` is the document written from these blocks.
+
+use trustbelt_macros::{aggregate, bounded_context, command, scenario, value_objects};
+
+value_objects! {
+    /// The number of an item.
+    ItemId(u64);
+
+    /// How many of an item.
+    Quantity(u16) {
+        const NONE = 0;
+        fn at_least_one(self) -> bool { self >= 1 }
+    }
+}
+
+aggregate! {
+    /// An item: placed once, with how many of it.
+    Item {
+        /// Not placed yet: the item before its first event.
+        NotPlaced,
+        /// Placed, with at least one of it. Nothing more happens to it.
+        Placed { quantity: Quantity }
+            invariant quantity.at_least_one()
+            refuses { quantity: Quantity::NONE },
+    }
+    handles: Place,
+    initial: NotPlaced,
+    terminal: Placed,
+    steps left {
+        NotPlaced => 1,
+    }
+    may become {
+        NotPlaced => itself | Placed,
+    }
+}
+
+command! {
+    /// Place an item, with how many of it.
+    Place { quantity: Quantity } creates Item;
+
+    events {
+        /// The item is placed.
+        Placed { quantity: Quantity }: NotPlaced => Placed { quantity },
+    }
+    errors {
+        /// An item is placed with at least one of it.
+        NoQuantity,
+    }
+
+    decide {
+        NotPlaced =>
+            if command.quantity.at_least_one() { Placed { quantity: command.quantity } }
+            else { reject NoQuantity },
+    }
+
+    examples {
+        Placed:            given NotPlaced, when Place { quantity: Quantity(1) };
+        reject NoQuantity: given NotPlaced, when Place { quantity: Quantity::NONE };
+    }
+}
+
+bounded_context! {
+    /// The __context__: every item, by its number.
+    __Context__ {
+        items: Item by ItemId,
+    }
+
+    actors {
+        /// Whoever places an item.
+        Customer,
+    }
+
+    commands {
+        external Place(id) creates items, sent by Customer, facts: none, shown by an_item_is_placed;
+    }
+
+    requests {
+        /// Say that the item is placed.
+        TellPlaced(ItemId),
+    }
+
+    waiting: none,
+
+    policies {
+        Item(id) {
+            Place::Placed => outside TellPlaced(id);
+        }
+    }
+
+    invariants: none,
+}
+
+scenario! {
+    /// A customer places an item: it is placed, and the customer is told.
+    an_item_is_placed {
+        given:   initial,
+        when:    Customer sends Place(ItemId(1)) { quantity: Quantity(1) },
+        then:    __Context__ { items: { ItemId(1) => Item::Placed { quantity: Quantity(1) } } },
+        events:  [Item(ItemId(1)): Place::Placed { quantity: Quantity(1) }],
+        outside: [TellPlaced(ItemId(1))],
+        reply:   Done,
+    }
+}
+"##;
+
+/// The template written for a bounded context: `name` in upper camel case (`ToolHire`), `words`
+/// in small words (`tool hire`).
+pub fn template(name: &str, words: &str) -> String {
+    TEMPLATE
+        .replace("__Context__", name)
+        .replace("__context__", words)
+}
+
+/// The name the reference writes its examples under: the bounded context `trustbelt new desk`
+/// writes.
+const EXAMPLE_NAME: (&str, &str) = ("Desk", "desk");
+
+/// Another form of a block, or of a part of it.
+pub(crate) struct Form {
+    /// What it is for, in a sentence.
+    pub(crate) says: &'static str,
+    /// The form, as written.
+    pub(crate) written: &'static str,
+    /// Where a test expands it.
+    pub(crate) host: Host,
+}
+
+/// Where a test expands a form.
+pub(crate) enum Host {
+    /// The form is the inside of a block of its own.
+    Itself,
+    /// The block of this example domain's file that holds the form, as written there but for
+    /// the spaces: the form is quoted from it.
+    Quoted(&'static str),
+}
+
+/// What the reference says of one block.
+pub(crate) struct Reference {
+    /// The macro, `aggregate`; a part is written in `bounded_context!`.
+    pub(crate) name: &'static str,
+    pub(crate) macro_name: &'static str,
+    /// What the block is for.
+    pub(crate) says: &'static str,
+    /// What its head decides, the text before its first field; none for `value_objects!`.
+    pub(crate) head: Option<&'static str>,
+    /// Its fields, in order: the table its parser reads them with.
+    pub(crate) fields: &'static [Field],
+    /// How deep its fields stand in its text, in spaces.
+    pub(crate) indent: usize,
+    /// Its complete example: the inside of the block, without `name! {` and its closing brace.
+    pub(crate) example: String,
+    /// What else may be written.
+    pub(crate) forms: &'static [Form],
+    /// What to read next.
+    pub(crate) next: &'static str,
+}
+
+/// The inside of the `name!` block of `text`: the lines between `name! {` at the start of a line
+/// and the `}` that closes it at the start of a line, the first such block.
+pub(crate) fn inside<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let open = format!("{name}! {{\n");
+    let start = if text.starts_with(&open) {
+        open.len()
+    } else {
+        text.find(&format!("\n{open}"))? + 1 + open.len()
+    };
+    let end = start + text[start..].find("\n}\n")?;
+    Some(&text[start..=end])
+}
+
+/// The whole example of `name`, with the example's name: the block of the template, or the part
+/// quoted from the lender.
+fn example_of(name: &str) -> String {
+    let template = template(EXAMPLE_NAME.0, EXAMPLE_NAME.1);
+    match name {
+        "part" => PART_EXAMPLE.to_string(),
+        _ => inside(&template, name).map_or_else(String::new, str::to_string),
+    }
+}
+
+/// The complete example of a part: the lender's book, as `example/lender/domain/src/ledger.rs`
+/// writes it (a test holds it there).
+pub(crate) const PART_EXAMPLE: &str =
+    "    /// What the lender does with the book: the policies of a loan's events post to it, and an
+    /// accountant enters a movement of the owners' money by hand.
+    part book of Lender;
+
+    commands {
+        internal Post on book;
+        external Adjust on book, sent by Accountant(command.by), facts: none,
+            shown by an_accountant_enters_capital_paid_in;
+    }
+
+    policies {
+        Book {
+            Post::Posted             => nothing;
+            Adjust::CapitalPaidIn    => nothing;
+            Adjust::CapitalWithdrawn => nothing;
+        }
+    }
+";
+
+const SHOP: &str = "example/shop/domain/src/lib.rs";
+const GRAMMAR: &str = "example/grammar/domain/src/lib.rs";
+
+const VALUE_OBJECTS_FORMS: &[Form] = &[
+    Form {
+        says: "A number: one machine integer (`u8` to `u128`, `i8` to `i128`, `usize`, `isize`), with a name that says what it counts.",
+        written: "/// The number of an order.\nOrderId(u64);",
+        host: Host::Itself,
+    },
+    Form {
+        says: "A number with constants and operations. Inside an operation `self`, each parameter that is a number of the block, of this type or another, and each constant of this type, by its name alone, are the number they hold, and a literal equal to a constant is refused, so that a changed constant changes the operation with it; an operation is written once and becomes a formula, counting in mathematical integers, and code, counting in the type's integer, proved equal, so its code must not overflow. It gives `bool` for a condition, a value, or `nat` (or `int`) for a measure, which is a formula only (what `steps left` reads). Two values of one number are compared as `==` compares them, `<`, `<=`, `>` and `>=`, in every formula and decision, with no operation: an operation compares with a number of its own, as `at_least_one` does.",
+        written: "/// How many attempts to pay are left.\nAttempts(u8) {\n    const THREE = 3;\n    const ONE = 1;\n    const NONE = 0;\n    fn at_least_one(self) -> bool { self >= ONE }\n    fn count(self) -> nat { self }\n    fn one_fewer(self) -> Attempts { if self > NONE { self - ONE } else { self } }\n}",
+        host: Host::Itself,
+    },
+    Form {
+        says: "A choice among names: an enum whose cases carry nothing. Where a `bool` would say yes or no, a choice says what each case means.",
+        written: "/// What the payment provider answered.\nPayment { Succeeded, Failed }",
+        host: Host::Itself,
+    },
+    Form {
+        says: "An operation whose parameter is another number of the block, and that reads a constant of its type by its name: a day and a number of days give a day, at most the last.",
+        written: "const LAST = 4294967295;\n/// The day `wait` days after this one. A wait past the last countable day ends on it, so\n/// a due day is never earlier than the day it was set.\nfn later_by(self, wait: Days) -> Day { if wait <= LAST - self { self + wait } else { LAST } }",
+        host: Host::Quoted("example/lender/domain/src/value_objects.rs"),
+    },
+    Form {
+        says: "A choice whose cases carry values, each field a value of the block.",
+        written: "/// What the credit bureau answered.\nBureau {\n    /// The applicant's score.\n    Scored { score: Score },\n    /// The bureau knows nothing of the applicant, which is common for a first loan.\n    NoRecord,\n}",
+        host: Host::Itself,
+    },
+    Form {
+        says: "A record: values held together under one name, each field a value of the block.",
+        written: "/// One line of an order: an item, and how many of it.\nLine { item: ItemId, quantity: Quantity }",
+        host: Host::Itself,
+    },
+    Form {
+        says: "A text: stored, copied and compared for equality, never looked into (no length, no characters), at most 255 bytes. In example data it is written with its content, `Address(\"12 Mill Lane\")`.",
+        written: "/// Where the parcel goes. Stored and compared, never looked into.\nAddress(Text);",
+        host: Host::Itself,
+    },
+    Form {
+        says: "A list of a value of the block, with the most it holds (1 to 32), in the order its elements were added. Its operations are the frame's: `EMPTY`, `with`, `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any` and `sum`; a condition or a sum is a closure that names the type it binds, `lines.all(|line: Line| line.quantity.at_least_one())`. In example data it is written with its elements, `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.",
+        written: "/// The lines of an order.\nLines(List<Line>, at most 10);",
+        host: Host::Itself,
+    },
+];
+
+const AGGREGATE_FORMS: &[Form] = &[
+    Form {
+        says: "An aggregate that is no process, which never ends: no terminal state, and so no `steps left`.",
+        written: "terminal: none,\nmay become {",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "The end of a process said once, in `terminal`: `steps left` and `may become` name only the states that are not terminal. The block writes 0 steps left for a terminal state, and lets it become only itself, with every field kept; a row that names one is refused. Staying is `itself` on the right, in a row of one state too. A state nothing is read from is written by its name alone, `Open`, also where it holds something.",
+        written: "terminal: Paid | Closed,\nsteps left {\n    NotPlaced => 5,\n    Open(order) => order.attempts.count() + 1,\n}\nmay become {\n    NotPlaced => itself | Open | Paid | Closed,\n    Open(before) => itself(after): after.attempts <= before.attempts,\n    Open => Paid | Closed,\n}",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A row of several states, joined by `|`: it holds for each of them, and `itself` on its right is each state of its left and no other of them, so a joined member stays joined and never becomes rewarded by this row. What a way keeps: after `:`, a condition over the state it comes from and the state it becomes, each bound to a name; `itself(after)` binds each state of the left for what it keeps. A row binds one name in each of its states, or none, and reads only fields each of them holds.",
+        written: "may become {\n    NotJoined => itself | Joined | Rewarded,\n    Joined(before) => Rewarded(after): after.card == before.card,\n    Joined(before) | Rewarded(before) => itself(after): after.card == before.card,\n}",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "An aggregate of one state, which has nothing to tell apart: the state is written with the aggregate's name, after `of one state`.",
+        written: "/// A till: what it has taken. Staff open it, and every collection settles into it later.\nTill of one state { takings: Money }\n    invariant takings <= Money::LIMIT\n    refuses { takings: Money(2000000) },\nhandles: Open, Settle,\ninitial: Till { takings: Money::ZERO },\nterminal: none,\nmay become {\n    Till(before) => itself(after): before.takings <= after.takings,\n}",
+        host: Host::Quoted(GRAMMAR),
+    },
+];
+
+const COMMAND_FORMS: &[Form] = &[
+    Form {
+        says: "A command that carries nothing, written by its name alone, and that creates its aggregate: the frame decides it only where no aggregate stands under its key, so `decide` has the one row of the initial state, its arrows start there and its examples are given it; the block writes what the frame never asks.",
+        written: "/// Pack the parcel of a paid order.\nPack creates Parcel;\n\nevents {\n    /// The parcel is packed.\n    Packed: NotPacked => Packed,\n}\nerrors: none,\n\ndecide {\n    NotPacked => Packed,\n}\n\nexamples {\n    Packed: given NotPacked, when Pack;\n}",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A field `from facts`: a claim about the context, not the sender's data, which the application reads from the context. The row of the command in `bounded_context!` holds it true: its fact reads it and says what it equals, in an equality whose other side reads the context (`facts: (command.card_use == CardUse::Taken) == members.any(..)`), `facts: none` is refused, a fact on a command without such a field is refused, and the command is `external` and issued by no row of `policies`, since facts enter only with a command an actor or the outside sends. The document says of the field that it comes from facts.",
+        written: "Join { card: Card, card_use: CardUse from facts } creates Member;",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "A command its decision never rejects.",
+        written: "errors: none,",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "Values named once at the top of `examples`, `let <name> = <value>;`, each used by two rows or more: a row writes the name for the value, or `{ <the fields that make this case>, ..<name> }` for a value that differs from it in those fields. The block puts the values in place before it reads anything, and the document prints each example written out.",
+        written: "examples {\n    let open = Open { buyer: BuyerId(1), address: Address(\"12 Mill Lane\"),\n                      lines: Lines([Line { item: ItemId(3), quantity: Quantity(2) }]), attempts: Attempts::THREE };\n\n    Paid:                   given open, when RecordPayment { payment: Payment::Succeeded };\n    FailedWithAttemptsLeft: given open, when RecordPayment { payment: Payment::Failed };\n    ClosedOnLastAttempt:    given Open { attempts: Attempts::ONE, ..open }, when RecordPayment { payment: Payment::Failed };\n}",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A tree of conditions in `decide`, each branch an event, `reject` with an error, or `nothing`, which means nothing happens (how a late or repeated answer is ignored); a row of several states for what they share. A command that changes its aggregate has no row of the initial state where no arrow leads back to it: the frame rejects the command where nothing stands under its key, and the block writes that arm, which is never read.",
+        written: "decide {\n    Open(order) =>\n        if command.payment == Payment::Succeeded {\n            Paid {\n                address: order.address,\n                items: order.lines.sum(Quantity::NONE, |total: Quantity, line: Line| total.plus(line.quantity)),\n            }\n        }\n        else if order.attempts.more_than_one() { FailedWithAttemptsLeft }\n        else { ClosedOnLastAttempt },\n    Paid | Closed => nothing,\n}",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A `match` in `decide` on a choice the command carries: an arm for each case, written with its path, and a case that carries values binds them as a pattern does (`Bureau::Scored { score }`). A value bound under the name of the field of the event it is given to is bound under another name, `Scored { score: found }` and then `score: found`: Clippy refuses `score: score`, and the block a field written alone.",
+        written: "Scoring => match command.answer {\n    Bureau::Scored { score } =>\n        if score >= command.offer_from { OfferedForGoodScore { due: command.today.later_by(command.wait) } }\n        else if score >= command.refer_from { ReferredForMiddlingScore { due: command.today.later_by(command.wait) } }\n        else { DeclinedForPoorScore },\n    Bureau::NoRecord => ReferredForNoRecord { due: command.today.later_by(command.wait) },\n},",
+        host: Host::Quoted("example/lender/domain/src/application/record_score.rs"),
+    },
+    Form {
+        says: "An event from several states: one arrow from each, and an example for each, which starts from that state.",
+        written: "events {\n    /// The due day passed with nothing done.\n    Expired: Requested(booking) | Quoted(booking) | Referred(booking) | Accepted(booking) => Expired { member: booking.member },\n}",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "The example of an arrow from one of several states: the state after `given` says which arrow it walks.",
+        written: "Expired: given Quoted { member: MemberId(1), price: Money(5), due: Day(8) }, when expire;",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "An event that carries data: its fields on its line; the decision gives each a value, and its arrow reads them and the state it starts from.",
+        written: "/// The price is quoted; the arrow reads it from the event and the rest from the state.\nQuoted { price: Money }: Requested(booking) => Quoted { member: booking.member, price, due: booking.due },",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "An error that carries data: its fields on its line, a value for each where the decision rejects, and its example states the exact error it expects.",
+        written: "/// An overpayment would have to be refunded, which this example does not model. `owed` is\n/// what is owed, the most the borrower may repay.\nMoreThanOwed { owed: Paise },",
+        host: Host::Quoted("example/lender/domain/src/loan/repay.rs"),
+    },
+    Form {
+        says: "Where the decision rejects with an error that carries data.",
+        written: "else if command.amount > loan.outstanding { reject MoreThanOwed { owed: loan.outstanding } }",
+        host: Host::Quoted("example/lender/domain/src/loan/repay.rs"),
+    },
+    Form {
+        says: "The example of an error that carries data.",
+        written: "reject MoreThanOwed { owed: Paise(5000000) }: given outstanding, when Repay { amount: Paise(6000000), ..repay };",
+        host: Host::Quoted("example/lender/domain/src/loan/repay.rs"),
+    },
+];
+
+const CONTEXT_FORMS: &[Form] = &[
+    Form {
+        says: "A table that lists its keys in the order their aggregates were created, and an aggregate alone, which is there from the start and named by no key. The frame keeps the list holding every key of its table, each once, between every two steps (`listed_once`, in `steady`), so a proof and an invariant may use it, and a context written out writes the list beside its table (`opened: [..]`).",
+        written: "loans:        Loan by LoanId, listed in opened,\nbook:         Book,",
+        host: Host::Quoted("example/lender/domain/src/context.rs"),
+    },
+    Form {
+        says: "A context written in parts, in other files of the crate: each part by its path, read after this block in this order (`trustbelt explain part`).",
+        written: "parts:\n    crate::person::people,\n    crate::application::context::applications,\n    crate::loan::context::loans,\n    crate::ledger::book,",
+        host: Host::Quoted("example/lender/domain/src/context.rs"),
+    },
+    Form {
+        says: "An actor that carries who it is, the one value of `value_objects!` that names them, beside an actor that carries nothing.",
+        written: "actors {\n    /// A signed-in buyer, who places an order.\n    Buyer(BuyerId),\n    /// Records the answer to each attempt to pay.\n    PaymentProvider,\n}",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "One row for each command holds everything the context says of it: its key by name, whose type its table says (`orders: Order by OrderId`), and the table it creates an aggregate in or changes one of; for an external command then, in this order, who may send it, what it says of other aggregates (`facts:`, a condition, or `none` where it says nothing of them), the lemma written by hand that proves it keeps the invariants where the block does not (`proved by`), and the scenario in which a permitted actor sends it and its chain is carried out (`shown by`). The block proves the one step of every external command without `proved by`. Who may send it: `sent by Buyer(command.buyer)` lets in only the buyer who carries the value written, an expression over the command and its key; `sent by PaymentProvider` the actor of that name, which carries nothing; `A(..) | B` either; `sent by anyone` every actor, those declared later too. A context of one actor names it. A row has a doc comment only where it states a fact, and it says what the fact is: the command's own sentence is the doc comment of its `command!`.",
+        written: "external PlaceOrder(id) creates orders, sent by Buyer(command.buyer), facts: none,\n    shown by an_order_is_placed_and_its_payment_asked_for;\nexternal RecordPayment(id) on orders, sent by PaymentProvider, facts: none,\n    proved by lemma_recording_a_payment_keeps_the_invariants,\n    shown by a_paid_order_is_packed_in_the_same_unit_of_work;",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "An internal command: only a policy issues it, at once (`now`) or as an attempt; it names no actor, carries no fact, is proved with the command that leads to it and starts no scenario, so its row ends after its table. `on` changes an aggregate that exists, `creates` makes one under a free key.",
+        written: "internal Pack(id) creates parcels;",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A command to an aggregate alone, which names no key.",
+        written: "external Adjust on book, sent by Accountant(command.by), facts: none,\n    shown by an_accountant_enters_capital_paid_in;",
+        host: Host::Quoted("example/lender/domain/src/ledger.rs"),
+    },
+    Form {
+        says: "A fact: what an external command says of other aggregates, a condition over the command, its key and the tables, which the unit of work checks before any decision, with a doc comment on the row that says what it is. It reads one aggregate by its key (`members.get(..)`) or every aggregate (`members.any(..)`), and an aggregate alone by its name (`book`); a `match` names every state. A command that says nothing of other aggregates writes `facts: none`, and its row has no doc comment. `facts` is always written, because nothing else decides it. A field of the command that the fact holds true is declared `from facts` in `command!`: then the fact reads it, and `facts: none` is refused. A fact a command should carry and does not, where no field says so, is found by Verus only where an invariant of the context states the rule, as one the command does not keep, so a rule over a table is stated as an invariant as well.",
+        written: "/// Whether the member asking joined, as the command says: the fact reads one member by\n/// their key.\nexternal Ask(id) creates bookings, sent by Customer(command.member),\n    facts: (command.membership == Membership::Member) == match members.get(command.member) {\n        Some(Joined) | Some(Rewarded) => true,\n        Some(NotJoined) | None => false,\n    },\n    shown by a_member_asks_and_a_review_is_awaited;",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "A fact that reads an aggregate alone, under no key: by its name, as an invariant reads it.",
+        written: "/// Whether the book has room for the repayment's entry, as the command says: the fact\n/// reads the book, on the two sides the entry posts to.\nexternal Repay(id) on loans, sent by Borrower(command.by),\n    facts: (command.room == BookRoom::HasRoom)\n        == (book.cash.debit.can_add(command.amount) && book.receivable.credit.can_add(command.amount)),\n    proved by lemma_repaying_keeps_the_invariants,\n    shown by a_repayment_posts_to_the_book_in_the_same_command;",
+        host: Host::Quoted("example/lender/domain/src/loan/context.rs"),
+    },
+    Form {
+        says: "What a state waits for, in the shape of `policies`: a group for each aggregate a table holds by key, with its key, and in it a row for every state but the initial and the terminal ones, the state on the left, then what an actor is told while the aggregate stands in it, each value it carries over the key and the state with its type, and the requests that bring the answer, or `nothing` where the state waits for nothing (the actor is told `Done`, and no request is owed); states that wait for nothing share a row, joined by `|`. A timer is a request to the clock. The initial state and the terminal ones have no row, since nothing is awaited before an aggregate stands or after it ends; `waiting: none` is written only where no aggregate has another state. The policy of every event that leaves an aggregate in a state that waits must send the row's requests.",
+        written: "waiting {\n    Order(id) {\n        /// An open order waits for a payment, which the provider was asked for.\n        Open => Payment(id: OrderId), asked by AskPayment(id);\n    }\n    Parcel(id) {\n        // A packed parcel is shipped from outside, and nothing comes back.\n        Packed => nothing;\n    }\n}",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A row of `waiting` that binds the state, so that what the actor is told and the requests read what it holds, and that is asked by two requests, joined by `,`: the party waited for, and the clock, to wake the aggregate on its due day.",
+        written: "/// The application waits for the KYC provider until this day.\nAwaitingKyc(application) => AwaitingKyc(id: ApplicationId, application.due: Day),\n    asked by AskKyc(id), WakeOn(id, application.due);",
+        host: Host::Quoted("example/lender/domain/src/application/context.rs"),
+    },
+    Form {
+        says: "A row of `policies` that issues several things: `now` an internal command in the same unit of work, `attempt` one whose rejection is expected and leaves no trace, `later` an external command put off to a unit of work of its own, `because HotAggregate` or `because UnboundedFanOut`, and `outside` a request. A row names the fields of its event it reads, and the event alone where it reads none; a command that carries nothing is written by its name and key.",
+        written: "Collect::Collected { member, price } =>\n    now Take(id) { amount: price },\n    attempt Reward(member),\n    later Settle(TillId::COUNTER) { amount: price } because HotAggregate,\n    outside HandOver(id);",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "An invariant across the aggregates, named, with after `refuses` a context it refuses, in braces as a state's refused value is: the tables it holds something in, and `rest: empty` for the others. A `forall` names its trigger at its binder, `#![trigger ..]`, which the document leaves out.",
+        written: "invariants {\n    /// The shop packs what is paid for and nothing else. Between the steps of a command this is\n    /// broken; after the command it holds again.\n    paid_orders_are_packed: forall |id: OrderId| #![trigger parcels.has(id)]\n        (parcels.has(id) <==> (orders.has(id) && orders.at(id) is Paid))\n        && (parcels.has(id) ==> parcels.at(id) is Packed)\n        refuses { orders: { OrderId(1) => Order::Paid }, rest: empty },\n}",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "An invariant that reads what a state holds, through a helper formula (`spec fn`) written by hand in `verus!` beside the block and given the tables it reads. There a table is a `Map` (`contains_key`, `[key]`), and every state is written with its aggregate's path, `match booking { Booking::NotRequested => true, Booking::Requested(b) => is_member(members, b.member), .. }`: a helper is Verus, where a bare `Requested` would be a name that catches every case. In a `match` the invariant itself writes over what a table holds (`match bookings.at(id) { .. }`), a state is written as in a fact, bare, and the block writes the path.",
+        written: "bookings_belong_to_members_and_are_paid: forall |id: BookingId| #![trigger bookings.has(id)]\n    bookings.has(id) ==> belongs_and_is_paid(members, payments, id, bookings.at(id))",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "A command proved by a lemma written by hand, which the block's proof of its one step cannot be: one whose events issue a command at once (`now` or `attempt`), or whose step needs an argument Verus does not find. The lemma is named after `proved by`, before `shown by`.",
+        written: "external Collect(id) on bookings, sent by Staff, facts: none,\n    proved by lemma_collecting_keeps_the_invariants,\n    shown by a_collection_is_paid_rewarded_and_settled_later;",
+        host: Host::Quoted(GRAMMAR),
+    },
+];
+
+const PART_FORMS: &[Form] = &[Form {
+    says: "Where the block that declares the context names the part: by the path of its module from the crate's root and its name. That block, too, writes only the fields it holds something in; of `commands`, `requests`, `waiting`, `policies` and `invariants`, one that no block of the context holds anything in is written `<field>: none` once, there.",
+    written: "parts:\n    crate::person::people,\n    crate::application::context::applications,\n    crate::loan::context::loans,\n    crate::ledger::book,",
+    host: Host::Quoted("example/lender/domain/src/context.rs"),
+}];
+
+const SCENARIO_FORMS: &[Form] = &[
+    Form {
+        says: "A scenario that starts where another ends, in its `then`: a history of commands from `initial`. `then` says what changed: in each table it names, the aggregates the command and its chain changed or created; everything else is as it was in `given`. An aggregate that stays in its state writes the fields that changed and `..before` for the rest; one that moves to another state is written whole; a list of keys that changed is written whole. `then: nothing,` where nothing changed. The block proves that each row, and each field beside `..before`, differs from what `given` held.",
+        written: "given:   after an_order_is_placed_and_its_payment_asked_for,\nwhen:    PaymentProvider sends RecordPayment(OrderId(7)) { payment: Payment::Failed },\nthen:    Shop { orders: { OrderId(7) => Order::Open { attempts: Attempts::TWO, ..before } } },",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "`let` at the top of a scenario names a value two places of it or more write; a field written alone, `{ address }`, takes the value of that name. A name used once or never is refused, and a short key such as `OrderId(7)` is better written out. A scenario does not see another scenario's names.",
+        written: "let address = Address(\"12 Mill Lane\");\nlet lines   = Lines([Line { item: ItemId(3), quantity: Quantity(2) }]);\ngiven:   initial,\nwhen:    Buyer(BuyerId(1)) sends PlaceOrder(OrderId(7)) { buyer: BuyerId(1), address, lines },",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "What the actor is told while the aggregate waits (`waiting`). `events`, `outside` and `reply` are written in every scenario carried out, `[]` where a list is empty; an ending states values and calls no operation, so that it checks the operations of the domain rather than computing them again.",
+        written: "reply:   Waiting(Payment(OrderId(7))),",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A command put off, with its reason. `later` is written only where the chain puts a command off. A list too long for a line is written one entry a line.",
+        written: "events:  [\n    Booking(BookingId(1)): Collect::Collected { member: MemberId(1), price: Money(5) },\n    Payment(BookingId(1)): Take::Taken { amount: Money(5) },\n    Member(MemberId(1)): Reward::Rewarded,\n],\noutside: [HandOver(BookingId(1))],\nlater:   [Settle(TillId(1)) { amount: Money(5) } because HotAggregate],",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "A context no command need reach, written out and said to be supposed: the rows it supposes, and last `rest: after <scenario>`, the context that scenario ends in with these rows put in, or `rest: empty`, every other table empty. Only a scenario no `shown by` names may suppose its context. `rejected: NotCarriedOut` ends one whose command is rejected outside its own decision (its aggregate is missing, or a command issued after it is rejected); where its own decision rejects it, the scenario names the error, and the block refuses `NotCarriedOut`.",
+        written: "given:    supposing Shop { parcels: { OrderId(7) => Parcel::Packed }, rest: after an_order_is_placed_and_its_payment_asked_for },\nwhen:     PaymentProvider sends RecordPayment(OrderId(7)) { payment: Payment::Succeeded },\nrejected: NotCarriedOut,",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A command rejected by its own decision, with the error and what it carries.",
+        written: "rejected: Repay::MoreThanOwed { owed: Paise(3000000) },",
+        host: Host::Quoted("example/lender/domain/src/scenarios.rs"),
+    },
+    Form {
+        says: "A command whose facts are not true of `given`: the unit of work turns it away before any step.",
+        written: "when:  Borrower(PersonId(1)) sends AcceptOffer(ApplicationId(20)) {\n    by: PersonId(1), today: Day(105), open_loans: OpenLoans::HasNone, room: BookRoom::HasRoom,\n},\nuntrue,",
+        host: Host::Quoted("example/lender/domain/src/scenarios.rs"),
+    },
+    Form {
+        says: "An actor who may not send the command is turned away, whatever the context: no `given`.",
+        written: "/// Only the payment provider records a payment; a buyer who sends one is turned away.\nan_actor_without_the_permit_is_turned_away {\n    when:     Buyer(BuyerId(1)) sends RecordPayment(OrderId(7)) { payment: Payment::Succeeded },\n    unauthorized,\n}",
+        host: Host::Quoted(SHOP),
+    },
+    Form {
+        says: "A command to an aggregate alone, sent with no key.",
+        written: "when:    Accountant(StaffId(3)) sends Adjust { by: StaffId(3), adjustment: Adjustment::CapitalPaidIn, amount: Paise(10000000) },",
+        host: Host::Quoted("example/lender/domain/src/scenarios.rs"),
+    },
+];
+
+/// The reference of `name`, one of `BLOCKS`.
+pub(crate) fn reference(name: &str) -> Option<Reference> {
+    let (macro_name, says, head, fields, indent, forms, next): (
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+        &'static [Field],
+        usize,
+        &'static [Form],
+        &'static str,
+    ) = match name {
+        "value_objects" => (
+            "value_objects",
+            "Every number and every text of a domain has a type, with a name and a meaning: a number, a choice, a record, a text or a list. Outside it no bare number or text is written (the rule `literals`), and no value is taken apart with `.0` (the rule `inside`); a field, a key or a parameter is never a bare `bool`, integer or text. Example data (`examples`, the value a state `refuses`, the context an invariant of the context `refuses`, `scenario!`) writes a value with its number, `ItemId(1)`.",
+            None,
+            &[],
+            4,
+            VALUE_OBJECTS_FORMS,
+            "An aggregate holds these values in its states: `trustbelt explain aggregate`.",
+        ),
+        "aggregate" => (
+            "aggregate",
+            "An aggregate is a container of its states: each says what it holds and the invariant that holds there, and a state with an invariant gives a value of it that the invariant refuses. Its events are those of the commands that change it (`handles`).",
+            Some(
+                "its name and its states, each with a doc comment and what it holds; a state with an invariant writes after it `refuses` and the fields of a value of that state the invariant refuses, a state without one writes neither. An aggregate of one state writes `of one state` after its name, and what it holds",
+            ),
+            crate::aggregate::FIELDS,
+            4,
+            AGGREGATE_FORMS,
+            "Each command it handles is a `command!`: `trustbelt explain command`.",
+        ),
+        "command" => (
+            "command",
+            "A command is a request to do something, and it can be rejected. Its block says what can come of it: each event with its arrow, from the state it starts at to the state it leads to, each error, the decision, and an example of each event and each error. Who may send it is the bounded context's to say.",
+            Some(
+                "its name, the fields it carries in braces (each a value of `value_objects!`; nothing for a command that carries none), and `creates` or `changes` and the aggregate, which names it in `handles`",
+            ),
+            crate::command::FIELDS,
+            4,
+            COMMAND_FORMS,
+            "The bounded context routes it and says who sends it: `trustbelt explain bounded_context`.",
+        ),
+        "bounded_context" => (
+            "bounded_context",
+            "The bounded context holds every aggregate in a table, says who may send each command, the policy of each event, what each state waits for, and the invariants across the aggregates. A command and everything its policies issue at once (`now`, `attempt`) is one unit of work.",
+            Some(
+                "its name and its tables: each a name, the aggregate it holds and the type of its key, a value of `value_objects!`",
+            ),
+            crate::bounded_context::FIELDS,
+            4,
+            CONTEXT_FORMS,
+            "Each external command names its scenario after `shown by`: `trustbelt explain scenario`. A large context is written in parts: `trustbelt explain part`.",
+        ),
+        "part" => (
+            "bounded_context",
+            "A part of a bounded context: the same block, `bounded_context!`, written in another file of the crate beside its aggregates, and gathered into the block that declares the context, which names it in `parts`. The tables, `parts` and `actors` stand in the declaring block alone. A part writes only the fields it holds something in, each as in the declaring block, and never `<field>: none`; a name a part uses is imported where the declaring block stands, and a proof by hand a part names stands in the part's file.",
+            Some("its name and the context it is a part of"),
+            crate::bounded_context::PART_FIELDS,
+            4,
+            PART_FORMS,
+            "The fields are written as in the declaring block: `trustbelt explain bounded_context`.",
+        ),
+        "scenario" => (
+            "scenario",
+            "A scenario is one command carried out in a stated bounded context, and all that comes of it, proved on concrete values. A domain crate holds no test: what a test would show is a scenario. Each external command names one after `shown by` in its row of `commands`, in which a permitted actor sends it and its chain is carried out, and each row of `policies` that issues something has its event in the `events` of one.",
+            Some("its doc comment and its name, a function's name in small words"),
+            crate::scenario::FIELDS,
+            8,
+            SCENARIO_FORMS,
+            "A scenario ends in `then` and the fields after it, in `rejected: ..`, in `untrue` or in `unauthorized`, as the forms above show.",
+        ),
+        _ => return None,
+    };
+    Some(Reference {
+        name: BLOCKS.iter().find(|b| **b == name)?,
+        macro_name,
+        says,
+        head,
+        fields,
+        indent,
+        example: example_of(name),
+        forms,
+        next,
+    })
+}
+
+/// The lines of `example` that write the field `key`: from the line that starts it, at `indent`
+/// spaces, to the line before the next field or the end, blank lines at the end dropped.
+pub(crate) fn field_text(example: &str, key: &str, keys: &[&str], indent: usize) -> Option<String> {
+    let lines: Vec<&str> = example.lines().collect();
+    let starts = |line: &str, key: &str| {
+        line.len() > indent
+            && line[..indent].trim().is_empty()
+            && line[indent..].starts_with(key)
+            && line[indent + key.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c == ':' || c == ' ')
+    };
+    let first = lines.iter().position(|line| starts(line, key))?;
+    let end = lines[first + 1..]
+        .iter()
+        .position(|line| {
+            keys.iter().any(|other| starts(line, other))
+                || (!line.trim().is_empty() && line.len() - line.trim_start().len() < indent)
+        })
+        .map_or(lines.len(), |at| first + 1 + at);
+    let mut written: Vec<&str> = lines[first..end].to_vec();
+    while written.last().is_some_and(|line| line.trim().is_empty()) {
+        written.pop();
+    }
+    Some(unindented(&written.join("\n"), indent))
+}
+
+/// The lines of `example` before its first field: what the head writes.
+pub(crate) fn head_text(example: &str, first: &str, indent: usize) -> String {
+    let lines: Vec<&str> = example.lines().collect();
+    let end = lines
+        .iter()
+        .position(|line| {
+            line.len() > indent
+                && line[..indent].trim().is_empty()
+                && line[indent..].starts_with(first)
+        })
+        .unwrap_or(lines.len());
+    let mut written: Vec<&str> = lines[..end].to_vec();
+    while written.last().is_some_and(|line| line.trim().is_empty()) {
+        written.pop();
+    }
+    unindented(&written.join("\n"), 4)
+}
+
+/// `text` with `indent` spaces taken off the start of each line that has them.
+fn unindented(text: &str, indent: usize) -> String {
+    let cut = " ".repeat(indent);
+    text.lines()
+        .map(|line| line.strip_prefix(&cut).unwrap_or(line.trim_start()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `text` as a fenced block of Rust, each line indented by `indent` spaces.
+fn fenced(text: &str, indent: &str) -> String {
+    let mut out = format!("{indent}```rust\n");
+    for line in text.lines() {
+        if line.is_empty() {
+            out.push('\n');
+        } else {
+            out.push_str(&format!("{indent}{line}\n"));
+        }
+    }
+    out.push_str(&format!("{indent}```\n"));
+    out
+}
+
+/// What `trustbelt explain <block>` prints of `name`, one of `BLOCKS`: Markdown that reads as
+/// text in a terminal.
+pub fn explained(name: &str) -> Option<String> {
+    let reference = reference(name)?;
+    let mut out = String::new();
+    let title = if reference.name == "part" {
+        "A part of `bounded_context!`".to_string()
+    } else {
+        format!("`{}!`", reference.macro_name)
+    };
+    out.push_str(&format!("# {title}\n\n{}\n\n", reference.says));
+    out.push_str("## The block, whole\n\n");
+    let whole = if reference.name == "part" {
+        "This part, of the lender (`example/lender/domain/src/ledger.rs`):".to_string()
+    } else {
+        "As `trustbelt new desk` writes it:".to_string()
+    };
+    out.push_str(&format!("{whole}\n\n"));
+    out.push_str(&fenced(
+        &format!("{}! {{\n{}}}", reference.macro_name, reference.example),
+        "",
+    ));
+    let keys: Vec<&str> = reference.fields.iter().map(|f| f.key).collect();
+    if let Some(head) = reference.head {
+        if reference.name == "part" {
+            out.push_str("\n## Its fields, in this order, each where it holds something\n\n");
+        } else {
+            out.push_str("\n## Its fields, in this order\n\n");
+        }
+        let first = keys.first().copied().unwrap_or("");
+        out.push_str(&format!("- **The head**: {head}.\n\n"));
+        out.push_str(&fenced(
+            &head_text(&reference.example, first, reference.indent),
+            "  ",
+        ));
+        out.push('\n');
+        for field in reference.fields {
+            out.push_str(&format!("- **`{}`**: {}.\n\n", field.key, field.decides));
+            if let Some(text) = field_text(&reference.example, field.key, &keys, reference.indent) {
+                out.push_str(&fenced(&text, "  "));
+                out.push('\n');
+            }
+        }
+        if reference.name == "part" {
+            out.push_str(
+                "A part writes only the fields it holds something in, in this order, and never \
+                 `<field>: none`: where no block of the context holds anything in a field, the \
+                 block that declares it writes `<field>: none,` once.\n",
+            );
+        } else {
+            out.push_str(
+                "Nothing is by default: a field left out is refused with its name, what it decides \
+                 and an example, a field whose words above name `none` writes `<field>: none,` \
+                 where it holds nothing, and one whose words say it is written only in some case \
+                 is written in that case alone. What follows from another line is not written, \
+                 and is refused with what to do where it is.",
+            );
+            if reference.name == "bounded_context" {
+                out.push_str(
+                    " A context written in parts writes `parts:` after its tables, and in this \
+                     block and its parts each of these fields only where it holds something \
+                     (`trustbelt explain part`).",
+                );
+            }
+            out.push('\n');
+        }
+    }
+    out.push_str("\n## Other forms\n\n");
+    for form in reference.forms {
+        let from = match form.host {
+            Host::Itself => String::new(),
+            Host::Quoted(path) => format!(" From `{path}`:"),
+        };
+        out.push_str(&format!("- {}{from}\n\n", form.says));
+        out.push_str(&fenced(form.written, "  "));
+        out.push('\n');
+    }
+    out.push_str(&format!("{}\n", reference.next));
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The repository this crate is developed in, where the example domains stand.
+    fn repository() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    /// `text` with every run of spaces and line breaks one space.
+    fn spaced(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// What the macro `name` makes of the inside of a block, or its refusal.
+    fn expanded(name: &str, inside: &str) -> Result<proc_macro2::TokenStream, String> {
+        let tokens: proc_macro2::TokenStream = inside.parse().map_err(|e| format!("{e}"))?;
+        let expanded = match name {
+            "value_objects" => crate::expand_value_objects(tokens),
+            "aggregate" => crate::expand_aggregate(tokens),
+            "command" => crate::expand_command(tokens),
+            "bounded_context" => crate::expand_bounded_context(tokens),
+            "scenario" => crate::expand_scenario(tokens),
+            other => return Err(format!("no block `{other}!`")),
+        };
+        expanded.map_err(|error| error.to_string())
+    }
+
+    /// The inside of every `name!` block of `text`.
+    fn blocks<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
+        let mut out = Vec::new();
+        let mut rest = text;
+        while let Some(inside) = inside(rest, name) {
+            out.push(inside);
+            let at = rest.find(inside).unwrap_or(0) + inside.len();
+            rest = &rest[at..];
+        }
+        out
+    }
+
+    /// The complete example of each block expands, the template's and the part's, and the part is
+    /// the lender's as written.
+    #[test]
+    fn each_complete_example_expands() {
+        for name in BLOCKS {
+            let reference = reference(name).expect("a reference of each block");
+            assert!(
+                !reference.example.is_empty(),
+                "no complete example of `{name}`"
+            );
+            if let Err(refused) = expanded(reference.macro_name, &reference.example) {
+                panic!("the complete example of `{name}` is refused: {refused}");
+            }
+        }
+        let ledger =
+            std::fs::read_to_string(repository().join("example/lender/domain/src/ledger.rs"))
+                .expect("the lender's ledger");
+        assert!(
+            blocks(&ledger, "bounded_context")
+                .iter()
+                .any(|block| spaced(block) == spaced(PART_EXAMPLE)),
+            "the part the reference shows is no longer the lender's `book`, as \
+             `example/lender/domain/src/ledger.rs` writes it"
+        );
+        assert!(
+            !template("Desk", "desk").contains("__"),
+            "a placeholder of the template is left"
+        );
+    }
+
+    /// Each field of each block stands in its complete example, at its place, in the order of the
+    /// block's table; and the head is written before it.
+    #[test]
+    fn each_field_stands_in_the_complete_example() {
+        for name in BLOCKS {
+            let reference = reference(name).expect("a reference of each block");
+            let keys: Vec<&str> = reference.fields.iter().map(|f| f.key).collect();
+            let mut last = 0;
+            for key in &keys {
+                // A part writes only the fields it holds something in, and a scenario `later`
+                // only where its chain puts a command off.
+                let Some(text) = field_text(&reference.example, key, &keys, reference.indent)
+                else {
+                    assert!(
+                        name == "part" || (name == "scenario" && *key == "later"),
+                        "`{key}` is not written in the example of `{name}`"
+                    );
+                    continue;
+                };
+                let at = reference
+                    .example
+                    .find(text.lines().next().unwrap_or_default().trim())
+                    .unwrap_or_default();
+                assert!(at >= last, "`{key}` of `{name}` stands out of order");
+                last = at;
+            }
+            if reference.head.is_some() {
+                let head = head_text(&reference.example, keys[0], reference.indent);
+                assert!(
+                    !head.trim().is_empty(),
+                    "no head in the example of `{name}`"
+                );
+            }
+        }
+    }
+
+    /// Every other form the reference prints is expanded by its block: alone, or in the block of
+    /// the example it is quoted from, where it stands as written but for the spaces.
+    #[test]
+    fn each_form_expands_in_its_block() {
+        let mut refused = Vec::new();
+        for name in BLOCKS {
+            let reference = reference(name).expect("a reference of each block");
+            for form in reference.forms {
+                let first = form.written.lines().next().unwrap_or_default();
+                let outcome = match form.host {
+                    Host::Itself => expanded(reference.macro_name, form.written).map(|_| ()),
+                    Host::Quoted(path) => {
+                        let text = std::fs::read_to_string(repository().join(path))
+                            .unwrap_or_else(|_| panic!("no file {path}"));
+                        let written = spaced(form.written);
+                        match blocks(&text, reference.macro_name)
+                            .into_iter()
+                            .find(|block| spaced(block).contains(&written))
+                        {
+                            Some(block) => expanded(reference.macro_name, block).map(|_| ()),
+                            None => Err(format!("it does not stand in a block of {path}")),
+                        }
+                    }
+                };
+                if let Err(why) = outcome {
+                    refused.push(format!("`{name}`, the form `{first}`: {why}"));
+                }
+            }
+        }
+        assert!(refused.is_empty(), "{}", refused.join("\n"));
+    }
+
+    /// What `explain` prints of each block holds its complete example and every form.
+    #[test]
+    fn each_reference_prints_its_example_and_its_forms() {
+        for name in BLOCKS {
+            let printed = explained(name).expect("a reference of each block");
+            let reference = reference(name).expect("a reference of each block");
+            for form in reference.forms {
+                let first = form.written.lines().next().unwrap_or_default();
+                assert!(printed.contains(first), "`{name}` does not print `{first}`");
+            }
+            assert!(printed.contains(&format!("{}! {{", reference.macro_name)));
+        }
+        assert!(explained("unknown").is_none());
+    }
+}

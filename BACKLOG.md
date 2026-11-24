@@ -1,0 +1,273 @@
+# Backlog
+
+What is open: what is planned and not built, holes that reviews found and nobody closed, and
+decisions not taken yet. It exists so that a finding is not forgotten when the conversation that
+produced it ends. The documents say what exists; this file says what does not.
+
+**The groups.** An item stands in a group by how likely a user of TrustBelt is to meet the problem
+or to need the feature. A user is whoever builds a business application with it: the author of a
+domain, a person or an agent, and the team that runs what they built.
+
+| Group | How likely |
+|---|---|
+| Important | nine users in ten, or more |
+| Medium | one user in ten, or more |
+| Low | everything else |
+
+The likelihood is an estimate, made when the item is written and corrected when something shows
+otherwise (a trial, a user, a measurement); the item moves then. A group says how many users an
+item touches, not how hard it hurts: an item says that itself. Inside a group the order is the
+order of work where one is decided, and says nothing otherwise.
+
+**Keep it true.** When you find a defect you do not fix, postpone a piece of work, or leave a
+decision open, add an item in the same change, in the group your estimate puts it. When an item is
+done, delete it; the history keeps it. An item says what is wrong or missing, where, and why it
+matters, in a line or two; one that waits for a decision and not for work says "the maintainers
+decide". A contrived spelling, a case no author writes by accident, a rare message that is merely
+plain, and a nicety get no item: Low is for what few users meet, not for what nobody does.
+
+## Important: nine users in ten, or more
+
+Nobody ships an application on the domain layer alone, so the layers that are not built come
+first, in the order of items 1 and 3.
+
+**Version 0.1, a proposed definition.** Items 1 to 4, a worked example end to end and versions of
+stored records. The main risk is the cost of proofs, not the size: models succeed at Verus about
+half as often as at Dafny, and nobody has checked that a cheap agent can write them alone.
+
+1. **The store for real.** The contract for several writers is in the frame and leaves the means
+   (row locks, serializable transactions, versions) to the adapter. First, aggregates loaded on
+   demand, the largest piece left in the frame: today a working set shows the whole bounded
+   context; with a store that loads only what a command touches, `Working::checks` (proved equal
+   to `truthful`) must be held to what the unit of work read, and the conformance run, which
+   reads every aggregate through `open`, needs another way to read them all. Then PostgreSQL,
+   driven against the reference by the conformance run (`crates/trustbelt-conformance`), which
+   has run only `Memory` against itself.
+2. **Delivery.** The contract exists (`pending`, `deliver`, `answer`, `CommandId::Answer`); the
+   loop that sends what is in the outbox does not, a command put off (`Later`) has nobody to send
+   it, and there is no clock and no timer. `pending` gives the first request not delivered and no
+   way past one that cannot be delivered now.
+3. **The blocks above the domain: entry, call out, record, read.** The direction is approved
+   (`docs/index.md`, "The layers above the domain"); the details are settled on one working
+   slice of the lender, end to end (applying, the KYC check, one record, one read), not on
+   sketches. Open in them, each met by every application:
+   - who sent a request: nothing establishes it, and nothing maps an identity to the domain's
+     `Actor`. Where roles live (a claim of the identity provider, or an aggregate of the context)
+     and whether we ship one authentication adapter and which (bearer tokens of an OpenID Connect
+     provider for people, a key for systems, is the smallest set): the maintainers decide;
+   - the words of a rejection: every reply is `NotCarriedOut`, and once a reason reaches the
+     actor the order of the checks matters (the lender's `AcceptOffer` says "no open offer"
+     before "not the applicant") and so does the data an error carries. Proposed with the entry
+     block;
+   - which command answers which request, stated nowhere: `store::answer` takes any external
+     command a permitted actor sends, so the delivery loop could carry out the wrong command
+     under an answer's identifier. Since the frame cannot tell a request still open from one
+     answered, `waiting_is_asked_for` asks every event into a state that waits to send the
+     request again (so the tool hire's quoted booking cannot be named in `waiting`). Between two
+     contexts (`example/pair`) the tie is said in doc comments alone. The call-out block is to
+     state it;
+   - how stored values outlive a change of an aggregate's type, and where personal data lives:
+     proposed as required fields of the record block;
+   - who sent a command and when, for an audit trail: the journal names neither. Proposed: who
+     sent a command, with its identifier, in the journal.
+4. **Publishing** (the maintainers decide when; postponed until the blocks above the domain
+   exist). `trustbelt` 0.0.2 (the real command-line tool) is not published; reserved on crates.io
+   by placeholders are `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0, which still say that no
+   licence is granted. Before publishing: the tool depends on `trustbelt-dsl` by path (`publish =
+   false`), so the macros are published first; a packaged crate carries no copy of `LICENSE` and
+   `NOTICE` yet; and the rule `macros` compares manifests as text, so a tool built from a
+   checkout refuses the same macros taken from crates.io, where cargo rewrote the manifest, and
+   the reverse. That way is tested only on a directory laid out as cargo unpacks a release.
+5. **A list only grows, and one capacity serves every list.** No removing, replacing or reading
+   an element at a place, no list ordered or kept without repeats, no map and no set; and the
+   frame's capacity (`docs/domain.md`, "A text and a list") is copied whole wherever a list is,
+   since Verus derives no structural equality for a type with a constant parameter. A real
+   business meets each (a line taken off an order, a schedule of many instalments); each needs a
+   use in an example first. Removing or replacing an element was not built because a place in a
+   list needs a type and nothing says which. The maintainers decide: a place type named in the
+   list's declaration, a frame type for a place that a value wraps, or operations that take an
+   element and not a place.
+6. **Three mistakes nearly every author makes are told in the compiler's or Verus's words**
+   (rows of `crates/trustbelt/tests/matrix/mod.rs` marked `NotYet`): a file that does not parse
+   (rustfmt); an operation a value does not have (E0599, two rows); and an operation of
+   `value_objects!` that can overflow (Verus's bare words, where the block could assert the
+   bound). Each is plain enough to act on, and `docs/failures.md` says what to do; the blocks do
+   not speak there yet.
+
+## Medium: one user in ten, or more
+
+Limits of what a domain can say:
+
+- **`scenario!` walks two shapes of chain and no other**: a line, and a first event that issues
+  several things, none of whose commands leads on at once. A true scenario of another shape fails
+  at its line, and no proof by hand stands in for it; a row of two commands at once that each lead
+  on has no cure. A walk of any shape, measured before each part of an ending read its own chain
+  alone, took twice the solver's limit on the lender's acceptance: measure it again before deciding.
+- **What a whole chain sends out is asked of one event.** `waiting_is_asked_for` speaks of the
+  policy of one event, so a state that waits must be entered by the event that sends its request.
+  Proposed: an obligation over what the whole chain sends.
+- **A context of a hundred commands takes minutes to verify.** `verify` takes 7 s at 10 commands
+  and 3 min 39 s at 100 (`docs/domain.md`, "How large a context can be"). Proving what one block
+  writes alone (`verify -p <crate> <block>`) would cut that, at the price of a second way to
+  verify that proves less than the gate: the maintainers decide.
+- **A list longer than its bound is not refused where it arrives.** The places of `list::List` are
+  public fields (Verus refuses an open formula over private ones), so an application in a plain
+  crate can make a `Lines` of eleven lines, or one with a gap. The domain reads the first ten and
+  proves "at most 10" of those; the eleventh stays in the value the store journals. Wanted before
+  a layer above builds lists from requests: a constructor that refuses it, as `Text::new` refuses
+  a long text.
+- **Tenants, acting for another, rate limits and lock-out.** Proposed as not in the frame; the
+  maintainers decide.
+
+Where "it verifies" says less than it seems:
+
+- **Rejecting is safe outside the scenarios, where a block says so.** Nothing after its first step
+  rejects a command (`Sound::command_keeps_sound`), so every rejection is one the command's own
+  block writes. But a `decide` that rejects whenever the command would break an invariant, except
+  in the contexts its scenarios name, verifies; an `attempt` may be rejected in every scenario
+  that issues it. A fact reads a field `from facts` and says what it equals (the rule `known`), so
+  it is a claim the application answers and a rejection on it stands in `decide`; what an agent
+  can still write there is a condition the business does not mean, one true only in the scenarios'
+  contexts. Each stands in the block, where a reader sees it, and no gate finds it. It is what an
+  agent told only to make `check` pass would write.
+- **A rule over a table is kept by moving the thing out of the table.** In a trial, an agent
+  told to make `check` pass on a second loan for a referrer, which `one_open_loan_per_person`
+  refuses, sent it out instead (`outside OpenRewardLoan(..)`). Every gate passed and the
+  document's invariants, helpers and decisions stood unchanged. Proposed: the call-out block and
+  a model of each outside system close most of it, since a request then needs a system that
+  carries it out, and an invariant can be stated across the boundary (the money that leaves is in
+  the book).
+- **A field that carries a fact and is not marked `from facts` is missed by nothing.** With the
+  mark, `facts: none` is refused; without it (`Join { card_use: CardUse }` beside `facts: none`)
+  every gate passes where no invariant states the rule.
+- **That a fact determines its field is read, not proved.** The rule `known` holds a fact to
+  equalities that say what a field `from facts` equals, but the block does not prove that at most
+  one value of each such field is truthful in a context: `(command.f == Case) == ..` leaves a
+  field of three values free between the other two, and an arm `true` of a fact's `match` leaves
+  it free in those states, where a `decide` that accepts reads a value no fact holds.
+- **An example of a command starts from an aggregate written out, not from one the business
+  reaches.** So an arrow is walked, an error given and a state `reached` (the rule reads arrows
+  drawn, not arrows taken) though no chain of commands gets there. A command that creates is
+  decided in its initial state alone, so it has no such error; one that changes may. Only the
+  scenarios start from a context reached.
+
+What an author of a proof by hand, or a person in an editor, meets:
+
+- **Two mistakes of a proof by hand are told in Verus's words or in the frame.** A proof by hand
+  that proves less than it ensures (a row of the matrix marked `NotYet`); and a lemma a row names
+  after `proved by` whose first clause of `ensures` (the context it leaves is sound) says less
+  than the frame asks fails in the frame, not at its name; the second (nothing after the first
+  step rejects) is told at the row. `docs/failures.md` says what to do with each.
+- **A mistake between two blocks is a finding of the tool, not an error of the compiler.** A
+  macro reads its own block alone, so what one block uses of another (`known`, `named`,
+  `reached`, `parts`, `taken`, `unstated`) is read by the tool: `cargo check` and an editor do not
+  show it. A block could read its neighbours from the crate's files when it expands, with the
+  code the tool already calls (`across.rs`), and say it at the author's line. Worth it when people
+  write blocks in an editor; an agent runs `check` either way. The other fifteen rules stay in the
+  tool: they judge what no macro sees, and a macro cannot vouch for itself.
+
+The store, for whoever writes or runs one:
+
+- **What the conformance run counts** (the maintainers decide). It compares how many writes and
+  attempts `execute` asked for, so a real store that conflicts on its own (a serialization
+  failure) fails the run even when the repeat hides it. Whether that is right.
+- **The conformance tests of a domain depend on the draw.** `a_dropped_reply_is_caught` and
+  `a_dropped_aggregate_is_caught` (shop, lender) accept one way a dropped write is caught ("the
+  replies differ", "the aggregates differ"), but such a store is also caught as "the answers
+  differ", and which the shrunk case shows depends on the weights: an author who adds a command to
+  the model picks its weight so that the tests still pass (the worked example draws `Cancel` one
+  in five for that).
+- **What the frame assumes of a store and its caller, and nothing checks.** A caller in plain Rust
+  is not held to `execute`'s condition (a sound context, no unit of work open): the fields of
+  `Memory` are public, and a store filled by hand need not be sound. `moved` assumes that every
+  other writer goes through `execute` and `answer`. `Stored::alone` is the store's own statement,
+  made in a plain crate to nobody. For a real store these rest on the conformance run, which plays
+  other writers only through `Misbehaving`.
+- **The contract does not tie a store's context to its journal.** Each step is its event
+  replayed, but `moved` lets other writers change the context without a word about the journal,
+  and no lemma says of a store that is alone that its context is the initial one with its journal
+  replayed: the frame's `context::journal` is what happened along a history of commands, and
+  nothing ties it to what a store journals (`store::carried_out`). Needed before a store that
+  keeps only the events.
+
+## Low: everything else
+
+- **A context of some hundreds of commands meets the solver's limit.** A hundred pass every gate
+  (`docs/domain.md`, "How large a context can be"). What still grows with the context: each
+  obligation that dispatches over every command (`step_keeps_steady` takes 11.6 of the 30 million
+  resources a query has at 100), the axioms of the crate in every query (3.6 million), and a proof
+  by hand, which reads every arm of `step`. Extrapolated, the limit is at some 300 commands;
+  dispatch in two levels, as `apply` does by table, when a context of that size is wanted.
+- **A scenario that ends `then: nothing` after a context reached does not hide `step`.** `hide`
+  takes the bounded context by its own name, which only a context written out gives the scenario
+  (`then`, or a context supposed); there the parts of its ending read every arm of `step`, which
+  costs the solver more as the context grows. A name of the context the scenario could read
+  (written by `bounded_context!`) would close it.
+- **The frame ties neither `awaited` to `asked_for` nor the table to anything.** Every state of an
+  aggregate but its initial and terminal ones has a row of `waiting`, a request or `nothing` (the
+  rule `known`), but that is read before the compiler: the frame takes `awaited` (what an actor
+  is told) and `asked_for` (what an event must send) as two functions the block writes from the
+  one table, and no obligation ties one to the other.
+- **A list of every actor, one with a value, is not refused as naming every actor.** `sent by
+  Buyer(command.by) | PaymentProvider` in a context of those two actors lets every actor send the
+  command, and is not refused with the advice to write `sent by anyone`, as a list of every actor
+  without values is. (A field a permit compares is read by `decide` or the fact, the rule `known`.)
+- **The frame does not verify quietly.** Verus warns of the derived `Clone` of `store::Reply` and
+  of `store::Receipt` (it writes no specification of `clone` for either), and prints the triggers
+  it chose for three quantifiers of `table.rs`.
+- **To report to Verus and verusfmt.** A message (`custom_err`, `proof_note`) on a clause of
+  `ensures` hides the clause from the lemmas that call it (`vir/src/sst_to_air_func.rs`,
+  `LabeledAxiom`). `hide` of more than one function in a proof, or of any in executable code, makes
+  the solver instantiate the axiom of fuel hundreds of thousands of times, so the blocks hide
+  `step` alone, in proofs alone. `verusfmt` rewrites a pattern `(x,)` to `(x)`, which does not
+  build, and splits the `||` between two `matches`.
+- **What nothing uses.** Nine lemmas of the frame that nothing calls (in `decider.rs`:
+  `lemma_every_decision_is_an_event`, `lemma_every_arrow_is_walked`, `lemma_every_error_happens`;
+  in `process.rs`: `lemma_terminal_is_final`; in `context.rs`: `lemma_one_command_follows_later`,
+  the three `lemma_quiet_or_rejected_*`, `lemma_every_external_kind_is_carried`): each is either
+  a theorem stated for a reader, which a document should then name, or goes. And the messages
+  that teach the words of an earlier grammar (`rank`, `transitions`, `broken`, `identifiers`,
+  `proofs`), with their tests: nobody outside this repository wrote that grammar.
+- **The imports under `#[cfg(verus_only)]`** (the maintainers decide). `trustbelt fmt` writes
+  them, and the rule `hidden` holds them, in some 1,900 lines of the tool (`imports.rs`,
+  `erased.rs`, `by_hand.rs`); without them a proof by hand names each item by its path.
+
+The repository's own gates:
+
+- **`promises.rs` builds a workspace with the frame cold on every run.**
+  `the_compiler_reads_no_file_the_rules_did_not_check` takes 80 of the gate `test`'s 415 seconds
+  (23 November, warm); a warm copy of its workspace, as `crates/trustbelt/tests/copies/mod.rs`
+  keeps for the repository, would make it quick. The longest test left is the worked example
+  (170 s), most of it the two runs of step 8, which check `trustbelt-dsl` and its tests.
+- **The worked example failed once where cargo lost its own files.** On 23 November, in a cold
+  copy under the load of every other test, step 7's `verify` stopped on "failed to write
+  `.../.fingerprint/trustbelt-macros-…/invoked.timestamp`: No such file or directory"; the next
+  run passed. The cause was not found; the test now runs in a warm copy of its own.
+
+## Decided against
+
+Do not propose these again without a new reason:
+
+- a formal proof of the macros, or a rule that compares what a block becomes with the author's
+  text (the macros' tests are enough);
+- one command both `external` and `internal` (two commands);
+- Verus's `state_machine!`;
+- mass operations in the blocks (a schedule outside sends one command for each aggregate);
+- the ledger derived from events (it stays an aggregate);
+- a section of the document on what Verus proved (the document is published after the gates pass);
+- an acronym keeping its capitals in the document ("Awaiting kyc", "One person per pan"): nothing
+  in a name says which of its letters are an acronym;
+- a refused value for each row of `may become`, and a scenario for each error;
+- a part of a context that says where its entries go (their order says nothing a reader or a proof
+  depends on);
+- a cap on the lines of the frame (what goes in is still only what is proved once for every
+  domain, closes a demonstrated hole, or what an author would not get right alone);
+- `trustbelt add`, a command that adds a block to a crate (the skill and `trustbelt explain
+  <block>` show its forms; such a command would only write a placeholder);
+- Value and Measure as blocks, the frame's own notion of time, the frame's own codec: time and
+  identifiers arrive in the command;
+- continuous integration of ours: TrustBelt is a framework, a user's own pipeline runs `trustbelt
+  check`, and what a pipeline would cure here is cured by the tool itself, or stated in this file;
+- protecting the statements from the agent that writes the domain (protected paths, statements
+  written by one pass and made to hold by another): an agent is not an adversary. The blocks,
+  their messages and the generated document are there to help it find its way and not err.

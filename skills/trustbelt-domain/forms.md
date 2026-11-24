@@ -1,0 +1,910 @@
+<!-- Written by `trustbelt explain <block>` for each block; never edited by hand. Write it again with `SKILL=overwrite cargo test -p trustbelt --test documents`. -->
+
+# `value_objects!`
+
+Every number and every text of a domain has a type, with a name and a meaning: a number, a choice, a record, a text or a list. Outside it no bare number or text is written (the rule `literals`), and no value is taken apart with `.0` (the rule `inside`); a field, a key or a parameter is never a bare `bool`, integer or text. Example data (`examples`, the value a state `refuses`, the context an invariant of the context `refuses`, `scenario!`) writes a value with its number, `ItemId(1)`.
+
+## The block, whole
+
+As `trustbelt new desk` writes it:
+
+```rust
+value_objects! {
+    /// The number of an item.
+    ItemId(u64);
+
+    /// How many of an item.
+    Quantity(u16) {
+        const NONE = 0;
+        fn at_least_one(self) -> bool { self >= 1 }
+    }
+}
+```
+
+## Other forms
+
+- A number: one machine integer (`u8` to `u128`, `i8` to `i128`, `usize`, `isize`), with a name that says what it counts.
+
+  ```rust
+  /// The number of an order.
+  OrderId(u64);
+  ```
+
+- A number with constants and operations. Inside an operation `self`, each parameter that is a number of the block, of this type or another, and each constant of this type, by its name alone, are the number they hold, and a literal equal to a constant is refused, so that a changed constant changes the operation with it; an operation is written once and becomes a formula, counting in mathematical integers, and code, counting in the type's integer, proved equal, so its code must not overflow. It gives `bool` for a condition, a value, or `nat` (or `int`) for a measure, which is a formula only (what `steps left` reads). Two values of one number are compared as `==` compares them, `<`, `<=`, `>` and `>=`, in every formula and decision, with no operation: an operation compares with a number of its own, as `at_least_one` does.
+
+  ```rust
+  /// How many attempts to pay are left.
+  Attempts(u8) {
+      const THREE = 3;
+      const ONE = 1;
+      const NONE = 0;
+      fn at_least_one(self) -> bool { self >= ONE }
+      fn count(self) -> nat { self }
+      fn one_fewer(self) -> Attempts { if self > NONE { self - ONE } else { self } }
+  }
+  ```
+
+- A choice among names: an enum whose cases carry nothing. Where a `bool` would say yes or no, a choice says what each case means.
+
+  ```rust
+  /// What the payment provider answered.
+  Payment { Succeeded, Failed }
+  ```
+
+- An operation whose parameter is another number of the block, and that reads a constant of its type by its name: a day and a number of days give a day, at most the last. From `example/lender/domain/src/value_objects.rs`:
+
+  ```rust
+  const LAST = 4294967295;
+  /// The day `wait` days after this one. A wait past the last countable day ends on it, so
+  /// a due day is never earlier than the day it was set.
+  fn later_by(self, wait: Days) -> Day { if wait <= LAST - self { self + wait } else { LAST } }
+  ```
+
+- A choice whose cases carry values, each field a value of the block.
+
+  ```rust
+  /// What the credit bureau answered.
+  Bureau {
+      /// The applicant's score.
+      Scored { score: Score },
+      /// The bureau knows nothing of the applicant, which is common for a first loan.
+      NoRecord,
+  }
+  ```
+
+- A record: values held together under one name, each field a value of the block.
+
+  ```rust
+  /// One line of an order: an item, and how many of it.
+  Line { item: ItemId, quantity: Quantity }
+  ```
+
+- A text: stored, copied and compared for equality, never looked into (no length, no characters), at most 255 bytes. In example data it is written with its content, `Address("12 Mill Lane")`.
+
+  ```rust
+  /// Where the parcel goes. Stored and compared, never looked into.
+  Address(Text);
+  ```
+
+- A list of a value of the block, with the most it holds (1 to 32), in the order its elements were added. Its operations are the frame's: `EMPTY`, `with`, `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any` and `sum`; a condition or a sum is a closure that names the type it binds, `lines.all(|line: Line| line.quantity.at_least_one())`. In example data it is written with its elements, `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.
+
+  ```rust
+  /// The lines of an order.
+  Lines(List<Line>, at most 10);
+  ```
+
+An aggregate holds these values in its states: `trustbelt explain aggregate`.
+
+# `aggregate!`
+
+An aggregate is a container of its states: each says what it holds and the invariant that holds there, and a state with an invariant gives a value of it that the invariant refuses. Its events are those of the commands that change it (`handles`).
+
+## The block, whole
+
+As `trustbelt new desk` writes it:
+
+```rust
+aggregate! {
+    /// An item: placed once, with how many of it.
+    Item {
+        /// Not placed yet: the item before its first event.
+        NotPlaced,
+        /// Placed, with at least one of it. Nothing more happens to it.
+        Placed { quantity: Quantity }
+            invariant quantity.at_least_one()
+            refuses { quantity: Quantity::NONE },
+    }
+    handles: Place,
+    initial: NotPlaced,
+    terminal: Placed,
+    steps left {
+        NotPlaced => 1,
+    }
+    may become {
+        NotPlaced => itself | Placed,
+    }
+}
+```
+
+## Its fields, in this order
+
+- **The head**: its name and its states, each with a doc comment and what it holds; a state with an invariant writes after it `refuses` and the fields of a value of that state the invariant refuses, a state without one writes neither. An aggregate of one state writes `of one state` after its name, and what it holds.
+
+  ```rust
+  /// An item: placed once, with how many of it.
+  Item {
+      /// Not placed yet: the item before its first event.
+      NotPlaced,
+      /// Placed, with at least one of it. Nothing more happens to it.
+      Placed { quantity: Quantity }
+          invariant quantity.at_least_one()
+          refuses { quantity: Quantity::NONE },
+  }
+  ```
+
+- **`handles`**: the commands that change the aggregate, after its states; its events are theirs.
+
+  ```rust
+  handles: Place,
+  ```
+
+- **`initial`**: the state a new aggregate starts in, with what it holds.
+
+  ```rust
+  initial: NotPlaced,
+  ```
+
+- **`terminal`**: the terminal states of the aggregate, a process: where it ends, each staying as it is; `none` when it is not a process.
+
+  ```rust
+  terminal: Placed,
+  ```
+
+- **`steps left`**: the most events still to come in each state that is not terminal, above 0 (the block writes 0 for a terminal state); written only for a process, not after `terminal: none`.
+
+  ```rust
+  steps left {
+      NotPlaced => 1,
+  }
+  ```
+
+- **`may become`**: what no event changes: each state that is not terminal, with each state it may ever become (`itself` for staying) and what it keeps on the way; a terminal state may become only itself, as it is, and the block writes that row.
+
+  ```rust
+  may become {
+      NotPlaced => itself | Placed,
+  }
+  ```
+
+Nothing is by default: a field left out is refused with its name, what it decides and an example, a field whose words above name `none` writes `<field>: none,` where it holds nothing, and one whose words say it is written only in some case is written in that case alone. What follows from another line is not written, and is refused with what to do where it is.
+
+## Other forms
+
+- An aggregate that is no process, which never ends: no terminal state, and so no `steps left`. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  terminal: none,
+  may become {
+  ```
+
+- The end of a process said once, in `terminal`: `steps left` and `may become` name only the states that are not terminal. The block writes 0 steps left for a terminal state, and lets it become only itself, with every field kept; a row that names one is refused. Staying is `itself` on the right, in a row of one state too. A state nothing is read from is written by its name alone, `Open`, also where it holds something. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  terminal: Paid | Closed,
+  steps left {
+      NotPlaced => 5,
+      Open(order) => order.attempts.count() + 1,
+  }
+  may become {
+      NotPlaced => itself | Open | Paid | Closed,
+      Open(before) => itself(after): after.attempts <= before.attempts,
+      Open => Paid | Closed,
+  }
+  ```
+
+- A row of several states, joined by `|`: it holds for each of them, and `itself` on its right is each state of its left and no other of them, so a joined member stays joined and never becomes rewarded by this row. What a way keeps: after `:`, a condition over the state it comes from and the state it becomes, each bound to a name; `itself(after)` binds each state of the left for what it keeps. A row binds one name in each of its states, or none, and reads only fields each of them holds. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  may become {
+      NotJoined => itself | Joined | Rewarded,
+      Joined(before) => Rewarded(after): after.card == before.card,
+      Joined(before) | Rewarded(before) => itself(after): after.card == before.card,
+  }
+  ```
+
+- An aggregate of one state, which has nothing to tell apart: the state is written with the aggregate's name, after `of one state`. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  /// A till: what it has taken. Staff open it, and every collection settles into it later.
+  Till of one state { takings: Money }
+      invariant takings <= Money::LIMIT
+      refuses { takings: Money(2000000) },
+  handles: Open, Settle,
+  initial: Till { takings: Money::ZERO },
+  terminal: none,
+  may become {
+      Till(before) => itself(after): before.takings <= after.takings,
+  }
+  ```
+
+Each command it handles is a `command!`: `trustbelt explain command`.
+
+# `command!`
+
+A command is a request to do something, and it can be rejected. Its block says what can come of it: each event with its arrow, from the state it starts at to the state it leads to, each error, the decision, and an example of each event and each error. Who may send it is the bounded context's to say.
+
+## The block, whole
+
+As `trustbelt new desk` writes it:
+
+```rust
+command! {
+    /// Place an item, with how many of it.
+    Place { quantity: Quantity } creates Item;
+
+    events {
+        /// The item is placed.
+        Placed { quantity: Quantity }: NotPlaced => Placed { quantity },
+    }
+    errors {
+        /// An item is placed with at least one of it.
+        NoQuantity,
+    }
+
+    decide {
+        NotPlaced =>
+            if command.quantity.at_least_one() { Placed { quantity: command.quantity } }
+            else { reject NoQuantity },
+    }
+
+    examples {
+        Placed:            given NotPlaced, when Place { quantity: Quantity(1) };
+        reject NoQuantity: given NotPlaced, when Place { quantity: Quantity::NONE };
+    }
+}
+```
+
+## Its fields, in this order
+
+- **The head**: its name, the fields it carries in braces (each a value of `value_objects!`; nothing for a command that carries none), and `creates` or `changes` and the aggregate, which names it in `handles`.
+
+  ```rust
+  /// Place an item, with how many of it.
+  Place { quantity: Quantity } creates Item;
+  ```
+
+- **`events`**: what the command can do: each event with its arrow, from the state it starts at to the state it leads to.
+
+  ```rust
+  events {
+      /// The item is placed.
+      Placed { quantity: Quantity }: NotPlaced => Placed { quantity },
+  }
+  ```
+
+- **`errors`**: the reasons to reject the command, or `none` when its decision never rejects it.
+
+  ```rust
+  errors {
+      /// An item is placed with at least one of it.
+      NoQuantity,
+  }
+  ```
+
+- **`decide`**: the decision in each state of the aggregate, or in its initial state alone for a command that `creates` it, and in every state but the initial one for a command that `changes` it where nothing leads back there: an event, `nothing` or `reject`.
+
+  ```rust
+  decide {
+      NotPlaced =>
+          if command.quantity.at_least_one() { Placed { quantity: command.quantity } }
+          else { reject NoQuantity },
+  }
+  ```
+
+- **`examples`**: for each arrow and each error, the aggregate the example is `given` and the command sent `when`, which give it; `let` names a value several rows use.
+
+  ```rust
+  examples {
+      Placed:            given NotPlaced, when Place { quantity: Quantity(1) };
+      reject NoQuantity: given NotPlaced, when Place { quantity: Quantity::NONE };
+  }
+  ```
+
+Nothing is by default: a field left out is refused with its name, what it decides and an example, a field whose words above name `none` writes `<field>: none,` where it holds nothing, and one whose words say it is written only in some case is written in that case alone. What follows from another line is not written, and is refused with what to do where it is.
+
+## Other forms
+
+- A command that carries nothing, written by its name alone, and that creates its aggregate: the frame decides it only where no aggregate stands under its key, so `decide` has the one row of the initial state, its arrows start there and its examples are given it; the block writes what the frame never asks. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  /// Pack the parcel of a paid order.
+  Pack creates Parcel;
+
+  events {
+      /// The parcel is packed.
+      Packed: NotPacked => Packed,
+  }
+  errors: none,
+
+  decide {
+      NotPacked => Packed,
+  }
+
+  examples {
+      Packed: given NotPacked, when Pack;
+  }
+  ```
+
+- A field `from facts`: a claim about the context, not the sender's data, which the application reads from the context. The row of the command in `bounded_context!` holds it true: its fact reads it and says what it equals, in an equality whose other side reads the context (`facts: (command.card_use == CardUse::Taken) == members.any(..)`), `facts: none` is refused, a fact on a command without such a field is refused, and the command is `external` and issued by no row of `policies`, since facts enter only with a command an actor or the outside sends. The document says of the field that it comes from facts. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  Join { card: Card, card_use: CardUse from facts } creates Member;
+  ```
+
+- A command its decision never rejects. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  errors: none,
+  ```
+
+- Values named once at the top of `examples`, `let <name> = <value>;`, each used by two rows or more: a row writes the name for the value, or `{ <the fields that make this case>, ..<name> }` for a value that differs from it in those fields. The block puts the values in place before it reads anything, and the document prints each example written out. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  examples {
+      let open = Open { buyer: BuyerId(1), address: Address("12 Mill Lane"),
+                        lines: Lines([Line { item: ItemId(3), quantity: Quantity(2) }]), attempts: Attempts::THREE };
+
+      Paid:                   given open, when RecordPayment { payment: Payment::Succeeded };
+      FailedWithAttemptsLeft: given open, when RecordPayment { payment: Payment::Failed };
+      ClosedOnLastAttempt:    given Open { attempts: Attempts::ONE, ..open }, when RecordPayment { payment: Payment::Failed };
+  }
+  ```
+
+- A tree of conditions in `decide`, each branch an event, `reject` with an error, or `nothing`, which means nothing happens (how a late or repeated answer is ignored); a row of several states for what they share. A command that changes its aggregate has no row of the initial state where no arrow leads back to it: the frame rejects the command where nothing stands under its key, and the block writes that arm, which is never read. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  decide {
+      Open(order) =>
+          if command.payment == Payment::Succeeded {
+              Paid {
+                  address: order.address,
+                  items: order.lines.sum(Quantity::NONE, |total: Quantity, line: Line| total.plus(line.quantity)),
+              }
+          }
+          else if order.attempts.more_than_one() { FailedWithAttemptsLeft }
+          else { ClosedOnLastAttempt },
+      Paid | Closed => nothing,
+  }
+  ```
+
+- A `match` in `decide` on a choice the command carries: an arm for each case, written with its path, and a case that carries values binds them as a pattern does (`Bureau::Scored { score }`). A value bound under the name of the field of the event it is given to is bound under another name, `Scored { score: found }` and then `score: found`: Clippy refuses `score: score`, and the block a field written alone. From `example/lender/domain/src/application/record_score.rs`:
+
+  ```rust
+  Scoring => match command.answer {
+      Bureau::Scored { score } =>
+          if score >= command.offer_from { OfferedForGoodScore { due: command.today.later_by(command.wait) } }
+          else if score >= command.refer_from { ReferredForMiddlingScore { due: command.today.later_by(command.wait) } }
+          else { DeclinedForPoorScore },
+      Bureau::NoRecord => ReferredForNoRecord { due: command.today.later_by(command.wait) },
+  },
+  ```
+
+- An event from several states: one arrow from each, and an example for each, which starts from that state. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  events {
+      /// The due day passed with nothing done.
+      Expired: Requested(booking) | Quoted(booking) | Referred(booking) | Accepted(booking) => Expired { member: booking.member },
+  }
+  ```
+
+- The example of an arrow from one of several states: the state after `given` says which arrow it walks. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  Expired: given Quoted { member: MemberId(1), price: Money(5), due: Day(8) }, when expire;
+  ```
+
+- An event that carries data: its fields on its line; the decision gives each a value, and its arrow reads them and the state it starts from. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  /// The price is quoted; the arrow reads it from the event and the rest from the state.
+  Quoted { price: Money }: Requested(booking) => Quoted { member: booking.member, price, due: booking.due },
+  ```
+
+- An error that carries data: its fields on its line, a value for each where the decision rejects, and its example states the exact error it expects. From `example/lender/domain/src/loan/repay.rs`:
+
+  ```rust
+  /// An overpayment would have to be refunded, which this example does not model. `owed` is
+  /// what is owed, the most the borrower may repay.
+  MoreThanOwed { owed: Paise },
+  ```
+
+- Where the decision rejects with an error that carries data. From `example/lender/domain/src/loan/repay.rs`:
+
+  ```rust
+  else if command.amount > loan.outstanding { reject MoreThanOwed { owed: loan.outstanding } }
+  ```
+
+- The example of an error that carries data. From `example/lender/domain/src/loan/repay.rs`:
+
+  ```rust
+  reject MoreThanOwed { owed: Paise(5000000) }: given outstanding, when Repay { amount: Paise(6000000), ..repay };
+  ```
+
+The bounded context routes it and says who sends it: `trustbelt explain bounded_context`.
+
+# `bounded_context!`
+
+The bounded context holds every aggregate in a table, says who may send each command, the policy of each event, what each state waits for, and the invariants across the aggregates. A command and everything its policies issue at once (`now`, `attempt`) is one unit of work.
+
+## The block, whole
+
+As `trustbelt new desk` writes it:
+
+```rust
+bounded_context! {
+    /// The desk: every item, by its number.
+    Desk {
+        items: Item by ItemId,
+    }
+
+    actors {
+        /// Whoever places an item.
+        Customer,
+    }
+
+    commands {
+        external Place(id) creates items, sent by Customer, facts: none, shown by an_item_is_placed;
+    }
+
+    requests {
+        /// Say that the item is placed.
+        TellPlaced(ItemId),
+    }
+
+    waiting: none,
+
+    policies {
+        Item(id) {
+            Place::Placed => outside TellPlaced(id);
+        }
+    }
+
+    invariants: none,
+}
+```
+
+## Its fields, in this order
+
+- **The head**: its name and its tables: each a name, the aggregate it holds and the type of its key, a value of `value_objects!`.
+
+  ```rust
+  /// The desk: every item, by its number.
+  Desk {
+      items: Item by ItemId,
+  }
+  ```
+
+- **`actors`**: who can act in the context: each a name, or a name with the one value of `value_objects!` that says who it is.
+
+  ```rust
+  actors {
+      /// Whoever places an item.
+      Customer,
+  }
+  ```
+
+- **`commands`**: each command in one row: `external` (it starts a chain) or `internal` (only a reaction issues it), its key by name, the table it changes (`on`) or creates an aggregate in (`creates`); an external command then says who sends it, its fact (`facts:`, a condition or `none`), the lemma that proves it where the proof is written by hand, and the scenario that shows it; or `none`.
+
+  ```rust
+  commands {
+      external Place(id) creates items, sent by Customer, facts: none, shown by an_item_is_placed;
+  }
+  ```
+
+- **`requests`**: what the context asks of the outside, or `none`.
+
+  ```rust
+  requests {
+      /// Say that the item is placed.
+      TellPlaced(ItemId),
+  }
+  ```
+
+- **`waiting`**: what each state waits for: for each aggregate with its key, a row for every state but its initial and terminal ones, with what an actor is told while an aggregate stands in it and the requests that bring the answer, or `nothing` where it waits for nothing; `none` only where no aggregate has such a state.
+
+  ```rust
+  waiting: none,
+  ```
+
+- **`policies`**: the policy of each event of each aggregate: `now`, `attempt`, `outside`, `later` with its reason, or `nothing`; or `none`.
+
+  ```rust
+  policies {
+      Item(id) {
+          Place::Placed => outside TellPlaced(id);
+      }
+  }
+  ```
+
+- **`invariants`**: the invariants that hold across the aggregates after every command, each named and with a context it refuses after `refuses`, or `none`.
+
+  ```rust
+  invariants: none,
+  ```
+
+Nothing is by default: a field left out is refused with its name, what it decides and an example, a field whose words above name `none` writes `<field>: none,` where it holds nothing, and one whose words say it is written only in some case is written in that case alone. What follows from another line is not written, and is refused with what to do where it is. A context written in parts writes `parts:` after its tables, and in this block and its parts each of these fields only where it holds something (`trustbelt explain part`).
+
+## Other forms
+
+- A table that lists its keys in the order their aggregates were created, and an aggregate alone, which is there from the start and named by no key. The frame keeps the list holding every key of its table, each once, between every two steps (`listed_once`, in `steady`), so a proof and an invariant may use it, and a context written out writes the list beside its table (`opened: [..]`). From `example/lender/domain/src/context.rs`:
+
+  ```rust
+  loans:        Loan by LoanId, listed in opened,
+  book:         Book,
+  ```
+
+- A context written in parts, in other files of the crate: each part by its path, read after this block in this order (`trustbelt explain part`). From `example/lender/domain/src/context.rs`:
+
+  ```rust
+  parts:
+      crate::person::people,
+      crate::application::context::applications,
+      crate::loan::context::loans,
+      crate::ledger::book,
+  ```
+
+- An actor that carries who it is, the one value of `value_objects!` that names them, beside an actor that carries nothing. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  actors {
+      /// A signed-in buyer, who places an order.
+      Buyer(BuyerId),
+      /// Records the answer to each attempt to pay.
+      PaymentProvider,
+  }
+  ```
+
+- One row for each command holds everything the context says of it: its key by name, whose type its table says (`orders: Order by OrderId`), and the table it creates an aggregate in or changes one of; for an external command then, in this order, who may send it, what it says of other aggregates (`facts:`, a condition, or `none` where it says nothing of them), the lemma written by hand that proves it keeps the invariants where the block does not (`proved by`), and the scenario in which a permitted actor sends it and its chain is carried out (`shown by`). The block proves the one step of every external command without `proved by`. Who may send it: `sent by Buyer(command.buyer)` lets in only the buyer who carries the value written, an expression over the command and its key; `sent by PaymentProvider` the actor of that name, which carries nothing; `A(..) | B` either; `sent by anyone` every actor, those declared later too. A context of one actor names it. A row has a doc comment only where it states a fact, and it says what the fact is: the command's own sentence is the doc comment of its `command!`. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  external PlaceOrder(id) creates orders, sent by Buyer(command.buyer), facts: none,
+      shown by an_order_is_placed_and_its_payment_asked_for;
+  external RecordPayment(id) on orders, sent by PaymentProvider, facts: none,
+      proved by lemma_recording_a_payment_keeps_the_invariants,
+      shown by a_paid_order_is_packed_in_the_same_unit_of_work;
+  ```
+
+- An internal command: only a policy issues it, at once (`now`) or as an attempt; it names no actor, carries no fact, is proved with the command that leads to it and starts no scenario, so its row ends after its table. `on` changes an aggregate that exists, `creates` makes one under a free key. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  internal Pack(id) creates parcels;
+  ```
+
+- A command to an aggregate alone, which names no key. From `example/lender/domain/src/ledger.rs`:
+
+  ```rust
+  external Adjust on book, sent by Accountant(command.by), facts: none,
+      shown by an_accountant_enters_capital_paid_in;
+  ```
+
+- A fact: what an external command says of other aggregates, a condition over the command, its key and the tables, which the unit of work checks before any decision, with a doc comment on the row that says what it is. It reads one aggregate by its key (`members.get(..)`) or every aggregate (`members.any(..)`), and an aggregate alone by its name (`book`); a `match` names every state. A command that says nothing of other aggregates writes `facts: none`, and its row has no doc comment. `facts` is always written, because nothing else decides it. A field of the command that the fact holds true is declared `from facts` in `command!`: then the fact reads it, and `facts: none` is refused. A fact a command should carry and does not, where no field says so, is found by Verus only where an invariant of the context states the rule, as one the command does not keep, so a rule over a table is stated as an invariant as well. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  /// Whether the member asking joined, as the command says: the fact reads one member by
+  /// their key.
+  external Ask(id) creates bookings, sent by Customer(command.member),
+      facts: (command.membership == Membership::Member) == match members.get(command.member) {
+          Some(Joined) | Some(Rewarded) => true,
+          Some(NotJoined) | None => false,
+      },
+      shown by a_member_asks_and_a_review_is_awaited;
+  ```
+
+- A fact that reads an aggregate alone, under no key: by its name, as an invariant reads it. From `example/lender/domain/src/loan/context.rs`:
+
+  ```rust
+  /// Whether the book has room for the repayment's entry, as the command says: the fact
+  /// reads the book, on the two sides the entry posts to.
+  external Repay(id) on loans, sent by Borrower(command.by),
+      facts: (command.room == BookRoom::HasRoom)
+          == (book.cash.debit.can_add(command.amount) && book.receivable.credit.can_add(command.amount)),
+      proved by lemma_repaying_keeps_the_invariants,
+      shown by a_repayment_posts_to_the_book_in_the_same_command;
+  ```
+
+- What a state waits for, in the shape of `policies`: a group for each aggregate a table holds by key, with its key, and in it a row for every state but the initial and the terminal ones, the state on the left, then what an actor is told while the aggregate stands in it, each value it carries over the key and the state with its type, and the requests that bring the answer, or `nothing` where the state waits for nothing (the actor is told `Done`, and no request is owed); states that wait for nothing share a row, joined by `|`. A timer is a request to the clock. The initial state and the terminal ones have no row, since nothing is awaited before an aggregate stands or after it ends; `waiting: none` is written only where no aggregate has another state. The policy of every event that leaves an aggregate in a state that waits must send the row's requests. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  waiting {
+      Order(id) {
+          /// An open order waits for a payment, which the provider was asked for.
+          Open => Payment(id: OrderId), asked by AskPayment(id);
+      }
+      Parcel(id) {
+          // A packed parcel is shipped from outside, and nothing comes back.
+          Packed => nothing;
+      }
+  }
+  ```
+
+- A row of `waiting` that binds the state, so that what the actor is told and the requests read what it holds, and that is asked by two requests, joined by `,`: the party waited for, and the clock, to wake the aggregate on its due day. From `example/lender/domain/src/application/context.rs`:
+
+  ```rust
+  /// The application waits for the KYC provider until this day.
+  AwaitingKyc(application) => AwaitingKyc(id: ApplicationId, application.due: Day),
+      asked by AskKyc(id), WakeOn(id, application.due);
+  ```
+
+- A row of `policies` that issues several things: `now` an internal command in the same unit of work, `attempt` one whose rejection is expected and leaves no trace, `later` an external command put off to a unit of work of its own, `because HotAggregate` or `because UnboundedFanOut`, and `outside` a request. A row names the fields of its event it reads, and the event alone where it reads none; a command that carries nothing is written by its name and key. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  Collect::Collected { member, price } =>
+      now Take(id) { amount: price },
+      attempt Reward(member),
+      later Settle(TillId::COUNTER) { amount: price } because HotAggregate,
+      outside HandOver(id);
+  ```
+
+- An invariant across the aggregates, named, with after `refuses` a context it refuses, in braces as a state's refused value is: the tables it holds something in, and `rest: empty` for the others. A `forall` names its trigger at its binder, `#![trigger ..]`, which the document leaves out. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  invariants {
+      /// The shop packs what is paid for and nothing else. Between the steps of a command this is
+      /// broken; after the command it holds again.
+      paid_orders_are_packed: forall |id: OrderId| #![trigger parcels.has(id)]
+          (parcels.has(id) <==> (orders.has(id) && orders.at(id) is Paid))
+          && (parcels.has(id) ==> parcels.at(id) is Packed)
+          refuses { orders: { OrderId(1) => Order::Paid }, rest: empty },
+  }
+  ```
+
+- An invariant that reads what a state holds, through a helper formula (`spec fn`) written by hand in `verus!` beside the block and given the tables it reads. There a table is a `Map` (`contains_key`, `[key]`), and every state is written with its aggregate's path, `match booking { Booking::NotRequested => true, Booking::Requested(b) => is_member(members, b.member), .. }`: a helper is Verus, where a bare `Requested` would be a name that catches every case. In a `match` the invariant itself writes over what a table holds (`match bookings.at(id) { .. }`), a state is written as in a fact, bare, and the block writes the path. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  bookings_belong_to_members_and_are_paid: forall |id: BookingId| #![trigger bookings.has(id)]
+      bookings.has(id) ==> belongs_and_is_paid(members, payments, id, bookings.at(id))
+  ```
+
+- A command proved by a lemma written by hand, which the block's proof of its one step cannot be: one whose events issue a command at once (`now` or `attempt`), or whose step needs an argument Verus does not find. The lemma is named after `proved by`, before `shown by`. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  external Collect(id) on bookings, sent by Staff, facts: none,
+      proved by lemma_collecting_keeps_the_invariants,
+      shown by a_collection_is_paid_rewarded_and_settled_later;
+  ```
+
+Each external command names its scenario after `shown by`: `trustbelt explain scenario`. A large context is written in parts: `trustbelt explain part`.
+
+# A part of `bounded_context!`
+
+A part of a bounded context: the same block, `bounded_context!`, written in another file of the crate beside its aggregates, and gathered into the block that declares the context, which names it in `parts`. The tables, `parts` and `actors` stand in the declaring block alone. A part writes only the fields it holds something in, each as in the declaring block, and never `<field>: none`; a name a part uses is imported where the declaring block stands, and a proof by hand a part names stands in the part's file.
+
+## The block, whole
+
+This part, of the lender (`example/lender/domain/src/ledger.rs`):
+
+```rust
+bounded_context! {
+    /// What the lender does with the book: the policies of a loan's events post to it, and an
+    /// accountant enters a movement of the owners' money by hand.
+    part book of Lender;
+
+    commands {
+        internal Post on book;
+        external Adjust on book, sent by Accountant(command.by), facts: none,
+            shown by an_accountant_enters_capital_paid_in;
+    }
+
+    policies {
+        Book {
+            Post::Posted             => nothing;
+            Adjust::CapitalPaidIn    => nothing;
+            Adjust::CapitalWithdrawn => nothing;
+        }
+    }
+}
+```
+
+## Its fields, in this order, each where it holds something
+
+- **The head**: its name and the context it is a part of.
+
+  ```rust
+  /// What the lender does with the book: the policies of a loan's events post to it, and an
+  /// accountant enters a movement of the owners' money by hand.
+  part book of Lender;
+  ```
+
+- **`commands`**: each command in one row: `external` (it starts a chain) or `internal` (only a reaction issues it), its key by name, the table it changes (`on`) or creates an aggregate in (`creates`); an external command then says who sends it, its fact (`facts:`, a condition or `none`), the lemma that proves it where the proof is written by hand, and the scenario that shows it; or `none`.
+
+  ```rust
+  commands {
+      internal Post on book;
+      external Adjust on book, sent by Accountant(command.by), facts: none,
+          shown by an_accountant_enters_capital_paid_in;
+  }
+  ```
+
+- **`requests`**: what the context asks of the outside, or `none`.
+
+- **`waiting`**: what each state waits for: for each aggregate with its key, a row for every state but its initial and terminal ones, with what an actor is told while an aggregate stands in it and the requests that bring the answer, or `nothing` where it waits for nothing; `none` only where no aggregate has such a state.
+
+- **`policies`**: the policy of each event of each aggregate: `now`, `attempt`, `outside`, `later` with its reason, or `nothing`; or `none`.
+
+  ```rust
+  policies {
+      Book {
+          Post::Posted             => nothing;
+          Adjust::CapitalPaidIn    => nothing;
+          Adjust::CapitalWithdrawn => nothing;
+      }
+  }
+  ```
+
+- **`invariants`**: the invariants that hold across the aggregates after every command, each named and with a context it refuses after `refuses`, or `none`.
+
+A part writes only the fields it holds something in, in this order, and never `<field>: none`: where no block of the context holds anything in a field, the block that declares it writes `<field>: none,` once.
+
+## Other forms
+
+- Where the block that declares the context names the part: by the path of its module from the crate's root and its name. That block, too, writes only the fields it holds something in; of `commands`, `requests`, `waiting`, `policies` and `invariants`, one that no block of the context holds anything in is written `<field>: none` once, there. From `example/lender/domain/src/context.rs`:
+
+  ```rust
+  parts:
+      crate::person::people,
+      crate::application::context::applications,
+      crate::loan::context::loans,
+      crate::ledger::book,
+  ```
+
+The fields are written as in the declaring block: `trustbelt explain bounded_context`.
+
+# `scenario!`
+
+A scenario is one command carried out in a stated bounded context, and all that comes of it, proved on concrete values. A domain crate holds no test: what a test would show is a scenario. Each external command names one after `shown by` in its row of `commands`, in which a permitted actor sends it and its chain is carried out, and each row of `policies` that issues something has its event in the `events` of one.
+
+## The block, whole
+
+As `trustbelt new desk` writes it:
+
+```rust
+scenario! {
+    /// A customer places an item: it is placed, and the customer is told.
+    an_item_is_placed {
+        given:   initial,
+        when:    Customer sends Place(ItemId(1)) { quantity: Quantity(1) },
+        then:    Desk { items: { ItemId(1) => Item::Placed { quantity: Quantity(1) } } },
+        events:  [Item(ItemId(1)): Place::Placed { quantity: Quantity(1) }],
+        outside: [TellPlaced(ItemId(1))],
+        reply:   Done,
+    }
+}
+```
+
+## Its fields, in this order
+
+- **The head**: its doc comment and its name, a function's name in small words.
+
+  ```rust
+  /// A customer places an item: it is placed, and the customer is told.
+  an_item_is_placed {
+  ```
+
+- **`given`**: the context the command meets: `initial`, the context before anything happened; `after <scenario>`, the context that scenario ends in; or `supposing <context>`, a context written out that no command need reach, ending in `rest: empty` or `rest: after <scenario>`.
+
+  ```rust
+  given:   initial,
+  ```
+
+- **`when`**: who sends which command: an actor, with the value it carries where it carries who it is (`Buyer(BuyerId(1))`).
+
+  ```rust
+  when:    Customer sends Place(ItemId(1)) { quantity: Quantity(1) },
+  ```
+
+- **`then`**: what the command and everything that follows it at once changed: in each table it names, each aggregate changed or created, under its key, an aggregate that stays in its state with the fields that changed and `..before`; every other is as it was in `given`. `nothing` where nothing changed.
+
+  ```rust
+  then:    Desk { items: { ItemId(1) => Item::Placed { quantity: Quantity(1) } } },
+  ```
+
+- **`events`**: everything that happened, in order: each aggregate with its key, and the event; `[]` where nothing happened.
+
+  ```rust
+  events:  [Item(ItemId(1)): Place::Placed { quantity: Quantity(1) }],
+  ```
+
+- **`outside`**: the requests the policies sent out (`outside`), in order; `[]` where nobody is asked or told.
+
+  ```rust
+  outside: [TellPlaced(ItemId(1))],
+  ```
+
+- **`later`**: the commands the policies put off, in order, each with its reason; written only where the chain puts a command off.
+
+- **`reply`**: what the actor is told: `Done`, or what it still waits for.
+
+  ```rust
+  reply:   Done,
+  ```
+
+Nothing is by default: a field left out is refused with its name, what it decides and an example, a field whose words above name `none` writes `<field>: none,` where it holds nothing, and one whose words say it is written only in some case is written in that case alone. What follows from another line is not written, and is refused with what to do where it is.
+
+## Other forms
+
+- A scenario that starts where another ends, in its `then`: a history of commands from `initial`. `then` says what changed: in each table it names, the aggregates the command and its chain changed or created; everything else is as it was in `given`. An aggregate that stays in its state writes the fields that changed and `..before` for the rest; one that moves to another state is written whole; a list of keys that changed is written whole. `then: nothing,` where nothing changed. The block proves that each row, and each field beside `..before`, differs from what `given` held. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  given:   after an_order_is_placed_and_its_payment_asked_for,
+  when:    PaymentProvider sends RecordPayment(OrderId(7)) { payment: Payment::Failed },
+  then:    Shop { orders: { OrderId(7) => Order::Open { attempts: Attempts::TWO, ..before } } },
+  ```
+
+- `let` at the top of a scenario names a value two places of it or more write; a field written alone, `{ address }`, takes the value of that name. A name used once or never is refused, and a short key such as `OrderId(7)` is better written out. A scenario does not see another scenario's names. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  let address = Address("12 Mill Lane");
+  let lines   = Lines([Line { item: ItemId(3), quantity: Quantity(2) }]);
+  given:   initial,
+  when:    Buyer(BuyerId(1)) sends PlaceOrder(OrderId(7)) { buyer: BuyerId(1), address, lines },
+  ```
+
+- What the actor is told while the aggregate waits (`waiting`). `events`, `outside` and `reply` are written in every scenario carried out, `[]` where a list is empty; an ending states values and calls no operation, so that it checks the operations of the domain rather than computing them again. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  reply:   Waiting(Payment(OrderId(7))),
+  ```
+
+- A command put off, with its reason. `later` is written only where the chain puts a command off. A list too long for a line is written one entry a line. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  events:  [
+      Booking(BookingId(1)): Collect::Collected { member: MemberId(1), price: Money(5) },
+      Payment(BookingId(1)): Take::Taken { amount: Money(5) },
+      Member(MemberId(1)): Reward::Rewarded,
+  ],
+  outside: [HandOver(BookingId(1))],
+  later:   [Settle(TillId(1)) { amount: Money(5) } because HotAggregate],
+  ```
+
+- A context no command need reach, written out and said to be supposed: the rows it supposes, and last `rest: after <scenario>`, the context that scenario ends in with these rows put in, or `rest: empty`, every other table empty. Only a scenario no `shown by` names may suppose its context. `rejected: NotCarriedOut` ends one whose command is rejected outside its own decision (its aggregate is missing, or a command issued after it is rejected); where its own decision rejects it, the scenario names the error, and the block refuses `NotCarriedOut`. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  given:    supposing Shop { parcels: { OrderId(7) => Parcel::Packed }, rest: after an_order_is_placed_and_its_payment_asked_for },
+  when:     PaymentProvider sends RecordPayment(OrderId(7)) { payment: Payment::Succeeded },
+  rejected: NotCarriedOut,
+  ```
+
+- A command rejected by its own decision, with the error and what it carries. From `example/lender/domain/src/scenarios.rs`:
+
+  ```rust
+  rejected: Repay::MoreThanOwed { owed: Paise(3000000) },
+  ```
+
+- A command whose facts are not true of `given`: the unit of work turns it away before any step. From `example/lender/domain/src/scenarios.rs`:
+
+  ```rust
+  when:  Borrower(PersonId(1)) sends AcceptOffer(ApplicationId(20)) {
+      by: PersonId(1), today: Day(105), open_loans: OpenLoans::HasNone, room: BookRoom::HasRoom,
+  },
+  untrue,
+  ```
+
+- An actor who may not send the command is turned away, whatever the context: no `given`. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  /// Only the payment provider records a payment; a buyer who sends one is turned away.
+  an_actor_without_the_permit_is_turned_away {
+      when:     Buyer(BuyerId(1)) sends RecordPayment(OrderId(7)) { payment: Payment::Succeeded },
+      unauthorized,
+  }
+  ```
+
+- A command to an aggregate alone, sent with no key. From `example/lender/domain/src/scenarios.rs`:
+
+  ```rust
+  when:    Accountant(StaffId(3)) sends Adjust { by: StaffId(3), adjustment: Adjustment::CapitalPaidIn, amount: Paise(10000000) },
+  ```
+
+A scenario ends in `then` and the fields after it, in `rejected: ..`, in `untrue` or in `unauthorized`, as the forms above show.

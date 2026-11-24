@@ -1,0 +1,11 @@
+```
+$ trustbelt explain
+? 2
+error: the following required arguments were not provided:
+  <RULE|BLOCK>
+
+Usage: trustbelt explain <RULE|BLOCK>
+
+For more information, try '--help'.
+
+```

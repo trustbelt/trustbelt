@@ -1,0 +1,844 @@
+//! An example of the grammar of the blocks, not a domain anyone runs: a small tool hire, written
+//! in `value_objects!`, `aggregate!`, `command!`, `bounded_context!` and `scenario!` alone, with
+//! what the shop does not show and the lender needs.
+//!
+//! - events that carry data, read by an arrow (`Quoted { price }`) and by a reaction
+//!   (`Requested { due }`, `Collected { member, price }`);
+//! - one event from four states (`Expire::Expired`), with an example for each arrow;
+//! - external commands that carry a fact: one that reads an aggregate by its key (`Ask`), one that
+//!   walks a whole table (`Join`);
+//! - aggregates of one state (`Payment`, `Till`);
+//! - an invariant across three aggregates that names helpers written by hand
+//!   (`belongs_and_is_paid`);
+//! - a command carried out at once (`now Take`), one attempted (`attempt Reward`) and one put off
+//!   with its reason (`later Settle .. because HotAggregate`);
+//! - errors decided in an order (`Accept`: `NotTheirs` before `TooLate`);
+//! - scenarios that are one history from the hire shop before anything happened (`given:
+//!   initial`, `given: after <scenario>`), and two that start from a context supposed (`given:
+//!   supposing Hire { .. }`).
+//!
+//! Every external command but one issues nothing at once and is proved in one step, which the
+//! bounded context writes; the collection, which takes the payment and attempts the reward at once,
+//! is proved by hand in `verus!` and named from the bounded context.
+
+#[cfg(verus_only)]
+use trustbelt_domain::context::{
+    BoundedContext, Routed, begun, carried, lemma_carried_reacts, lemma_created_in,
+    lemma_handled_in, lemma_link, lemma_quiet_command, linked_at,
+};
+use trustbelt_macros::{aggregate, bounded_context, command, scenario, value_objects};
+use vstd::prelude::*;
+
+value_objects! {
+    /// The number of a member.
+    MemberId(u64);
+
+    /// The number of a booking.
+    BookingId(u64);
+
+    /// The number of a till.
+    TillId(u64) {
+        /// The till at the counter, which every collection settles into.
+        const COUNTER = 1;
+    }
+
+    /// The number on a member's card.
+    Card(u64);
+
+    /// A day, numbered.
+    Day(u32) {
+        /// The day a week later, or this day at the end of the calendar.
+        fn week_later(self) -> Day { if self <= 4000000000 { self + 7 } else { self } }
+    }
+
+    /// An amount of money, in pence.
+    Money(u32) {
+        const ZERO = 0;
+        /// The most a till holds, and the most a tool is hired for.
+        const LIMIT = 1000000;
+        /// Whether the till can take `other` and stay within the limit.
+        fn can_take(self, other: Money) -> bool { other <= LIMIT && self <= LIMIT - other }
+        fn plus(self, other: Money) -> Money {
+            if self <= LIMIT && other <= LIMIT { self + other } else { self }
+        }
+    }
+
+    /// Fact: whether a card is already held by a member.
+    CardUse { Free, Taken }
+
+    /// Fact: whether the one asking is a member.
+    Membership { Member, NotMember }
+
+    /// What a reviewer decides.
+    Verdict { Quote, Refer }
+}
+
+aggregate! {
+    /// A member of the hire shop.
+    Member {
+        /// Not a member yet.
+        NotJoined,
+        /// A member, with the card they joined with.
+        Joined { card: Card },
+        /// Rewarded for a first collection.
+        Rewarded { card: Card },
+    }
+    handles: Join, Reward,
+    initial: NotJoined,
+    terminal: none,
+    may become {
+        NotJoined => itself | Joined | Rewarded,
+        Joined(before) => Rewarded(after): after.card == before.card,
+        Joined(before) | Rewarded(before) => itself(after): after.card == before.card,
+    }
+}
+
+aggregate! {
+    /// A booking of a tool: requested, reviewed, accepted and collected, or expired. Every state
+    /// past the first holds the member, though an expired booking does not need them: a state may
+    /// hold more than its own decisions read, so that an invariant can still be said of it.
+    Booking {
+        /// Nobody asked for the tool yet: the booking before its first event.
+        NotRequested,
+        /// Waits for a review until its due day.
+        Requested { member: MemberId, due: Day },
+        /// Waits for the member to accept the price until its due day.
+        Quoted { member: MemberId, price: Money, due: Day }
+            invariant price <= Money::LIMIT
+            refuses { member: MemberId(1), price: Money(2000000), due: Day(1) },
+        /// Waits for someone senior until its due day.
+        Referred { member: MemberId, due: Day },
+        /// Waits for the member to collect the tool until its due day.
+        Accepted { member: MemberId, price: Money, due: Day }
+            invariant price <= Money::LIMIT
+            refuses { member: MemberId(1), price: Money(2000000), due: Day(1) },
+        /// The member collected the tool, at its price. Nothing more happens to it.
+        Collected { member: MemberId, price: Money }
+            invariant price <= Money::LIMIT
+            refuses { member: MemberId(1), price: Money(2000000) },
+        /// The due day passed with nothing done. Nothing more happens to it.
+        Expired { member: MemberId },
+    }
+    handles: Ask, Review, Accept, Collect, Expire,
+    initial: NotRequested,
+    terminal: Collected | Expired,
+    steps left {
+        NotRequested => 4,
+        Requested => 3,
+        Quoted | Referred => 2,
+        Accepted => 1,
+    }
+    may become {
+        NotRequested => itself | Requested | Quoted | Referred | Accepted | Collected | Expired,
+        // A booking that waits stays as it is or expires, and otherwise only moves on.
+        Requested | Quoted | Referred | Accepted => itself | Expired,
+        Requested => Quoted | Referred,
+        Requested | Quoted => Accepted,
+        Requested | Quoted | Accepted => Collected,
+    }
+}
+
+aggregate! {
+    /// What was paid for one collected booking.
+    Payment of one state { amount: Money },
+    handles: Take,
+    initial: Payment { amount: Money::ZERO },
+    terminal: none,
+    may become {
+        Payment => itself,
+    }
+}
+
+aggregate! {
+    /// A till: what it has taken. Staff open it, and every collection settles into it later.
+    Till of one state { takings: Money }
+        invariant takings <= Money::LIMIT
+        refuses { takings: Money(2000000) },
+    handles: Open, Settle,
+    initial: Till { takings: Money::ZERO },
+    terminal: none,
+    may become {
+        Till(before) => itself(after): before.takings <= after.takings,
+    }
+}
+
+command! {
+    /// Join with a card, carrying whether some member already holds it.
+    Join { card: Card, card_use: CardUse from facts } creates Member;
+
+    events {
+        /// The member joined with their card.
+        Joined { card: Card }: NotJoined => Joined { card },
+    }
+    errors {
+        /// Another member holds the card.
+        CardTaken,
+    }
+
+    decide {
+        NotJoined =>
+            if command.card_use == CardUse::Taken { reject CardTaken }
+            else { Joined { card: command.card } },
+    }
+
+    examples {
+        Joined:           given NotJoined, when Join { card: Card(10), card_use: CardUse::Free };
+        reject CardTaken: given NotJoined, when Join { card: Card(10), card_use: CardUse::Taken };
+    }
+}
+
+command! {
+    /// Reward a member for a first collection.
+    Reward changes Member;
+
+    events {
+        /// The member is rewarded, and keeps their card.
+        Rewarded: Joined(member) => Rewarded { card: member.card },
+    }
+    errors {
+        /// A member is rewarded once; a later collection tries and is rejected.
+        AlreadyRewarded,
+    }
+
+    decide {
+        Joined => Rewarded,
+        Rewarded => reject AlreadyRewarded,
+    }
+
+    examples {
+        Rewarded:               given Joined { card: Card(10) }, when Reward;
+        reject AlreadyRewarded: given Rewarded { card: Card(10) }, when Reward;
+    }
+}
+
+command! {
+    /// A member asks for a tool, carrying whether they are a member.
+    Ask { member: MemberId, today: Day, membership: Membership from facts } creates Booking;
+
+    events {
+        /// The booking waits for a review until a week from today.
+        Requested { member: MemberId, due: Day }: NotRequested => Requested { member, due },
+    }
+    errors {
+        /// Only a member asks for a tool.
+        NotAMember,
+    }
+
+    decide {
+        NotRequested =>
+            if command.membership == Membership::NotMember { reject NotAMember }
+            else { Requested { member: command.member, due: command.today.week_later() } },
+    }
+
+    examples {
+        Requested:         given NotRequested, when Ask { member: MemberId(1), today: Day(1), membership: Membership::Member };
+        reject NotAMember: given NotRequested, when Ask { member: MemberId(1), today: Day(1), membership: Membership::NotMember };
+    }
+}
+
+command! {
+    /// A reviewer quotes a price or refers the booking.
+    Review { verdict: Verdict, price: Money } changes Booking;
+
+    events {
+        /// The price is quoted; the arrow reads it from the event and the rest from the state.
+        Quoted { price: Money }: Requested(booking) => Quoted { member: booking.member, price, due: booking.due },
+        /// The booking is referred to someone senior, and waits for them until its due day.
+        Referred:                Requested(booking) => Referred { member: booking.member, due: booking.due },
+    }
+    errors {
+        /// The price quoted is over the most a tool is hired for.
+        TooDear,
+    }
+
+    decide {
+        Requested =>
+            if command.verdict == Verdict::Refer { Referred }
+            else if command.price <= Money::LIMIT { Quoted { price: command.price } }
+            else { reject TooDear },
+        Quoted | Referred | Accepted | Collected | Expired => nothing,
+    }
+
+    examples {
+        let requested = Requested { member: MemberId(1), due: Day(8) };
+
+        Quoted:         given requested, when Review { verdict: Verdict::Quote, price: Money(5) };
+        Referred:       given requested, when Review { verdict: Verdict::Refer, price: Money(5) };
+        reject TooDear: given requested, when Review { verdict: Verdict::Quote, price: Money(2000000) };
+    }
+}
+
+command! {
+    /// The member accepts the price.
+    Accept { member: MemberId, today: Day } changes Booking;
+
+    events {
+        /// The member accepted the price; the booking waits for them to collect the tool.
+        Accepted: Quoted(booking) => Accepted { member: booking.member, price: booking.price, due: booking.due },
+    }
+    errors {
+        /// Only the member who asked accepts; this is decided first.
+        NotTheirs,
+        /// The due day has passed; decided only for the member who asked.
+        TooLate,
+        /// Only a quoted price is accepted.
+        NotQuoted,
+    }
+
+    decide {
+        Quoted(booking) =>
+            if command.member != booking.member { reject NotTheirs }
+            else if command.today > booking.due { reject TooLate }
+            else { Accepted },
+        Requested | Referred => reject NotQuoted,
+        Accepted | Collected | Expired => nothing,
+    }
+
+    examples {
+        let quoted = Quoted { member: MemberId(1), price: Money(5), due: Day(8) };
+
+        Accepted:         given quoted, when Accept { member: MemberId(1), today: Day(2) };
+        // Both checks fail here; the order says it is `NotTheirs`.
+        reject NotTheirs: given quoted, when Accept { member: MemberId(2), today: Day(9) };
+        reject TooLate:   given quoted, when Accept { member: MemberId(1), today: Day(9) };
+        reject NotQuoted: given Requested { member: MemberId(1), due: Day(8) }, when Accept { member: MemberId(1), today: Day(2) };
+    }
+}
+
+command! {
+    /// The member collects the tool.
+    Collect changes Booking;
+
+    events {
+        /// Collected; the event carries the member and the price for its policy.
+        Collected { member: MemberId, price: Money }: Accepted => Collected { member, price },
+    }
+    errors {
+        /// Only an accepted booking is collected.
+        NotAccepted,
+    }
+
+    decide {
+        Accepted(booking) => Collected { member: booking.member, price: booking.price },
+        Collected => nothing,
+        Requested | Quoted | Referred | Expired => reject NotAccepted,
+    }
+
+    examples {
+        Collected:          given Accepted { member: MemberId(1), price: Money(5), due: Day(8) }, when Collect;
+        reject NotAccepted: given Quoted { member: MemberId(1), price: Money(5), due: Day(8) }, when Collect;
+    }
+}
+
+command! {
+    /// The clock: a booking past its due day expires, from any of the four states that wait.
+    Expire { today: Day } changes Booking;
+
+    events {
+        /// The due day passed with nothing done.
+        Expired: Requested(booking) | Quoted(booking) | Referred(booking) | Accepted(booking) => Expired { member: booking.member },
+    }
+    errors: none,
+
+    decide {
+        Requested(booking) | Quoted(booking) | Referred(booking) | Accepted(booking) =>
+            if command.today > booking.due { Expired } else { nothing },
+        Collected | Expired => nothing,
+    }
+
+    examples {
+        let expire = Expire { today: Day(9) };
+
+        Expired: given Requested { member: MemberId(1), due: Day(8) }, when expire;
+        Expired: given Quoted { member: MemberId(1), price: Money(5), due: Day(8) }, when expire;
+        Expired: given Referred { member: MemberId(1), due: Day(8) }, when expire;
+        Expired: given Accepted { member: MemberId(1), price: Money(5), due: Day(8) }, when expire;
+    }
+}
+
+command! {
+    /// The payment for a collected booking.
+    Take { amount: Money } creates Payment;
+
+    events {
+        /// The payment is taken, of the amount the command carries.
+        Taken { amount: Money }: Payment => Payment { amount },
+    }
+    errors: none,
+
+    decide {
+        Payment => Taken { amount: command.amount },
+    }
+
+    examples {
+        Taken: given Payment { amount: Money::ZERO }, when Take { amount: Money(5) };
+    }
+}
+
+command! {
+    /// Staff open a till.
+    Open creates Till;
+
+    events {
+        /// The till is opened, holding what it held: nothing, for a new one.
+        Opened: Till(till) => Till { takings: till.takings },
+    }
+    errors: none,
+
+    decide {
+        Till => Opened,
+    }
+
+    examples {
+        Opened: given Till { takings: Money::ZERO }, when Open;
+    }
+}
+
+command! {
+    /// A collection settled into the till.
+    Settle { amount: Money } changes Till;
+
+    events {
+        /// The amount is added to the till's takings.
+        Settled { amount: Money }: Till(till) => Till { takings: till.takings.plus(amount) },
+    }
+    errors {
+        /// The till would go over its limit.
+        Full,
+    }
+
+    decide {
+        Till(till) =>
+            if till.takings.can_take(command.amount) { Settled { amount: command.amount } }
+            else { reject Full },
+    }
+
+    examples {
+        Settled:     given Till { takings: Money::ZERO }, when Settle { amount: Money(5) };
+        reject Full: given Till { takings: Money::LIMIT }, when Settle { amount: Money(5) };
+    }
+}
+
+bounded_context! {
+    /// The hire shop: its members, their bookings, the payment of each collected booking, and its
+    /// tills.
+    Hire {
+        members:  Member by MemberId,
+        bookings: Booking by BookingId,
+        payments: Payment by BookingId,
+        tills:    Till by TillId,
+    }
+
+    actors {
+        /// A member of the hire shop, asking for a tool and accepting its price: the member they
+        /// are signed in as.
+        Customer(MemberId),
+        /// The hire shop's staff: they join members, review bookings and record collections.
+        Staff,
+        /// The shop's own system: the clock, and what it put off.
+        System,
+    }
+
+    commands {
+        /// Whether a member who joined holds the card already, as the command says: the fact
+        /// walks every member.
+        external Join(id) creates members, sent by Staff,
+            facts: (command.card_use == CardUse::Taken) == members.any(|member| match member {
+                Joined(held) | Rewarded(held) => held.card == command.card,
+                NotJoined => false,
+            }),
+            shown by a_member_joins_with_a_card_nobody_holds;
+        /// Whether the member asking joined, as the command says: the fact reads one member by
+        /// their key.
+        external Ask(id) creates bookings, sent by Customer(command.member),
+            facts: (command.membership == Membership::Member) == match members.get(command.member) {
+                Some(Joined) | Some(Rewarded) => true,
+                Some(NotJoined) | None => false,
+            },
+            shown by a_member_asks_and_a_review_is_awaited;
+        external Review(id) on bookings, sent by Staff, facts: none,
+            shown by a_reviewer_quotes_a_price;
+        external Accept(id) on bookings, sent by Customer(command.member), facts: none,
+            shown by the_member_accepts_the_price;
+        external Collect(id) on bookings, sent by Staff, facts: none,
+            proved by lemma_collecting_keeps_the_invariants,
+            shown by a_collection_is_paid_rewarded_and_settled_later;
+        external Expire(id) on bookings, sent by System, facts: none,
+            shown by a_quote_past_its_day_expires;
+        external Open(id) creates tills, sent by Staff, facts: none,
+            shown by the_counter_till_is_opened;
+        external Settle(id) on tills, sent by System, facts: none,
+            shown by a_collection_is_settled_into_the_till;
+        internal Take(id) creates payments;
+        internal Reward(id) on members;
+    }
+
+    requests {
+        /// Wake the booking on this day, to expire it if it still waits.
+        WakeOn(BookingId, Day),
+        /// Hand the tool over to the member.
+        HandOver(BookingId),
+        /// Tell the member the booking expired.
+        TellExpired(BookingId),
+    }
+
+    waiting {
+        Member(id) {
+            Joined | Rewarded => nothing;
+        }
+        Booking(id) {
+            /// A requested booking waits for a reviewer until its due day. Staff review it
+            /// unasked; what is asked is the clock, to wake the booking on that day.
+            Requested(booking) => Review(id: BookingId), asked by WakeOn(id, booking.due);
+            // The member accepts a quote and collects a booking unasked: nothing is sent for it.
+            Quoted | Referred | Accepted => nothing;
+        }
+    }
+
+    policies {
+        Member(id) {
+            Join::Joined     => nothing;
+            Reward::Rewarded => nothing;
+        }
+        Booking(id) {
+            Ask::Requested { due }               => outside WakeOn(id, due);
+            Review::Quoted                       => nothing;
+            Review::Referred                     => nothing;
+            Accept::Accepted                     => nothing;
+            Collect::Collected { member, price } =>
+                now Take(id) { amount: price },
+                attempt Reward(member),
+                later Settle(TillId::COUNTER) { amount: price } because HotAggregate,
+                outside HandOver(id);
+            Expire::Expired                      => outside TellExpired(id);
+        }
+        Payment(id) {
+            Take::Taken => nothing;
+        }
+        Till(id) {
+            Open::Opened    => nothing;
+            Settle::Settled => nothing;
+        }
+    }
+
+    invariants {
+        /// Every booking belongs to a member who joined, and a collected one is paid for, at its
+        /// price. Between the steps of a collection this is broken; after the command it holds
+        /// again.
+        bookings_belong_to_members_and_are_paid: forall |id: BookingId| #![trigger bookings.has(id)]
+            bookings.has(id) ==> belongs_and_is_paid(members, payments, id, bookings.at(id))
+            refuses {
+                bookings: { BookingId(1) => Booking::Requested { member: MemberId(1), due: Day(8) } },
+                rest: empty,
+            },
+        /// A payment is taken only for a booking collected, so a collection never meets a payment
+        /// taken before it, and its payment taken at once is never rejected.
+        payments_are_of_collected_bookings: forall |id: BookingId| #![trigger payments.has(id)]
+            payments.has(id) ==> bookings.has(id) && bookings.at(id) is Collected
+            refuses { payments: { BookingId(1) => Payment { amount: Money(5) } }, rest: empty },
+    }
+}
+
+verus! {
+
+/// Whether `member` is a member who joined: stored among `members`, and not in the state Not
+/// joined.
+pub open spec fn is_member(members: Map<MemberId, Member>, member: MemberId) -> bool {
+    members.contains_key(member) && !(members[member] is NotJoined)
+}
+
+/// The invariant's condition on one booking: its member joined, and once it is collected, a
+/// payment of its price is stored under its identifier. A booking not requested meets it.
+pub open spec fn belongs_and_is_paid(
+    members: Map<MemberId, Member>,
+    payments: Map<BookingId, Payment>,
+    id: BookingId,
+    booking: Booking,
+) -> bool {
+    match booking {
+        Booking::NotRequested => true,
+        Booking::Requested(b) => is_member(members, b.member),
+        Booking::Quoted(b) => is_member(members, b.member),
+        Booking::Referred(b) => is_member(members, b.member),
+        Booking::Accepted(b) => is_member(members, b.member),
+        Booking::Collected(b) => is_member(members, b.member) && payments.contains_key(id)
+            && payments[id].amount == b.price,
+        Booking::Expired(b) => is_member(members, b.member),
+    }
+}
+
+/// A member who joined stays one when the members change only by a new one, or by a member who
+/// joined being rewarded.
+proof fn lemma_members_stay(before: Map<MemberId, Member>, after: Map<MemberId, Member>)
+    requires
+        forall|member: MemberId| #[trigger]
+            before.contains_key(member) ==> after.contains_key(member) && (!(
+            before[member] is NotJoined) ==> !(after[member] is NotJoined)),
+    ensures
+        forall|member: MemberId| is_member(before, member) ==> #[trigger] is_member(after, member),
+{
+}
+
+/// A collection: the booking is collected, its payment taken at once at its price, its member's
+/// reward attempted, and the till's settlement put off. The invariant is broken after the first
+/// step and holds again once the payment is taken. The chain is walked one link at a time: the
+/// collection's one event issues the payment, the reward, the settlement and the hand-over, in
+/// that order, and the payment and the reward lead to nothing at once. The payment is never
+/// rejected, since no payment stands under a booking not yet collected; the reward may be, and is
+/// then skipped.
+proof fn lemma_collecting_keeps_the_invariants(hire: Hire, id: BookingId, command: Collect)
+    requires
+        hire.sound(),
+    ensures
+        carried(hire, Routed::External(External::Collect(id, command))) matches Ok(done)
+            ==> done.context.sound(),
+        hire.step(Routed::External(External::Collect(id, command))) is Ok ==> carried(
+            hire,
+            Routed::External(External::Collect(id, command)),
+        ) is Ok,
+{
+    let routed = Routed::<External, Internal>::External(External::Collect(id, command));
+    lemma_handled_in::<BookingId, Collect, DomainEvent>(hire.bookings, id, command);
+    lemma_carried_reacts::<Hire>(hire, routed);
+    if let Ok(first) = hire.step(routed) {
+        if hire.bookings[id] is Accepted {
+            let booking = hire.bookings[id]->Accepted_0;
+            let (member, price) = (booking.member, booking.price);
+            let collected = first.0;
+            let thens = Hire::reaction(first.1->Some_0);
+            // The payment, taken at once; nothing follows it.
+            let take = Routed::<External, Internal>::Internal(
+                Internal::Take(id, Take { amount: price }),
+            );
+            lemma_created_in::<BookingId, Take, DomainEvent>(
+                collected.payments,
+                id,
+                Take { amount: price },
+            );
+            lemma_quiet_command::<Hire>(collected, take);
+            // No payment stands under a booking that is not collected: the payment is taken.
+            assert(!hire.payments.contains_key(id));
+            lemma_link::<Hire>(begun(first), thens, 0);
+            if let Ok(taken) = collected.step(take) {
+                // The reward, attempted; nothing follows it either, and its rejection leaves no
+                // trace.
+                let paid = taken.0;
+                let reward = Routed::<External, Internal>::Internal(
+                    Internal::Reward(member, Reward),
+                );
+                lemma_handled_in::<MemberId, Reward, DomainEvent>(paid.members, member, Reward);
+                lemma_quiet_command::<Hire>(paid, reward);
+                let after_take = linked_at(begun(first), thens, 0);
+                lemma_link::<Hire>(after_take, thens, 1);
+                let after_reward = linked_at(after_take, thens, 1);
+                // The settlement put off, and the hand-over sent: the context stays.
+                lemma_link::<Hire>(after_reward, thens, 2);
+                lemma_link::<Hire>(linked_at(after_reward, thens, 2), thens, 3);
+                let last = match paid.step(reward) {
+                    Ok(rewarded) => rewarded.0,
+                    Err(_) => paid,
+                };
+                assert(carried(hire, routed) matches Ok(done) && done.context == last);
+                // The member who collected was one, and stays one; the booking is paid.
+                assert(hire.bookings.contains_key(id));
+                lemma_members_stay(hire.members, last.members);
+                assert forall|b: BookingId| #[trigger]
+                    last.bookings.contains_key(b) implies belongs_and_is_paid(
+                    last.members,
+                    last.payments,
+                    b,
+                    last.bookings[b],
+                ) by {
+                    assert(hire.bookings.contains_key(b));
+                }
+            }
+        } else {
+            // Nothing happens to a booking already collected.
+            lemma_quiet_command::<Hire>(hire, routed);
+        }
+    }
+}
+
+} // verus!
+
+scenario! {
+    /// A member joins with a card, in a hire shop where nothing happened yet; the fact walks every
+    /// member, of whom there is none.
+    a_member_joins_with_a_card_nobody_holds {
+        given:   initial,
+        when:    Staff sends Join(MemberId(1)) { card: Card(10), card_use: CardUse::Free },
+        then:    Hire { members: { MemberId(1) => Member::Joined { card: Card(10) } } },
+        events:  [Member(MemberId(1)): Join::Joined { card: Card(10) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// A second member joins with a card no other member holds; the fact walks every member and
+    /// finds another card.
+    a_second_member_joins_with_another_card {
+        given:   after a_member_joins_with_a_card_nobody_holds,
+        when:    Staff sends Join(MemberId(2)) { card: Card(20), card_use: CardUse::Free },
+        then:    Hire { members: { MemberId(2) => Member::Joined { card: Card(20) } } },
+        events:  [Member(MemberId(2)): Join::Joined { card: Card(20) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// A card another member holds: the fact says so, and the decision rejects the command.
+    a_card_another_member_holds_is_rejected {
+        given:    after a_member_joins_with_a_card_nobody_holds,
+        when:     Staff sends Join(MemberId(2)) { card: Card(10), card_use: CardUse::Taken },
+        rejected: Join::CardTaken,
+    }
+}
+
+scenario! {
+    /// A member asks for a tool; the fact reads them by their key. The event carries the due
+    /// day, which the reaction reads, and the actor waits for a review.
+    a_member_asks_and_a_review_is_awaited {
+        given:   after a_member_joins_with_a_card_nobody_holds,
+        when:    Customer(MemberId(1)) sends Ask(BookingId(1)) { member: MemberId(1), today: Day(1), membership: Membership::Member },
+        then:    Hire { bookings: { BookingId(1) => Booking::Requested { member: MemberId(1), due: Day(8) } } },
+        events:  [Booking(BookingId(1)): Ask::Requested { member: MemberId(1), due: Day(8) }],
+        outside: [WakeOn(BookingId(1), Day(8))],
+        reply:   Waiting(Review(BookingId(1))),
+    }
+}
+
+scenario! {
+    /// A reviewer quotes a price; the arrow takes it from the event.
+    a_reviewer_quotes_a_price {
+        given:   after a_member_asks_and_a_review_is_awaited,
+        when:    Staff sends Review(BookingId(1)) { verdict: Verdict::Quote, price: Money(5) },
+        then:    Hire { bookings: { BookingId(1) => Booking::Quoted { member: MemberId(1), price: Money(5), due: Day(8) } } },
+        events:  [Booking(BookingId(1)): Review::Quoted { price: Money(5) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// The member who asked accepts the price before its due day.
+    the_member_accepts_the_price {
+        given:   after a_reviewer_quotes_a_price,
+        when:    Customer(MemberId(1)) sends Accept(BookingId(1)) { member: MemberId(1), today: Day(2) },
+        then:    Hire { bookings: { BookingId(1) => Booking::Accepted { member: MemberId(1), price: Money(5), due: Day(8) } } },
+        events:  [Booking(BookingId(1)): Accept::Accepted],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// Someone else, and too late: the first error decides, and the decision rejects the command
+    /// as not theirs.
+    someone_else_accepting_late_is_rejected {
+        given:    after a_reviewer_quotes_a_price,
+        when:     Customer(MemberId(2)) sends Accept(BookingId(1)) { member: MemberId(2), today: Day(9) },
+        rejected: Accept::NotTheirs,
+    }
+}
+
+scenario! {
+    /// A collection: the payment is taken at once at the price the event carries, the member's
+    /// reward is attempted and given, and the till's settlement is put off because the till is hot.
+    a_collection_is_paid_rewarded_and_settled_later {
+        given:   after the_member_accepts_the_price,
+        when:    Staff sends Collect(BookingId(1)),
+        then:    Hire {
+            members: { MemberId(1) => Member::Rewarded { card: Card(10) } },
+            bookings: { BookingId(1) => Booking::Collected { member: MemberId(1), price: Money(5) } },
+            payments: { BookingId(1) => Payment { amount: Money(5) } },
+        },
+        events:  [
+            Booking(BookingId(1)): Collect::Collected { member: MemberId(1), price: Money(5) },
+            Payment(BookingId(1)): Take::Taken { amount: Money(5) },
+            Member(MemberId(1)): Reward::Rewarded,
+        ],
+        outside: [HandOver(BookingId(1))],
+        later:   [Settle(TillId(1)) { amount: Money(5) } because HotAggregate],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// A member rewarded before: the attempted reward is rejected, leaves no trace, and the
+    /// collection goes on. The context is supposed: the history to a second accepted booking would
+    /// ask, review and accept it again and show nothing more.
+    a_second_collection_attempts_the_reward_and_goes_on {
+        given:   supposing Hire {
+            members: { MemberId(1) => Member::Rewarded { card: Card(10) } },
+            bookings: { BookingId(2) => Booking::Accepted { member: MemberId(1), price: Money(5), due: Day(8) } },
+            rest: empty,
+        },
+        when:    Staff sends Collect(BookingId(2)),
+        then:    Hire {
+            bookings: { BookingId(2) => Booking::Collected { member: MemberId(1), price: Money(5) } },
+            payments: { BookingId(2) => Payment { amount: Money(5) } },
+        },
+        events:  [
+            Booking(BookingId(2)): Collect::Collected { member: MemberId(1), price: Money(5) },
+            Payment(BookingId(2)): Take::Taken { amount: Money(5) },
+        ],
+        outside: [HandOver(BookingId(2))],
+        later:   [Settle(TillId(1)) { amount: Money(5) } because HotAggregate],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// A booking already paid for: the payment taken at once is rejected, among the things the
+    /// collection issues, and the whole collection with it. No command reaches this context, which
+    /// breaks the invariant that a payment is only of a booking collected: it is supposed, to show
+    /// the rejection.
+    a_collection_already_paid_for_is_rejected_whole {
+        given:    supposing Hire {
+            members: { MemberId(1) => Member::Joined { card: Card(10) } },
+            bookings: { BookingId(2) => Booking::Accepted { member: MemberId(1), price: Money(5), due: Day(8) } },
+            payments: { BookingId(2) => Payment { amount: Money(5) } },
+            rest: empty,
+        },
+        when:     Staff sends Collect(BookingId(2)),
+        rejected: NotCarriedOut,
+    }
+}
+
+scenario! {
+    /// A quote past its due day expires, and the member is told.
+    a_quote_past_its_day_expires {
+        given:   after a_reviewer_quotes_a_price,
+        when:    System sends Expire(BookingId(1)) { today: Day(9) },
+        then:    Hire { bookings: { BookingId(1) => Booking::Expired { member: MemberId(1) } } },
+        events:  [Booking(BookingId(1)): Expire::Expired],
+        outside: [TellExpired(BookingId(1))],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// Staff open the till at the counter, which the collection put its settlement off to.
+    the_counter_till_is_opened {
+        given:   after a_collection_is_paid_rewarded_and_settled_later,
+        when:    Staff sends Open(TillId(1)),
+        then:    Hire { tills: { TillId(1) => Till { takings: Money::ZERO } } },
+        events:  [Till(TillId(1)): Open::Opened],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// The settlement put off by the collection, carried out in a command of its own.
+    a_collection_is_settled_into_the_till {
+        given:   after the_counter_till_is_opened,
+        when:    System sends Settle(TillId(1)) { amount: Money(5) },
+        then:    Hire { tills: { TillId(1) => Till { takings: Money(5) } } },
+        events:  [Till(TillId(1)): Settle::Settled { amount: Money(5) }],
+        outside: [],
+        reply:   Done,
+    }
+}

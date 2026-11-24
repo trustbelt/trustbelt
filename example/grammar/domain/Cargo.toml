@@ -1,0 +1,17 @@
+[package]
+name = "grammar-domain"
+description = "An example of the grammar of the blocks: a small tool hire, written in them alone"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros = { path = "../../../crates/trustbelt-macros" }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
