@@ -17,7 +17,10 @@
 //!             shown by a_paid_order_is_packed_in_the_same_unit_of_work;
 //!         internal Pack(id) creates parcels;
 //!     }
-//!     requests { AskPayment(OrderId), Ship(OrderId, Address, Quantity), TellClosed(OrderId) }
+//!     requests {
+//!         AskPayment(OrderId), answered by RecordPayment;
+//!         Ship(OrderId, Address, Quantity), answered by nothing;
+//!     }
 //!     waiting {
 //!         Order(id) {
 //!             Open => Payment(id: OrderId), asked by AskPayment(id);
@@ -67,6 +70,12 @@
 //! of its one step, a function of the context, which asserts each invariant of the context the
 //! step leaves with a message of its own at the command's name, and refuses a command whose rows
 //! issue `now` or `attempt`.
+//!
+//! A request of `requests` says which external commands may answer it, after `answered by`, joined
+//! by `|`, or `nothing`; it becomes `answers` (and `answering`), which `store::answer` checks
+//! before it carries a command out under the identifier of the request's place. A name there is
+//! an external command of the context, each once, and a row of `waiting` is asked only by a
+//! request something answers.
 //!
 //! `waiting` is the one table of what each state waits for: for each aggregate with its key, as
 //! in `policies`, a row for every state but the initial and terminal ones (or one for several,
