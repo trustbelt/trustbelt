@@ -1000,7 +1000,7 @@ change seen as a reader sees it. In the index, the buyer sends `Cancel` to the o
 `p_Open --> p_Closed : Cancel<br/>Cancelled`, a section for `Cancel` with its tables, a tree "When
 the buyer sends Cancel", and the story "An open order is cancelled", which starts where the story
 of the order placed ends. Then `trustbelt check -p shop-domain` passes every
-gate: `verify: shop-domain: 247 verified, 0 errors`.
+gate: `verify: shop-domain: 250 verified, 0 errors`.
 
 **8. The rest of the workspace.** `trustbelt check -p shop-domain -p shop-conformance -p
 trustbelt-dsl` builds the shop's conformance crate (`example/shop/conformance`), a plain crate
@@ -1042,7 +1042,7 @@ change refuses the workspace (the rule `macros`). Then `trustbelt check -p shop-
 shop-conformance -p trustbelt-dsl`, the packages the example changes, passes every gate:
 
 ```text
-verify: shop-domain: 247 verified, 0 errors
+verify: shop-domain: 250 verified, 0 errors
 verify: 1 of 1 crates proved without error
 check: summary
   format   passed

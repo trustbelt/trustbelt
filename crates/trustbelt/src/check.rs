@@ -64,8 +64,8 @@ pub const GATES: [Gate; 6] = [
         runs: "the imports of each domain crate, cargo fmt --check, and verusfmt inside \
                `verus!` of each proved crate; a block's text is left as written, and a file that \
                does not parse is given to neither (rule `unparsed`)",
-        advice: "fix the syntax of a file that does not parse, run `trustbelt fmt`, then check \
-                 again",
+        advice: "run `trustbelt fmt`, then check again; a file that does not parse is first \
+                 fixed by hand, at the line its finding names",
         run: format_gate,
     },
     Gate {
