@@ -724,27 +724,25 @@ pub fn answer<S: Store>(
         },
 {
     let ghost called = *store;
-    let answers = match store.request(place) {
-        None => None,
-        Some(request) => Some(S::Working::answering(request, routed)),
+    // Whether a request stands at the place, and whether the command answers it.
+    let (held, answers) = match store.request(place) {
+        None => (false, false),
+        Some(request) => (true, S::Working::answering(request, routed)),
     };
     let ghost asked = *store;
-    match answers {
-        None => {
-            proof {
-                lemma_moved_reflexive(&*store);
-                assert(moved(&called, &*store) && same(&*store, &*store));
-            }
-            return Err(Unavailable::NoRequest);
-        },
-        Some(false) => {
-            proof {
-                lemma_moved_reflexive(&*store);
-                assert(moved(&called, &*store) && same(&*store, &*store));
-            }
-            return Err(Unavailable::NotAnAnswer);
-        },
-        Some(true) => {},
+    if !held {
+        proof {
+            lemma_moved_reflexive(&*store);
+            assert(moved(&called, &*store) && same(&*store, &*store));
+        }
+        return Err(Unavailable::NoRequest);
+    }
+    if !answers {
+        proof {
+            lemma_moved_reflexive(&*store);
+            assert(moved(&called, &*store) && same(&*store, &*store));
+        }
+        return Err(Unavailable::NotAnAnswer);
     }
     let id = CommandId::Answer(place);
     let outcome = carry_out(store, id, actor, routed, tries);
