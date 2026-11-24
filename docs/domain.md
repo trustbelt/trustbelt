@@ -331,6 +331,32 @@ could send the command by naming themselves. The lender's `Decide` records who d
 `Approved { by: command.by, due: .. }`, and `Repay` compares it, `if command.by != loan.borrower {
 reject NotTheBorrower }`.
 
+**What the context asks of the outside (`requests`).** Each request with a doc comment and the
+type of each value it carries, then `answered by` and the external commands that may answer it,
+joined by `|`, or `nothing` where nothing comes back:
+
+```rust
+requests {
+    /// Ask for a payment of the order.
+    AskPayment(OrderId), answered by RecordPayment;
+    /// Ship the paid order's parcel, of so many items, to its address.
+    Ship(OrderId, Address, Quantity), answered by nothing;
+    /// Say that the order is closed, unpaid.
+    TellClosed(OrderId), answered by nothing;
+}
+```
+
+What answers a request is a decision, so it is always written, `answered by nothing` too; left
+out, the block refuses the request and shows this form. It becomes `answers`, a `match` with an
+arm for each request, and its code `answering`: `store::answer` carries a command out under the
+identifier of a request's place only where the command answers that request, and refuses any other
+(`Unavailable::NotAnAnswer`), so what the delivery brings back is what the block says. The tie is
+by the kind of command, not by its key: as far as the frame knows, `RecordPayment(OrderId(8))`
+answers `AskPayment(OrderId(7))`. A name after `answered by` is an external command of the context,
+each named once: an internal command only a reaction issues, so it is refused there. A row of
+`waiting` is asked only by a request something answers, since a state cannot wait for what nothing
+brings back.
+
 **What each state waits for (`waiting`).** One table for the whole context, in the shape of
 `policies`: a group for each aggregate a table holds by key, with its key, and in it a row for
 every state but the initial and the terminal ones, the state on the left, then what the actor is
@@ -379,8 +405,9 @@ Every event counts, also one that leaves the aggregate waiting for what it waite
 failed payment leaves the order `Open`, waiting for `Payment(id)` as before; its event is the
 answer to the payment asked for, so another must be asked, and a reading that held only an event
 that changes what is awaited would let that request be dropped and the order wait for ever. The
-frame does not know which command answers which request, so it cannot tell such an event from one
-that leaves the earlier request still open; an event into a state that waits asks again.
+frame knows which kinds of command answer which request (`answers`), but not whether a request is
+still open or answered, so it cannot tell such an event from one that leaves the earlier request
+still open; an event into a state that waits asks again.
 
 What the table does not cover is a request no state waits for. The lender's pay-out (`PayOut`,
 sent when an accepted offer opens its loan) is not awaited by any state: the loan is outstanding
@@ -621,13 +648,13 @@ store, what the store must do.
 | `decider::Decider` | `command!` | `decide` equals `decided` and `occurred` equals `aggregate_event`; `event_lands`; `example_walks_its_arrow`; `example_gives_its_error` |
 | `decider::Creates`, `decider::Changes` | `command!`, for a command that `creates` its aggregate or `changes` one | nothing: a command is created in a table (`created_in`, decided on the aggregate's initial value) only if it implements `Creates`, and handled in one or alone (`handled_in`, `handled_alone`) only if it implements `Changes` |
 | `table::Key` | `value_objects!` for each number, record and text; the frame for its own `store::CommandId` | `same_key` is equality |
-| `context::BoundedContext` | `bounded_context!` | the commands, the domain events, requests, rejections, actors, `permitted`, `awaited`, `asked_for`, `truthful`, `external_kind`, `initial`, `step`, `applied`, `reaction`, `weight`, `steady` and `sound` |
+| `context::BoundedContext` | `bounded_context!` | the commands, the domain events, requests, rejections, actors, `permitted`, `answers`, `awaited`, `asked_for`, `truthful`, `external_kind`, `initial`, `step`, `applied`, `reaction`, `weight`, `steady` and `sound` |
 | `context::Chained` | `bounded_context!` | every step keeps the bounded context steady; every step is the context before it with its one event applied, or as it was where nothing happened, and nothing else changed (`step_is_what_happened`); a command put off carries no fact; a command issued at once weighs less than the command that led to it; the policy of every event that leaves an aggregate in a state that waits sends what `asked_for` names (`waiting_is_asked_for`) |
 | `context::Sound` | `bounded_context!` | a context is sound exactly where it is steady and `keeps` each invariant of `Invariant`; the `unsound_example` of each invariant is steady and does not `keep` it, or (`NoInvariant`) every steady context is sound; the initial bounded context is sound; `command_keeps_sound`: every external command, carried out whole, leaves a sound context sound, and nothing after its own step rejects it; `example_is_carried` for each kind of external command, in a context its example's history reaches from the initial one |
 | `context::Commands` | `bounded_context!`, for `External` | that the context it names has these external commands: a bound the compiler checks |
 | `context::Meets` | `bounded_context!`, for each external command, with the key of its table, or `()` on an aggregate alone | `step` rejects the command where `meets` gives no aggregate, and otherwise exactly where the decision on the aggregate it gives rejects it (`step_decides_on_what_it_meets`) |
 | `table::Happens` | `bounded_context!`, for each table | `made` equals `of` |
-| `work::Working` | `bounded_context!` (the working set) | `new` shows the initial bounded context; `apply`, `react`, `permits`, `checks` and `awaiting` equal `step`, `reaction`, `permitted`, `truthful` and `awaited`; `same_command` and `same_actor` are equality; `kept_aside` copies |
+| `work::Working` | `bounded_context!` (the working set) | `new` shows the initial bounded context; `apply`, `react`, `permits`, `answering`, `checks` and `awaiting` equal `step`, `reaction`, `permitted`, `answers`, `truthful` and `awaited`; `same_command` and `same_actor` are equality; `kept_aside` copies |
 | `store::Stored`, `store::Store` | the author of a store, in a plain crate | the store's contract ([The store](#the-store)) |
 
 A part of a bounded context writes none of these: they are written once, for the whole context,
@@ -691,7 +718,10 @@ cannot go stale between a read and a write.
 `store::Store` is the contract of storage and **the only assumption the proofs make about it**. A
 store may serve many writers at once; the contract says what it promises and the adapter chooses
 how ([Writing a store](writing-a-store.md) states it). `store::execute` carries out a command an
-actor sent, and `store::answer` the answer to a request of the outbox. Verus proves of both that
+actor sent, and `store::answer` the answer to a request of the outbox. `answer` refuses a place
+that holds no request (`NoRequest`) and a command that does not answer the request there
+(`NotAnAnswer`, by what the request's row of `requests` names after `answered by`), changing
+nothing. Verus proves of both that
 only a permitted actor is served, that a command sent again gets the reply it got the first time,
 that the facts were true of the context the command met, that the whole chain is written at once or
 a rejection recorded, and that the context stays sound. The actor is told a `Reply`: `Rejected`,
@@ -714,6 +744,7 @@ README](../example/pair/README.md)).
 |---|---|
 | what is shared | a crate of shared values: a domain crate of `value_objects!` alone, with the helper formulas and codes of formulas over its values (`pair-values`: a customer, an order's number, a sum of money, and `within_limit`) |
 | what one wants of the other | a request of the one (`outside AskCharge(id, customer, amount)`), answered by an external command of the other (billing's `Charge`), sent by an actor that stands for whatever delivers it (billing's `Ordering`); the answer comes back the same way (billing's `TellCharged`, ordering's `RecordCharge`) |
+| what each says of the answer | each context says it of its own requests: ordering's request names what comes back to it (`AskCharge(OrderId, CustomerId, Money), answered by RecordCharge;`), and billing's requests, which bring nothing back to billing, say `answered by nothing`; that billing's `Charge` is what carries ordering's `AskCharge` is the delivery's, and no block says it |
 | what is refused | a domain crate that depends on another holding an `aggregate!`, a `command!`, a `bounded_context!` or a `scenario!` (the rule `manifest`, at the line of the dependency): a context does not read another's aggregates, it sends a request |
 | what is not built | the delivery between them, which reads one context's outbox and sends the other the command; and any proof about the two together: each context is proved alone, and nothing says that what one asks the other answers, or answers once |
 

@@ -122,7 +122,7 @@ later into many services.
 | Block | An agent writes | The frame does |
 |---|---|---|
 | Entry | where a request comes from, who may send it, how its fields become the command, the answer for each outcome | the permit, carrying it out, the repeat after a conflict, never twice |
-| Call out | which system carries a request of the domain out, which command its answer comes back as, what to do when it fails | delivery, repeats, the answer counted once |
+| Call out | which system carries a request of the domain out, how its answer becomes one of the commands the request's `answered by` names, what to do when it fails | delivery, repeats, the answer counted once |
 | Read | which aggregates an answer is built from, and who may see it | |
 
 A timer is a call out to the clock. No `serde` in a domain crate: the stored records, their
