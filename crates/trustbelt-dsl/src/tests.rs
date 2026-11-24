@@ -896,10 +896,12 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "open spec fn answers(request: Request, routed: External) -> bool { match request { Request::AskPayment(..) => (routed is RecordPayment), Request::Ship(..) => false, } }",
             "fn answering(request: &Request, routed: &External) -> (answers: bool) { match *request { Request::AskPayment(..) => matches!(*routed, External::RecordPayment(..)), Request::Ship(..) => false, } }",
             // The frame's obligation that every event that leaves an order open asks for a
-            // payment, asserted at the row of each event.
+            // payment, but one still open before a step of a command that does not answer it,
+            // asserted at the row of each event.
             "reveal_with_fuel(::trustbelt_domain::context::sends, 3);",
             "proof fn waiting_is_asked_for(self, routed: ::trustbelt_domain::context::Routed<External, Internal>, at: int) { hide(<Shop as ::trustbelt_domain::context::BoundedContext>::step); match routed { ::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command)) => { self.lemma_record_payment_asks_for_what_waits(id, command, at); }",
-            "if happened matches DomainEvent::Order(_, OrderEvent::RecordPayment(RecordPaymentEvent::FailedWithAttemptsLeft { .. })) { assert(::trustbelt_domain::context::sends::<Shop>(<Shop as ::trustbelt_domain::context::BoundedContext>::reaction(happened), asked)); }",
+            "if happened matches DomainEvent::Order(_, OrderEvent::RecordPayment(RecordPaymentEvent::FailedWithAttemptsLeft { .. })) { assert(::trustbelt_domain::context::sends::<Shop>(<Shop as ::trustbelt_domain::context::BoundedContext>::reaction(happened), asked) || (before.contains(asked) && !(::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command)) matches ::trustbelt_domain::context::Routed::<External, Internal>::External(sent) && <Shop as ::trustbelt_domain::context::BoundedContext>::answers(asked, sent)))); }",
+            "let before = <Shop as ::trustbelt_domain::context::BoundedContext>::asked_for(&self, happened); if at < before.len() && before[at] == asked { assert(before.contains(asked)); }",
             // One thing that happened is its event applied to the aggregate it names, and the
             // frame's obligation that each step is its events applied, with the lemma of each
             // command's table.
@@ -7418,7 +7420,7 @@ fn each_assertion_at_the_authors_line_says_what_its_failure_means() {
         ),
         (
             "proof fn lemma_record_payment_asks_for_what_waits(self, id: OrderId, command: RecordPayment, at: int)",
-            "the row `RecordPayment::FailedWithAttemptsLeft` of `policies` does not send what `waiting` asks: its event leaves `Order` in a state that waits (`Open` is asked by `AskPayment(id)`), and the row sends each request that state is asked by, under the aggregate's key, among whatever else it issues; add it, as in `RecordPayment::FailedWithAttemptsLeft => outside AskPayment(id);`",
+            "the row `RecordPayment::FailedWithAttemptsLeft` of `policies` does not send what `waiting` asks: its event leaves `Order` in a state that waits (`Open` is asked by `AskPayment(id)`), and the row sends each request that state is asked by, under the aggregate's key, among whatever else it issues; add it, as in `RecordPayment::FailedWithAttemptsLeft => outside AskPayment(id);`. A request need not be sent again only where it is still open: `Order` waited for it before the step, with the same arguments, and `RecordPayment` does not answer it (`RecordPayment` answers `AskPayment`, after `answered by` in `requests`, so its event closes it)",
             "assert(::trustbelt_domain::context::sends::<Shop>(",
         ),
         (

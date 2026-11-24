@@ -114,8 +114,9 @@ pub trait BoundedContext: Sized {
 
     /// The requests that bring what the aggregate `happened` happened to waits for, as it stands
     /// in this context: where the table of what each state waits for names its state, the
-    /// requests that row is asked by; nothing where its state waits for nothing.
-    /// `Chained::waiting_is_asked_for` holds the policy of every event to send them.
+    /// requests that row is asked by; nothing where its state waits for nothing, and nothing where
+    /// no aggregate stands under its key. `Chained::waiting_is_asked_for` holds the policy of
+    /// every event to send them, but those still open before the step.
     spec fn asked_for(&self, happened: Self::DomainEvent) -> Seq<Self::Request>;
 }
 
@@ -313,10 +314,15 @@ pub trait Chained: BoundedContext {
     /// An event that leaves its aggregate in a state that waits sends out what brings the
     /// answer: each request the table of what each state waits for names for the state the step
     /// left the aggregate in is among what the policy of that event sends out, whatever else it
-    /// issues. Every event counts, also one that leaves the aggregate waiting for what it waited
-    /// for before (a failed payment that leaves an order open): the event is the answer to the
-    /// request sent before, or the frame cannot tell that it is not, so the wait is asked for
-    /// again. So no process waits for something nobody was asked for.
+    /// issues, unless the aggregate already waited for the same request before the step (the same
+    /// request with the same arguments, `asked_for` read in the context before the step) and the
+    /// command of the step is not one that answers it (`answers`; an internal command answers
+    /// nothing). A request sent when the aggregate entered the state is still open until a command
+    /// that answers it is carried out: the event of any other command leaves it open, so nothing
+    /// needs to be asked again; the event of a command that answers closes it, so a state that
+    /// still waits asks again (a failed payment that leaves an order open). Before a command that
+    /// creates its aggregate, `asked_for` gives nothing, so its event sends every request. So no
+    /// process waits for something nobody was asked for.
     proof fn waiting_is_asked_for(self, routed: RoutedOf<Self>, at: int)
         requires
             self.step(routed) is Ok,
@@ -326,7 +332,12 @@ pub trait Chained: BoundedContext {
             sends::<Self>(
                 Self::reaction(self.step(routed)->Ok_0.1->Some_0),
                 self.step(routed)->Ok_0.0.asked_for(self.step(routed)->Ok_0.1->Some_0)[at],
-            ),
+            ) || (self.asked_for(self.step(routed)->Ok_0.1->Some_0).contains(
+                self.step(routed)->Ok_0.0.asked_for(self.step(routed)->Ok_0.1->Some_0)[at],
+            ) && !(routed matches Routed::External(sent) && Self::answers(
+                self.step(routed)->Ok_0.0.asked_for(self.step(routed)->Ok_0.1->Some_0)[at],
+                sent,
+            ))),
     ;
 }
 

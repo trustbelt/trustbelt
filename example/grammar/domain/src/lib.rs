@@ -603,8 +603,12 @@ bounded_context! {
             /// A requested booking waits for a reviewer until its due day. Staff review it
             /// unasked; what is asked is the clock, to wake the booking on that day.
             Requested(booking) => Review(id: BookingId), asked by WakeOn(id, booking.due);
-            // The member accepts a quote and collects a booking unasked: nothing is sent for it.
-            Quoted | Referred | Accepted => nothing;
+            /// A quoted booking waits for the member to accept the price until the same due day,
+            /// and the clock asked when the booking was requested still wakes it on that day: the
+            /// review that quotes does not answer that request, so it sends nothing.
+            Quoted(booking) => Accept(id: BookingId), asked by WakeOn(id, booking.due);
+            // The member collects a booking unasked: nothing is sent for it.
+            Referred | Accepted => nothing;
         }
     }
 
@@ -828,14 +832,16 @@ scenario! {
 }
 
 scenario! {
-    /// A reviewer quotes a price; the arrow takes it from the event.
+    /// A reviewer quotes a price; the arrow takes it from the event. The booking now waits for
+    /// the member to accept, and nothing is sent: the clock asked when it was requested still
+    /// wakes it on the same due day.
     a_reviewer_quotes_a_price {
         given:   after a_member_asks_and_a_review_is_awaited,
         when:    Staff sends Review(BookingId(1)) { verdict: Verdict::Quote, price: Money(5) },
         then:    Hire { bookings: { BookingId(1) => Booking::Quoted { member: MemberId(1), price: Money(5), due: Day(8) } } },
         events:  [Booking(BookingId(1)): Review::Quoted { price: Money(5) }],
         outside: [],
-        reply:   Done,
+        reply:   Waiting(Accept(BookingId(1))),
     }
 }
 

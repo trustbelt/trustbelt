@@ -85,7 +85,9 @@
 //! table so that the rule `known` can ask a row of every such state. It becomes `awaited` (and
 //! `awaiting`), for the aggregate each external command is sent to, and `asked_for`, for the
 //! aggregate each event happened to; Verus proves the frame's `waiting_is_asked_for`, that the
-//! policy of every event that leaves an aggregate in such a state sends those requests.
+//! policy of every event that leaves an aggregate in such a state sends those requests, but one
+//! the aggregate already waited for before the step, with the same arguments, where the command
+//! of the step does not answer it (`answered by`): that request is still open.
 //!
 //! The tables become `applied`, how one thing that happened is applied to the context: the event
 //! to the aggregate its key names (`applied_in`), with the key added to a table's list where the
@@ -4822,11 +4824,42 @@ fn waiting_not_asked(
         .and_then(|wait| asked(wait).into_iter().next())
         .unwrap_or_else(|| "`AskPayment(id)`".to_string());
     let example = example.trim_matches('`');
+    // What answers the requests of those rows, as far as this command goes: an internal command
+    // answers nothing; an external one answers the requests that name it after `answered by`.
+    let internal = context
+        .commands
+        .iter()
+        .any(|c| c.name == *command && c.kind == Kind::Internal);
+    let mut answered: Vec<String> = Vec::new();
+    for wait in &rows {
+        for (request, _) in &wait.asked {
+            let answers = context
+                .requests
+                .iter()
+                .any(|r| r.name == *request && r.answered_by.contains(command));
+            let named = format!("`{request}`");
+            if answers && !answered.contains(&named) {
+                answered.push(named);
+            }
+        }
+    }
+    let why = if internal {
+        format!("`{command}` is internal, and an internal command answers nothing")
+    } else if answered.is_empty() {
+        "what answers each request is written after `answered by` in `requests`".to_string()
+    } else {
+        format!(
+            "`{command}` answers {}, after `answered by` in `requests`, so its event closes it",
+            crate::document::text::listed(&answered, "and")
+        )
+    };
     format!(
         "the row `{command}::{event}` of `policies` does not send what `waiting` asks: its event \
          leaves `{aggregate}` in a state that waits ({}), and the row sends each request that \
          state is asked by, under the aggregate's key, among whatever else it issues; add it, as \
-         in `{command}::{event} => outside {example};`",
+         in `{command}::{event} => outside {example};`. A request need not be sent again only \
+         where it is still open: `{aggregate}` waited for it before the step, with the same \
+         arguments, and `{command}` does not answer it ({why})",
         crate::document::text::listed(&waits, ";")
     )
 }
@@ -6176,9 +6209,12 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     // keys holding its table's keys, from the frame's lemma of its step on its table; that its
     // step is what happened; that each command its events
     // issue at once weighs less; and that the policy of each of its events sends what the
-    // aggregate then waits for, asserted at the event's row of `policies`, so that a request a row
-    // leaves out is reported there.
+    // aggregate then waits for, but a request still open (waited for before the step, which the
+    // command does not answer), asserted at the event's row of `policies`, so that a request a
+    // row leaves out is reported there.
     let the_asked = crate::fields::own("asked");
+    let the_before = crate::fields::own("before");
+    let the_sent = crate::fields::own("sent");
     let the_done = crate::fields::own("done");
     let the_at = crate::fields::own("at");
     let the_index = crate::fields::own("index");
@@ -6208,6 +6244,12 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         let doc_happened = format!(" `Chained::step_is_what_happened` for `{command_name}`.");
         let doc_weigh = format!(" `Chained::issued_commands_weigh_less` for `{command_name}`.");
         let doc_asked = format!(" `Chained::waiting_is_asked_for` for `{command_name}`.");
+        // Whether the command of the step answers the request asked for: an internal command
+        // answers nothing.
+        let answering = quote! {
+            (#pattern matches #frame::Routed::<External, Internal>::External(#the_sent)
+                && #as_context::answers(#the_asked, #the_sent))
+        };
         let mut rows = Vec::new();
         for group in &context.policies {
             let aggregate = &group.aggregate;
@@ -6232,6 +6274,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     &waiting_not_asked(&context, aggregate, command, event),
                     &quote_spanned! {at=>
                         #frame::sends::<#name>(#as_context::reaction(#the_happened), #the_asked)
+                            || (#the_before.contains(#the_asked) && !#answering)
                     },
                 );
                 rows.push(quote_spanned! {at=>
@@ -6290,12 +6333,24 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     #frame::sends::<#name>(
                         #as_context::reaction(#step->Ok_0.1->Some_0),
                         #as_context::asked_for(&#step->Ok_0.0, #step->Ok_0.1->Some_0)[#the_at],
-                    ),
+                    ) || (#as_context::asked_for(&self, #step->Ok_0.1->Some_0).contains(
+                        #as_context::asked_for(&#step->Ok_0.0, #step->Ok_0.1->Some_0)[#the_at],
+                    ) && !(#pattern matches #frame::Routed::<External, Internal>::External(#the_sent)
+                        && #as_context::answers(
+                            #as_context::asked_for(&#step->Ok_0.0, #step->Ok_0.1->Some_0)[#the_at],
+                            #the_sent,
+                        ))),
             {
                 #only
                 reveal_with_fuel(#frame::sends, #fuel);
                 let #the_happened = #step->Ok_0.1->Some_0;
                 let #the_asked = #as_context::asked_for(&#step->Ok_0.0, #the_happened)[#the_at];
+                // What the aggregate waited for before the step: a request asked for at the same
+                // place, with the same arguments, is among it.
+                let #the_before = #as_context::asked_for(&self, #the_happened);
+                if #the_at < #the_before.len() && #the_before[#the_at] == #the_asked {
+                    assert(#the_before.contains(#the_asked));
+                }
                 #(#rows)*
             }
         });

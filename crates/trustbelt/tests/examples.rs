@@ -869,11 +869,12 @@ fn shop_as_expanded_with(changes: &[(&str, &str)]) -> Result<(bool, String)> {
 }
 
 /// The frame's `waiting_is_asked_for` obliges the policy of every event that leaves an aggregate in
-/// a state of the table `waiting` to send what its row is asked by. The shop's failed payment
-/// leaves the order open, waiting for a payment as before; with its request dropped from its row of
-/// `policies`, the order would wait for ever, and Verus refuses it at that row, saying which state
-/// waits and what it is asked by, besides the two scenarios that state what a failed payment with
-/// attempts left sends.
+/// a state of the table `waiting` to send what its row is asked by, but a request still open. The
+/// shop's failed payment leaves the order open, waiting for a payment as before, and closes the
+/// request asked before, since `RecordPayment` answers `AskPayment`; with its request dropped from
+/// its row of `policies`, the order would wait for ever, and Verus refuses it at that row, saying
+/// which state waits and what it is asked by, besides the two scenarios that state what a failed
+/// payment with attempts left sends.
 #[test]
 fn a_waiting_state_whose_request_an_event_drops_does_not_verify() -> Result<()> {
     let copy = copies::warm("shared")?;
