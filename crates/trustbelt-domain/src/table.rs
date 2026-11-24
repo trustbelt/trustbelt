@@ -1,8 +1,10 @@
-//! Aggregates held in memory by their key: what a working set is made of.
+//! Aggregates held in memory by their key: what a working set writes, over what its store shows.
 
 use crate::aggregate::Aggregate;
 #[cfg(verus_only)]
-use crate::context::{created_in, each_consistent, handled_alone, handled_in};
+use crate::context::{
+    created_in, each_consistent, handled_alone, handled_in, held_in, listed_after,
+};
 use crate::decider::{AggregateEventOf, Changes, Creates, decide_and_evolve};
 use vstd::prelude::*;
 
@@ -32,6 +34,94 @@ pub open spec fn shown<K, S>(rows: Seq<(K, S)>) -> Map<K, S>
     } else {
         shown(rows.drop_last()).insert(rows.last().0, rows.last().1)
     }
+}
+
+/// What a unit of work shows of a table: what the store shows (`beneath`), with what the unit of
+/// work wrote (`written`) over it.
+pub open spec fn over<K, S>(beneath: Map<K, S>, written: Map<K, S>) -> Map<K, S> {
+    beneath.union_prefer_right(written)
+}
+
+/// The list of a table's keys (`listed in`) as a unit of work shows it: the list the store shows
+/// (`keys`), then the key of each write that stored an aggregate under a key not shown before, in
+/// the order written, as its creation lists it (`context::listed_after`).
+pub open spec fn listed_through<K, S>(keys: Seq<K>, beneath: Map<K, S>, rows: Seq<(K, S)>) -> Seq<K>
+    decreases rows.len(),
+{
+    if rows.len() == 0 {
+        keys
+    } else {
+        let before = rows.drop_last();
+        listed_after(
+            listed_through(keys, beneath, before),
+            over(beneath, shown(before)),
+            rows.last().0,
+        )
+    }
+}
+
+/// One write more, over what the store shows: the table shows the aggregate written under its
+/// key, and the list adds the key where the table did not show it.
+pub proof fn lemma_one_write_more<K, S>(
+    keys: Seq<K>,
+    beneath: Map<K, S>,
+    rows: Seq<(K, S)>,
+    row: (K, S),
+)
+    ensures
+        shown(rows.push(row)) == shown(rows).insert(row.0, row.1),
+        over(beneath, shown(rows.push(row))) == over(beneath, shown(rows)).insert(row.0, row.1),
+        listed_through(keys, beneath, rows.push(row)) == listed_after(
+            listed_through(keys, beneath, rows),
+            over(beneath, shown(rows)),
+            row.0,
+        ),
+{
+    assert(rows.push(row).drop_last() =~= rows);
+    assert(over(beneath, shown(rows.push(row))) =~= over(beneath, shown(rows)).insert(
+        row.0,
+        row.1,
+    ));
+}
+
+/// The writes up to a place, and the one there: what a store's loop that puts each write through
+/// its port reads, one write at a time.
+pub proof fn lemma_written_up_to<K, S>(keys: Seq<K>, beneath: Map<K, S>, rows: Seq<(K, S)>, at: int)
+    requires
+        0 <= at < rows.len(),
+    ensures
+        over(beneath, shown(rows.take(at + 1))) == over(beneath, shown(rows.take(at))).insert(
+            rows[at].0,
+            rows[at].1,
+        ),
+        listed_through(keys, beneath, rows.take(at + 1)) == listed_after(
+            listed_through(keys, beneath, rows.take(at)),
+            over(beneath, shown(rows.take(at))),
+            rows[at].0,
+        ),
+{
+    assert(rows.take(at + 1) =~= rows.take(at).push(rows[at]));
+    lemma_one_write_more(keys, beneath, rows.take(at), rows[at]);
+}
+
+/// A table of no writes over what the store shows shows what the store shows.
+pub proof fn lemma_nothing_over<K, S>(beneath: Map<K, S>)
+    ensures
+        over(beneath, Map::<K, S>::empty()) == beneath,
+{
+    assert(over(beneath, Map::<K, S>::empty()) =~= beneath);
+}
+
+/// Nothing written shows what the store shows.
+pub proof fn lemma_nothing_written<K, S>(keys: Seq<K>, beneath: Map<K, S>, rows: Seq<(K, S)>)
+    ensures
+        over(beneath, shown(rows.take(0))) == beneath,
+        listed_through(keys, beneath, rows.take(0)) == keys,
+        rows.take(rows.len() as int) == rows,
+{
+    assert(rows.take(0) =~= Seq::<(K, S)>::empty());
+    assert(over(beneath, shown(rows.take(0))) =~= beneath);
+    assert(rows.take(rows.len() as int) =~= rows);
 }
 
 /// Where no write from `from` on names the key, the writes before `from` decide what it shows.
@@ -86,11 +176,14 @@ proof fn lemma_shown_keys<K, S>(rows: Seq<(K, S)>, key: K)
     }
 }
 
-/// Aggregates held in memory, each under its key. It shows itself as the map the bounded context
-/// holds.
+/// Aggregates held in memory, each under its key: what a unit of work wrote of one table, which it
+/// shows over what its store shows (`over`), and the whole table where the reference store holds
+/// a bounded context in memory. It shows itself as the map of the last aggregate written under
+/// each key.
 ///
-/// A write is appended and the last write of a key is the one shown, so a table can be copied and
-/// a write never has to find the row it replaces.
+/// A write is appended and the last write of a key is the one shown, so a table can be copied, a
+/// write never has to find the row it replaces, and a store is given the writes in the order they
+/// were made.
 pub struct Table<K: Key, S> {
     pub rows: Vec<(K, S)>,
 }
@@ -108,6 +201,7 @@ impl<K: Key, S> Table<K, S> {
     pub fn new() -> (table: Self)
         ensures
             table@ == Map::<K, S>::empty(),
+            table.rows@ == Seq::<(K, S)>::empty(),
     {
         Table { rows: Vec::new() }
     }
@@ -277,6 +371,7 @@ impl<K: Key, S> Table<K, S> {
     pub fn put(&mut self, key: K, aggregate: S)
         ensures
             final(self)@ == old(self)@.insert(key, aggregate),
+            final(self).rows@ == old(self).rows@.push((key, aggregate)),
     {
         self.rows.push((key, aggregate));
         assert(self.rows@.drop_last() =~= old(self).rows@);
@@ -284,10 +379,13 @@ impl<K: Key, S> Table<K, S> {
 }
 
 impl<K: Key, S: Aggregate> Table<K, S> {
-    /// A copy of the table, to return to when an attempt is rejected.
+    /// A copy of the table: what a unit of work keeps aside of its writes, to return to when an
+    /// attempt is rejected, and what the reference store copies of what it holds for each unit of
+    /// work it opens.
     pub fn duplicate(&self) -> (copy: Self)
         ensures
             copy@ == self@,
+            copy.rows@ == self.rows@,
     {
         let mut rows: Vec<(K, S)> = Vec::new();
         let mut row: usize = 0;
@@ -330,25 +428,37 @@ pub enum NotHandled<Error> {
     Rejected(Error),
 }
 
-/// A command handled by the aggregate stored under a key: `handled_in`, as code. A decision of
-/// nothing stores nothing. What happened is the one event, named by the key, or nothing.
+/// A command handled by the aggregate under a key: `handled_in`, as code, on what a unit of work
+/// shows of the table, the writes of `table` over what the store shows (`beneath`). `found` is the
+/// aggregate under the key, read by the caller where the unit of work wrote it or else through the
+/// store's port. A decision of nothing stores nothing. What happened is the one event, named by the
+/// key, or nothing; an event writes the aggregate after it at the end of `table`.
 pub fn handle_in<K: Key, D: Changes, H: Happens<K, AggregateEventOf<D>>>(
     table: &mut Table<K, D::Aggregate>,
+    Ghost(beneath): Ghost<Map<K, D::Aggregate>>,
     key: K,
+    found: Option<D::Aggregate>,
     command: &D,
 ) -> (result: Result<Option<H>, NotHandled<D::Error>>)
     requires
-        each_consistent(old(table)@),
+        each_consistent(over(beneath, old(table)@)),
+        found == held_in(over(beneath, old(table)@), key),
     ensures
         match result {
-            Ok(happened) => handled_in::<K, D, H>(old(table)@, key, *command) matches Some(done)
-                && done.0 == final(table)@ && done.1 == happened,
-            Err(_) => handled_in::<K, D, H>(old(table)@, key, *command) is None && final(table)@
-                == old(table)@,
+            Ok(happened) => handled_in::<K, D, H>(
+                over(beneath, old(table)@),
+                key,
+                *command,
+            ) matches Some(done) && done.0 == over(beneath, final(table)@) && done.1 == happened,
+            Err(_) => handled_in::<K, D, H>(over(beneath, old(table)@), key, *command) is None,
+        },
+        match result {
+            Ok(Some(_)) => final(table).rows@ == old(table).rows@.push((key, final(table)@[key])),
+            Ok(None) | Err(_) => final(table).rows@ == old(table).rows@,
         },
 {
-    let aggregate = match table.get(&key) {
-        Some(aggregate) => *aggregate,
+    let aggregate = match found {
+        Some(aggregate) => aggregate,
         None => {
             return Err(NotHandled::Unknown);
         },
@@ -359,6 +469,7 @@ pub fn handle_in<K: Key, D: Changes, H: Happens<K, AggregateEventOf<D>>>(
         Ok(None) => Ok(None),
         Ok(Some(event)) => {
             table.put(key, after);
+            assert(over(beneath, table@) =~= over(beneath, old(table)@).insert(key, after));
             Ok(Some(H::made(key, event)))
         },
     }
@@ -394,22 +505,34 @@ pub fn handle_alone<D: Changes, H: Happens<(), AggregateEventOf<D>>>(
     }
 }
 
-/// A command handled by an aggregate that does not exist yet: `created_in`, as code. A decision of
-/// nothing stores nothing.
+/// A command handled by an aggregate that does not exist yet: `created_in`, as code, on what a
+/// unit of work shows of the table, as `handle_in` reads it. `found` is what is under the key,
+/// read as there: a command that creates is rejected where something is. A decision of nothing
+/// stores nothing.
 pub fn create_in<K: Key, D: Creates, H: Happens<K, AggregateEventOf<D>>>(
     table: &mut Table<K, D::Aggregate>,
+    Ghost(beneath): Ghost<Map<K, D::Aggregate>>,
     key: K,
+    found: Option<D::Aggregate>,
     command: &D,
 ) -> (result: Result<Option<H>, NotHandled<D::Error>>)
+    requires
+        found == held_in(over(beneath, old(table)@), key),
     ensures
         match result {
-            Ok(happened) => created_in::<K, D, H>(old(table)@, key, *command) matches Some(done)
-                && done.0 == final(table)@ && done.1 == happened,
-            Err(_) => created_in::<K, D, H>(old(table)@, key, *command) is None && final(table)@
-                == old(table)@,
+            Ok(happened) => created_in::<K, D, H>(
+                over(beneath, old(table)@),
+                key,
+                *command,
+            ) matches Some(done) && done.0 == over(beneath, final(table)@) && done.1 == happened,
+            Err(_) => created_in::<K, D, H>(over(beneath, old(table)@), key, *command) is None,
+        },
+        match result {
+            Ok(Some(_)) => final(table).rows@ == old(table).rows@.push((key, final(table)@[key])),
+            Ok(None) | Err(_) => final(table).rows@ == old(table).rows@,
         },
 {
-    if table.get(&key).is_some() {
+    if found.is_some() {
         return Err(NotHandled::Taken);
     }
     let aggregate = D::Aggregate::new();
@@ -422,6 +545,7 @@ pub fn create_in<K: Key, D: Creates, H: Happens<K, AggregateEventOf<D>>>(
         Ok(None) => Ok(None),
         Ok(Some(event)) => {
             table.put(key, after);
+            assert(over(beneath, table@) =~= over(beneath, old(table)@).insert(key, after));
             Ok(Some(H::made(key, event)))
         },
     }

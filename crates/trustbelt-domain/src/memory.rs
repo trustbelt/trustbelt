@@ -1,5 +1,9 @@
 //! The reference store: everything in memory, proved to keep the store's contract.
 //!
+//! It holds the whole bounded context in the port `bounded_context!` writes for holding it in
+//! memory, which answers each named method of the context's port by reading every aggregate it
+//! holds: that is what makes it the reference a store that reads its own way is compared with.
+//!
 //! It has one writer and says so (`Stored::alone` is `true`), so it is
 //! held to what a store that is alone promises: every read changes nothing, `commit` and `reject`
 //! succeed exactly when the command has no reply yet, and `execute` over it never answers
@@ -9,7 +13,7 @@ use crate::context::BoundedContext;
 use crate::policy::Deferral;
 use crate::store::{CommandId, Opened, Receipt, ReceiptOf, ReplyOf, Store, Stored, Unavailable};
 use crate::table::Table;
-use crate::work::{ActorOf, DomainEventOf, ExternalOf, RequestOf, Work, Working};
+use crate::work::{ActorOf, DomainEventOf, ExternalOf, Over, RequestOf, Work, Working};
 use vstd::prelude::*;
 
 verus! {
@@ -22,9 +26,33 @@ pub type ReceiptTo<W> = Receipt<
     <<W as Working>::Context as BoundedContext>::Waiting,
 >;
 
+/// A working set over the port that holds its whole bounded context in memory: the reference
+/// store's. `bounded_context!` writes that port beside the context's port (`ShopInMemory`, which
+/// answers each named method from the whole context it holds, each proved against its `ensures`)
+/// and `Whole` for the working set over it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a working set over the port that holds its context in memory",
+    note = "`bounded_context!` writes `<Context>InMemory`, the port that holds the whole context in memory, and `Whole` for `<Context>Working<<Context>InMemory>` (the shop's `ShopWorking<ShopInMemory>`); give `Memory` that type"
+)]
+pub trait Whole: Over {
+    /// A port that holds the bounded context before anything happened.
+    fn initial() -> (port: Self::Port)
+        ensures
+            Self::shows(&port) == <Self::Context as BoundedContext>::initial(),
+    ;
+
+    /// A copy of the context a port holds: what the store hands a unit of work, so that it keeps
+    /// its own until the unit of work is committed.
+    fn copied(port: &Self::Port) -> (copy: Self::Port)
+        ensures
+            Self::shows(&copy) == Self::shows(port),
+    ;
+}
+
 /// A store that holds everything in memory.
-pub struct Memory<W: Working> {
-    pub working: W,
+pub struct Memory<W: Whole> {
+    /// The bounded context, whole, in the port of the context that holds it in memory.
+    pub held: W::Port,
     pub journal: Vec<DomainEventOf<W>>,
     pub outbox: Vec<RequestOf<W>>,
     pub later: Vec<(ExternalOf<W>, Deferral)>,
@@ -45,12 +73,12 @@ pub enum Sent {
     Delivered,
 }
 
-impl<W: Working> Memory<W> {
+impl<W: Whole> Memory<W> {
     /// A store that holds the bounded context before anything happened. A store that starts here
     /// and changes only through `execute` holds a sound context, which is what `execute` requires.
     pub fn new() -> (store: Self)
         ensures
-            store.working.view() == <W::Context as BoundedContext>::initial(),
+            W::shows(&store.held) == <W::Context as BoundedContext>::initial(),
             store.journal@.len() == 0,
             store.outbox@.len() == 0,
             store.later@.len() == 0,
@@ -58,7 +86,7 @@ impl<W: Working> Memory<W> {
             !store.busy@,
     {
         Memory {
-            working: W::new(),
+            held: W::initial(),
             journal: Vec::new(),
             outbox: Vec::new(),
             later: Vec::new(),
@@ -75,7 +103,7 @@ pub open spec fn marked(sent: Seq<Sent>, place: int) -> bool {
     0 <= place < sent.len() && sent[place] is Delivered
 }
 
-impl<W: Working> Stored for Memory<W> where
+impl<W: Whole> Stored for Memory<W> where
     <W::Context as BoundedContext>::Rejection: Copy,
     <W::Context as BoundedContext>::Waiting: Copy,
     ActorOf<W>: Copy,
@@ -83,7 +111,7 @@ impl<W: Working> Stored for Memory<W> where
     type Working = W;
 
     open spec fn context(&self) -> W::Context {
-        self.working.view()
+        W::shows(&self.held)
     }
 
     open spec fn journal(&self) -> Seq<DomainEventOf<W>> {
@@ -122,7 +150,7 @@ impl<W: Working> Stored for Memory<W> where
     }
 }
 
-impl<W: Working> Store for Memory<W> where
+impl<W: Whole> Store for Memory<W> where
     <W::Context as BoundedContext>::Rejection: Copy,
     <W::Context as BoundedContext>::Waiting: Copy,
     ActorOf<W>: Copy,
@@ -166,7 +194,7 @@ impl<W: Working> Store for Memory<W> where
         while self.sent.len() <= place
             invariant
                 forall|other: int| #[trigger] marked(self.sent@, other) == marked(at_first, other),
-                self.working.view() == old(self).working.view(),
+                W::shows(&self.held) == W::shows(&old(self).held),
                 self.journal@ == old(self).journal@,
                 self.outbox@ == old(self).outbox@,
                 self.later@ == old(self).later@,
@@ -209,7 +237,7 @@ impl<W: Working> Store for Memory<W> where
             Some(kept) => Opened::Replied(*kept),
             None => {
                 self.busy = Ghost(true);
-                Opened::Working(self.working.kept_aside())
+                Opened::Working(W::over(W::copied(&self.held)))
             },
         }
     }
@@ -268,7 +296,7 @@ impl<W: Working> Store for Memory<W> where
         let ghost waiting = self.outbox@.len();
         assert forall|place: int| #[trigger] marked(marks, place) implies place < waiting by {}
         let mut work = work;
-        self.working = working;
+        self.held = working.written();
         self.journal.append(&mut work.happened);
         self.outbox.append(&mut work.outbox);
         self.later.append(&mut work.later);
