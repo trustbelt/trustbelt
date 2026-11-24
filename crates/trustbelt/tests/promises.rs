@@ -224,7 +224,7 @@ fn check_stops_at_the_first_gate_that_fails() -> Result<()> {
     let (code, printed) = small.run(&["check"], &[])?;
     assert_eq!(code, Some(1), "{printed}");
     assert!(
-        printed.contains("check: FAILED at format: run `trustbelt fmt`"),
+        printed.contains("check: FAILED at format: fix the syntax of a file that does not parse, run `trustbelt fmt`, then check again"),
         "{printed}"
     );
     assert!(!printed.contains("check: [2/6]"), "{printed}");
