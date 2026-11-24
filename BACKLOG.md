@@ -78,15 +78,14 @@ half as often as at Dafny, and nobody has checked that a cheap agent can write t
    `NOTICE` yet; and the rule `macros` compares manifests as text, so a tool built from a
    checkout refuses the same macros taken from crates.io, where cargo rewrote the manifest, and
    the reverse. That way is tested only on a directory laid out as cargo unpacks a release.
-5. **A list only grows, and one capacity serves every list.** No removing, replacing or reading
-   an element at a place, no list ordered or kept without repeats, no map and no set; and the
-   frame's capacity (`docs/domain.md`, "A text and a list") is copied whole wherever a list is,
-   since Verus derives no structural equality for a type with a constant parameter. A real
-   business meets each (a line taken off an order, a schedule of many instalments); each needs a
-   use in an example first. Removing or replacing an element was not built because a place in a
-   list needs a type and nothing says which. The maintainers decide: a place type named in the
-   list's declaration, a frame type for a place that a value wraps, or operations that take an
-   element and not a place.
+5. **A list reads no one element of its own, and one capacity serves every list.** A list has no
+   places: an element is taken off or another put in its place by a condition (`without`,
+   `replacing`), as the tool hire's rack does. Nothing reads one element of it (the rate of the
+   tool of a number, to quote it), no list is kept ordered or without repeats, and there is no map
+   and no set; and the frame's capacity (`docs/domain.md`, "A text and a list") is copied whole
+   wherever a list is, since Verus derives no structural equality for a type with a constant
+   parameter. A real business meets each (the price of one line, instalments kept in the order of
+   their days, a schedule of many instalments); each needs a use in an example first.
 6. **Three mistakes nearly every author makes are told in the compiler's or Verus's words**
    (rows of `crates/trustbelt/tests/matrix/mod.rs` marked `NotYet`): a file that does not parse
    (rustfmt); an operation a value does not have (E0599, two rows); and an operation of
@@ -110,6 +109,12 @@ Limits of what a domain can say:
   and 3 min 39 s at 100 (`docs/domain.md`, "How large a context can be"). Proving what one block
   writes alone (`verify -p <crate> <block>`) would cut that, at the price of a second way to
   verify that proves less than the gate: the maintainers decide.
+- **An arrow takes no closure over a list.** An arrow reads its event and the state it starts
+  from, and the block counts the name a closure binds as a name read (`names_read` in
+  `command.rs`), so `rack.tools.without(|held: Tool| held.id == tool)` in an arrow is refused, as
+  `all`, `any` and `sum` are. The decision gives the new list to the event instead, which then
+  carries the whole list and not what changed (the tool hire's `Withdrawn { tools }`, not
+  `Withdrawn { tool }`).
 - **A list longer than its bound is not refused where it arrives.** The places of `list::List` are
   public fields (Verus refuses an open formula over private ones), so an application in a plain
   crate can make a `Lines` of eleven lines, or one with a gap. The domain reads the first ten and

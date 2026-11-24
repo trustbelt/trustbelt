@@ -86,7 +86,7 @@ value_objects! {
   Address(Text);
   ```
 
-- A list of a value of the block, with the most it holds (1 to 32), in the order its elements were added. Its operations are the frame's: `EMPTY`, `with`, `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any` and `sum`; a condition or a sum is a closure that names the type it binds, `lines.all(|line: Line| line.quantity.at_least_one())`. In example data it is written with its elements, `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.
+- A list of a value of the block, with the most it holds (1 to 32), in the order its elements were added. Its operations are the frame's: `EMPTY`, `with`, `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without` and `replacing`; a condition, a sum or a replacement is a closure that names the type it binds, `lines.all(|line: Line| line.quantity.at_least_one())`. A list has no places to name: `without` takes elements off by a condition, and `replacing` puts what a second closure gives in the place of each element that satisfies one. In example data it is written with its elements, `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.
 
   ```rust
   /// The lines of an order.
@@ -387,6 +387,16 @@ Nothing is by default: a field left out is refused with its name, what it decide
           else { DeclinedForPoorScore },
       Bureau::NoRecord => ReferredForNoRecord { due: command.today.later_by(command.wait) },
   },
+  ```
+
+- A list taken from by a condition, in a decision's event: a list has no places to name, so `without` gives it without every element its closure holds of, the others in their order, and `replacing` with each such element replaced by what a second closure gives of it, the others as they were (`rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`). Each closure names the type it binds. The frame proves each operation's code equal to its formula, and that the list holds no more than it did and that what every element satisfied, every element of the list without some still satisfies, so an invariant over every element holds across it. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  decide {
+      Rack(rack) =>
+          if rack.tools.any(|held: Tool| held.id == command.tool) { Withdrawn { tools: rack.tools.without(|held: Tool| held.id == command.tool) } }
+          else { nothing },
+  }
   ```
 
 - An event from several states: one arrow from each, and an example for each, which starts from that state. From `example/grammar/domain/src/lib.rs`:

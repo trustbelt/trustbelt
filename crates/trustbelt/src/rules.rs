@@ -3083,8 +3083,9 @@ fn inside_a_text(text: &str) -> String {
 fn inside_a_list(list: &str) -> String {
     format!(
         "`{list}(..)` builds a list, or takes one apart, outside `value_objects!`; a list is made \
-         with its operations, `{list}::EMPTY` and `.with(..)`, and read with `all`, `any`, `has`, \
-         `sum` and the rest, or, in example data alone, written with its elements (`{list}([..])`)"
+         with its operations, `{list}::EMPTY` and `.with(..)`, changed by a condition with \
+         `.without(..)` and `.replacing(..)`, and read with `all`, `any`, `has`, `sum` and the \
+         rest, or, in example data alone, written with its elements (`{list}([..])`)"
     )
 }
 
@@ -11321,6 +11322,58 @@ aggregate! {
             frame.contains(&format!("pub const BYTES: usize = {TEXT_BYTES};")),
             "the frame's `text::BYTES` is not the {TEXT_BYTES} the rule `literals` holds a text \
              of example data to; change `TEXT_BYTES` in rules.rs"
+        );
+    }
+
+    /// The closures of `without` and `replacing` are the author's text, read as any: a bare
+    /// number in one is refused by `literals`, and a value taken apart or built from a bare
+    /// number by `inside`, at its line; the forms the tool hire writes give no finding.
+    #[test]
+    fn the_closures_that_change_a_list_are_read_as_the_authors_text() {
+        let text = r#"use trustbelt_macros::{aggregate, value_objects};
+use vstd::prelude::*;
+
+value_objects! {
+    /// A rate.
+    Rate(u32) { const LIMIT = 100; }
+    /// The number of a tool.
+    ToolId(u64);
+    /// A tool.
+    Tool { id: ToolId, rate: Rate }
+    /// Tools.
+    Tools(List<Tool>, at most 3);
+}
+
+aggregate! {
+    /// A rack.
+    Rack {
+        /// Kept.
+        Kept { tools: Tools } invariant tools.without(|held: Tool| held.rate > Rate::LIMIT).all(|held: Tool| held.rate <= Rate::LIMIT) refuses { tools: Tools([Tool { id: ToolId(1), rate: Rate(5) }]) },
+        /// Cheap.
+        Cheap { tools: Tools } invariant tools.without(|held: Tool| held.rate.0 > 100).is_empty() refuses { tools: Tools([]) },
+        /// Fixed.
+        Fixed { tools: Tools } invariant tools.replacing(|held: Tool| held.rate > Rate::LIMIT, |held: Tool| Tool { id: held.id, rate: Rate(100) }).is_empty() refuses { tools: Tools([]) },
+    }
+    handles: Stock,
+    initial: Kept { tools: Tools::EMPTY },
+    terminal: none,
+    may become {
+        Kept => itself,
+        Cheap => itself,
+        Fixed => itself,
+    }
+}
+"#;
+        let found: Vec<(&str, usize)> = findings_in(text)
+            .iter()
+            .filter(|f| f.rule == "literals" || f.rule == "inside")
+            .map(|f| (f.rule, f.line))
+            .collect();
+        assert_eq!(
+            found,
+            [("literals", 21), ("inside", 21), ("literals", 23)],
+            "{:#?}",
+            findings_in(text)
         );
     }
 

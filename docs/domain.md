@@ -111,13 +111,15 @@ collection, `()`), at the type, with what to declare in its place:
 | what it is | text a domain stores, copies and compares for equality, and never looks into: no length, no characters, no joining | at most the number it states of a value of the domain, in the order they were added: every operation reads a list through that bound, so `count` is never more |
 | what it becomes | `pub struct Address(pub trustbelt_domain::text::Text)`, a key of a table as a number is | `pub struct Lines(pub trustbelt_domain::list::List<Line>)`, and the frame's operations written for it with its bound (below) |
 | what the frame holds | at most 255 bytes of UTF-8, in place (`text::BYTES`) | at most 32 elements, in place (`list::CAPACITY`); the bound written is from 1 to 32 |
-| how a value is made | the application gives it: `Text::new("12 Mill Lane")`, `None` for one too long; a decision copies one the command carries | `Lines::EMPTY`, and `.with(line)` for each element |
+| how a value is made | the application gives it: `Text::new("12 Mill Lane")`, `None` for one too long; a decision copies one the command carries | `Lines::EMPTY`, and `.with(line)` for each element; from another list, `.without(..)` and `.replacing(..)` by a condition |
 | in example data | with its content, of at most 255 bytes: `Address("12 Mill Lane")` | with its elements, at most its bound: `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`, or `Lines::EMPTY` |
-| what Verus proves | two texts are equal exactly when they hold the same bytes, and two texts of example data with different contents are different, so an example shows the branch of a decision where two texts differ | each operation's code equals its formula, in the frame, once; the block's code of each calls the frame's |
+| what Verus proves | two texts are equal exactly when they hold the same bytes, and two texts of example data with different contents are different, so an example shows the branch of a decision where two texts differ | each operation's code equals its formula, in the frame, once; the block's code of each calls the frame's; and what an invariant over every element needs across `without` and `replacing` (below) |
 
 The operations of a list, each a formula and code proved equal in `crates/trustbelt-domain/src/list.rs`.
-A condition and a sum are written as a closure that names the type of what it binds, as a
-`forall` does; the closure's names are read in its body.
+A condition, a sum and a replacement are written as a closure that names the type of what it
+binds, as a `forall` does; the closure's names are read in its body. A list has no places a domain
+names: an element is taken off, or another put in its place, by a condition, as a business says it
+("take the line of this item off the order").
 
 | Written | What it is | Code |
 |---|---|---|
@@ -129,6 +131,18 @@ A condition and a sum are written as a closure that names the type of what it bi
 | `lines.all(\|line: Line\| line.quantity.at_least_one())` | whether every element satisfies the condition | yes |
 | `lines.any(\|line: Line\| line.item == command.item)` | whether some element does | yes |
 | `lines.sum(Quantity::NONE, \|total: Quantity, line: Line\| total.plus(line.quantity))` | the elements summed from a start, first to last, each step an operation of the domain's own, which says what happens at its bound | yes |
+| `lines.without(\|line: Line\| line.item == command.item)` | the list without every element that satisfies the condition, the others in the order they were | yes |
+| `rack.tools.replacing(\|held: Tool\| held.id == command.tool, \|held: Tool\| Tool { id: held.id, rate: command.rate })` | the list with every element that satisfies the condition replaced by what the second closure gives of it, an element of the same list; the others as they were, in the same order | yes |
+
+What an invariant needs most of the two is proved in the frame once, and a command that writes
+either uses it in its proof that each event lands (`list::group_list`): the list without some
+elements, or with some replaced, holds no more than the list did, so a list within its bound stays
+within it and `count` does not grow; and what `all` said of the list it still says of the list
+without some elements. Of the list with some replaced it still says it when what replaces an
+element satisfies the condition too, which Verus sees from the decision (the tool hire's
+`Reprice` rejects a rate over the limit), or a proof by hand calls
+`List::lemma_replacing_keeps_all`. An arrow does not take a closure yet: the decision gives the
+new list to its event, as the tool hire's `Withdraw` does (`BACKLOG.md`).
 
 ### What a domain cannot hold
 
