@@ -4,8 +4,9 @@
 //!
 //! It shares with billing the values of `pair-values` and nothing else. What it wants of billing
 //! leaves as a request (`AskCharge`), and billing's answer arrives as a command of its own
-//! (`RecordCharge`), sent by the system that delivers it. That delivery is not built, and nothing
-//! is proved of the two contexts together: each is proved alone.
+//! (`RecordCharge`), sent by the system that delivers it, which the request names after `answered
+//! by`. That delivery is not built, and nothing is proved of the two contexts together: each is
+//! proved alone.
 
 use pair_values::{CustomerId, Money, OrderId};
 #[cfg(verus_only)]
@@ -160,9 +161,9 @@ bounded_context! {
 
     requests {
         /// Ask billing to charge the customer the sum of the order.
-        AskCharge(OrderId, CustomerId, Money),
+        AskCharge(OrderId, CustomerId, Money), answered by RecordCharge;
         /// Tell the customer that the order is cancelled, since billing declined the charge.
-        TellCancelled(OrderId),
+        TellCancelled(OrderId), answered by nothing;
     }
 
     waiting {

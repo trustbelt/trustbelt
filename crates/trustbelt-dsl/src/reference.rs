@@ -105,7 +105,7 @@ bounded_context! {
 
     requests {
         /// Say that the item is placed.
-        TellPlaced(ItemId),
+        TellPlaced(ItemId), answered by nothing;
     }
 
     waiting: none,

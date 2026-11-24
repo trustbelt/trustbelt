@@ -16,7 +16,7 @@ use syn::{Expr, Ident};
 use crate::aggregate::Aggregate;
 use crate::bounded_context::{
     ActorDecl, CommandDecl, ContextValue, Declaring, Held, Idle, Invariant, Kind, Part, Policies,
-    Said, SentBy, Table, Then, Wait,
+    Request, Said, SentBy, Table, Then, Wait,
 };
 use crate::command::Command;
 use crate::document::Block;
@@ -41,7 +41,7 @@ pub const DEFERRALS: [&str; 2] = ["HotAggregate", "UnboundedFanOut"];
 struct Piece<'a> {
     block: usize,
     commands: &'a [CommandDecl],
-    requests: &'a [(Vec<syn::Attribute>, Ident, Vec<syn::Type>)],
+    requests: &'a [Request],
     waiting: &'a [Wait],
     idle: &'a [Idle],
     /// How each field of the entries is written, with its word: where `waiting` stands.
@@ -87,7 +87,7 @@ impl Context<'_> {
         self.pieces
             .iter()
             .flat_map(|p| p.requests.iter())
-            .map(|(_, request, types)| (request, types.len()))
+            .map(|request| (&request.name, request.types.len()))
     }
 
     fn waits(&self) -> impl Iterator<Item = &Wait> {

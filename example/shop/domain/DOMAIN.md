@@ -37,13 +37,13 @@ What the shop holds:
 | `orders` | Order | `OrderId` |
 | `parcels` | Parcel | `OrderId` |
 
-What the shop asks of the outside (`requests`):
+What the shop asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
-| Request | What it asks | Carries |
-|---|---|---|
-| Ask payment | Ask for a payment of the order. | `OrderId` |
-| Ship | Ship the paid order's parcel, of so many items, to its address. | `OrderId`, `Address`, `Quantity` |
-| Tell closed | Say that the order is closed, unpaid. | `OrderId` |
+| Request | What it asks | Carries | Answered by |
+|---|---|---|---|
+| Ask payment | Ask for a payment of the order. | `OrderId` | Record payment |
+| Ship | Ship the paid order's parcel, of so many items, to its address. | `OrderId`, `Address`, `Quantity` | nothing |
+| Tell closed | Say that the order is closed, unpaid. | `OrderId` | nothing |
 
 What each state waits for, and the requests that bring the answer (`waiting`). The actor of a command is told what the aggregate it was sent to then waits for, and every event that leaves an aggregate in such a state sends the requests of its row. Every state but the initial and the terminal ones is named here, with what it waits for or with nothing; an initial or a terminal state waits for nothing.
 

@@ -4,8 +4,9 @@
 //! It shares with ordering the values of `pair-values` and nothing else. Ordering's request to
 //! charge arrives as billing's command `Charge`, sent by the system that delivers it, and billing
 //! answers with a request of its own (`TellCharged`, `TellDeclined`), which that system delivers
-//! to ordering as `RecordCharge`. That delivery is not built, and nothing is proved of the two
-//! contexts together: each is proved alone.
+//! to ordering as `RecordCharge`; nothing comes back to billing, so each is `answered by nothing`.
+//! That delivery is not built, and nothing is proved of the two contexts together: each is proved
+//! alone.
 
 #[cfg(verus_only)]
 use pair_values::within_limit;
@@ -123,9 +124,9 @@ bounded_context! {
 
     requests {
         /// Tell ordering that the order is charged.
-        TellCharged(OrderId),
+        TellCharged(OrderId), answered by nothing;
         /// Tell ordering that the charge of the order is declined.
-        TellDeclined(OrderId),
+        TellDeclined(OrderId), answered by nothing;
     }
 
     waiting {

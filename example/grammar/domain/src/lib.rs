@@ -475,11 +475,11 @@ bounded_context! {
 
     requests {
         /// Wake the booking on this day, to expire it if it still waits.
-        WakeOn(BookingId, Day),
+        WakeOn(BookingId, Day), answered by Expire;
         /// Hand the tool over to the member.
-        HandOver(BookingId),
+        HandOver(BookingId), answered by nothing;
         /// Tell the member the booking expired.
-        TellExpired(BookingId),
+        TellExpired(BookingId), answered by nothing;
     }
 
     waiting {

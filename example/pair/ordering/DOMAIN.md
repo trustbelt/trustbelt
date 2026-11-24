@@ -37,12 +37,12 @@ What the ordering holds:
 | `orders` | Order | `OrderId` |
 | `deliveries` | Delivery | `OrderId` |
 
-What the ordering asks of the outside (`requests`):
+What the ordering asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
-| Request | What it asks | Carries |
-|---|---|---|
-| Ask charge | Ask billing to charge the customer the sum of the order. | `OrderId`, `CustomerId`, `Money` |
-| Tell cancelled | Tell the customer that the order is cancelled, since billing declined the charge. | `OrderId` |
+| Request | What it asks | Carries | Answered by |
+|---|---|---|---|
+| Ask charge | Ask billing to charge the customer the sum of the order. | `OrderId`, `CustomerId`, `Money` | Record charge |
+| Tell cancelled | Tell the customer that the order is cancelled, since billing declined the charge. | `OrderId` | nothing |
 
 What each state waits for, and the requests that bring the answer (`waiting`). The actor of a command is told what the aggregate it was sent to then waits for, and every event that leaves an aggregate in such a state sends the requests of its row. Every state but the initial and the terminal ones is named here, with what it waits for or with nothing; an initial or a terminal state waits for nothing.
 

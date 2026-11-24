@@ -476,7 +476,7 @@ fn aggregate_refuses_a_field_left_out_and_names_it_with_an_example() {
 /// without its mark, or with the other one, is refused with the entry written with its mark.
 #[test]
 fn every_entry_ends_with_its_one_mark() {
-    let cases: [(Expand, String, &str); 6] = [
+    let cases: [(Expand, String, &str); 7] = [
         (
             crate::expand_aggregate,
             AGGREGATE.replace(
@@ -512,6 +512,14 @@ fn every_entry_ends_with_its_one_mark() {
                 "        },\n        Parcel(id) {",
             ),
             "an entry that ends in braces ends there, as `events { .. }` does: delete this mark",
+        ),
+        (
+            crate::expand_bounded_context,
+            CONTEXT.replace(
+                "Ship(OrderId), answered by nothing;",
+                "Ship(OrderId), answered by nothing,",
+            ),
+            "a `;` ends this entry, not a `,`: write `Ship(OrderId), answered by nothing;`",
         ),
     ];
     for (expand, text, message) in cases {
@@ -820,9 +828,9 @@ const CONTEXT: &str = r#"
     }
     requests {
         /// Ask for a payment.
-        AskPayment(OrderId),
+        AskPayment(OrderId), answered by RecordPayment;
         /// Ship.
-        Ship(OrderId),
+        Ship(OrderId), answered by nothing;
     }
     waiting {
         Order(id) {
@@ -883,6 +891,10 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "open spec fn awaited(&self, routed: &External) -> Option<Awaited> { match *routed { External::RecordPayment(id, _) => if self.orders.contains_key(id) { let found = self.orders[id]; if found is Open { let id = id; Some(Awaited::Payment(id)) } else { None } } else { None },",
             "open spec fn asked_for(&self, happened: DomainEvent) -> Seq<Request> { match happened { DomainEvent::Order(id, _) => if self.orders.contains_key(id) { let found = self.orders[id]; if found is Open { let id = id; seq![Request::AskPayment(id)] } else { Seq::empty() } } else { Seq::empty() }, DomainEvent::Parcel(_, _) => Seq::empty(), } }",
             "fn awaiting(&self, routed: &External) -> (waiting: Option<Awaited>) { match *routed { External::RecordPayment(id, _) => match self.orders.get(&id) { Some(found) => { let found = *found; if let Order::Open { .. } = found { let id = id; Some(Awaited::Payment(id)) } else { None } } None => None, },",
+            // `answers` is what `requests` says answers each request, a `match` with an arm for
+            // each, and `answering` is its code.
+            "open spec fn answers(request: Request, routed: External) -> bool { match request { Request::AskPayment(..) => (routed is RecordPayment), Request::Ship(..) => false, } }",
+            "fn answering(request: &Request, routed: &External) -> (answers: bool) { match *request { Request::AskPayment(..) => matches!(*routed, External::RecordPayment(..)), Request::Ship(..) => false, } }",
             // The frame's obligation that every event that leaves an order open asks for a
             // payment, asserted at the row of each event.
             "reveal_with_fuel(::trustbelt_domain::context::sends, 3);",
@@ -2484,7 +2496,7 @@ const HIRE: &str = r#"
     }
     requests {
         /// Hand over.
-        HandOver(BookingId),
+        HandOver(BookingId), answered by nothing;
     }
     waiting: none,
     policies {
@@ -2709,7 +2721,7 @@ const LEDGER: &str = r#"
     }
     requests {
         /// Tell.
-        Tell(LoanId),
+        Tell(LoanId), answered by Repay;
     }
     waiting {
         Loan(id) {
@@ -3314,8 +3326,8 @@ fn a_name_written_twice_in_a_list_is_refused_at_the_second() {
         (
             crate::expand_bounded_context,
             CONTEXT.replace(
-                "        Ship(OrderId),\n",
-                "        Ship(OrderId),\n        /// Ship.\n        Ship(OrderId),\n",
+                "        Ship(OrderId), answered by nothing;\n",
+                "        Ship(OrderId), answered by nothing;\n        /// Ship.\n        Ship(OrderId), answered by nothing;\n",
             ),
             "`Ship` is written twice in `requests`",
         ),
@@ -3407,6 +3419,76 @@ fn a_name_written_twice_in_a_list_is_refused_at_the_second() {
     ];
     for (expand, text, message) in cases {
         says(&refused(expand, &text), &[message, twice]);
+    }
+}
+
+/// A request says what answers it, always: external commands of the context, joined by `|` and
+/// each named once, or `nothing`; and a row of `waiting` is not asked by a request nothing
+/// answers. Each is refused at the author's text, with what to write.
+#[test]
+fn a_request_says_which_external_commands_answer_it_or_nothing() {
+    let asks = "AskPayment(OrderId), answered by RecordPayment;";
+    assert!(CONTEXT.contains(asks), "the shop's context holds its request");
+    let decided = "It is a decision, so it is always written";
+    let cases: [(&str, &[&str]); 9] = [
+        (
+            "AskPayment(OrderId),",
+            &[
+                "say what answers `AskPayment`, after the types it holds: `, answered by RecordPayment;`, or `, answered by nothing;`",
+                decided,
+                "TellClosed(OrderId), answered by nothing;",
+            ],
+        ),
+        (
+            "AskPayment(OrderId);",
+            &["say what answers `AskPayment`", decided],
+        ),
+        (
+            "AskPayment(OrderId), answered RecordPayment;",
+            &["say what answers `AskPayment`"],
+        ),
+        (
+            "AskPayment(OrderId), answered by;",
+            &["name the external commands that answer `AskPayment` after `answered by`"],
+        ),
+        (
+            "AskPayment(OrderId), answered by RecordPayment | RecordPayment;",
+            &["`RecordPayment` is named twice after `answered by` of `AskPayment`: name each command that answers it once"],
+        ),
+        (
+            "AskPayment(OrderId), answered by RecordPayment, Pack;",
+            &["the commands that answer `AskPayment` are joined by `|`, as `sent by` joins its actors: `answered by RecordPayment | ..;`"],
+        ),
+        (
+            "AskPayment(OrderId), answered by RecordRefund;",
+            &[
+                "`RecordRefund` is not a command of `Shop`: `answered by` names the external commands that may answer `AskPayment`",
+                "its one external command is `RecordPayment`, or write `answered by nothing`",
+            ],
+        ),
+        (
+            "AskPayment(OrderId), answered by Pack;",
+            &[
+                "`Pack` is an internal command of `Shop`, which only a reaction issues: an answer to `AskPayment` comes back from the outside, as an external command",
+                "its one external command is `RecordPayment`",
+            ],
+        ),
+        (
+            "AskPayment(OrderId), answered by nothing;",
+            &[
+                "`AskPayment` is answered by nothing, and the row of `Payment` in `waiting` is asked by it",
+                "a state cannot wait for what a request brings when nothing answers the request",
+            ],
+        ),
+    ];
+    for (written, said) in cases {
+        says(
+            &refused(
+                crate::expand_bounded_context,
+                &CONTEXT.replace(asks, written),
+            ),
+            said,
+        );
     }
 }
 
@@ -3809,9 +3891,9 @@ const DECLARING: &str = r#"
     }
     requests {
         /// Ask for a payment.
-        AskPayment(OrderId),
+        AskPayment(OrderId), answered by RecordPayment;
         /// Ship.
-        Ship(OrderId),
+        Ship(OrderId), answered by nothing;
     }
     invariants {
         /// Paid orders are packed.
@@ -4073,7 +4155,7 @@ fn context_takes_none_for_each_field_it_holds_nothing_in() {
     let out = becomes(
         crate::expand_bounded_context,
         &CONTEXT.replace(
-            "    requests {\n        /// Ask for a payment.\n        AskPayment(OrderId),\n        /// Ship.\n        Ship(OrderId),\n    }\n",
+            "    requests {\n        /// Ask for a payment.\n        AskPayment(OrderId), answered by RecordPayment;\n        /// Ship.\n        Ship(OrderId), answered by nothing;\n    }\n",
             "    requests: none,\n",
         )
         .replace(
@@ -4998,7 +5080,7 @@ const MARKED_CONTEXT: &str = r#"
     }
     requests {
         /// Hand over.
-        HandOver(BookingId),
+        HandOver(BookingId), answered by Collect;
     }
     waiting {
         Booking(id) {
@@ -5061,7 +5143,7 @@ const MARKED_DECLARING: &str = r#"
     }
     requests {
         /// Hand over.
-        HandOver(BookingId),
+        HandOver(BookingId), answered by Collect;
     }
     invariants {
         /// Bookings.

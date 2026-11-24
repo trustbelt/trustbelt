@@ -134,8 +134,8 @@ const COMMANDS: Field = Field {
 };
 const REQUESTS: Field = Field {
     key: "requests",
-    decides: "what the context asks of the outside, or `none`",
-    example: "requests { TellClosed(OrderId), }",
+    decides: "what the context asks of the outside, each with the external commands that may answer it after `answered by`, or `nothing`; or `none`",
+    example: "requests { AskPayment(OrderId), answered by RecordPayment; TellClosed(OrderId), answered by nothing; }",
 };
 const WAITING: Field = Field {
     key: "waiting",
@@ -201,8 +201,19 @@ pub(crate) enum Kind {
     Internal,
 }
 
-/// A name with its doc comments and the types it holds: a request.
-type Named = (Vec<Attribute>, Ident, Vec<Type>);
+/// A request: what the context asks of the outside, with its doc comments, the types it holds,
+/// and the external commands that may answer it, after `answered by`; none where it says
+/// `nothing`. `AskPayment(OrderId), answered by RecordPayment;`
+#[derive(Clone)]
+pub(crate) struct Request {
+    pub(crate) docs: Vec<Attribute>,
+    pub(crate) name: Ident,
+    pub(crate) types: Vec<Type>,
+    pub(crate) answered_by: Vec<Ident>,
+}
+
+/// The requests of the shop as an author writes them, for the messages.
+pub(crate) const REQUESTS_EXAMPLE: &str = "requests {\n        /// Ask for a payment of the order.\n        AskPayment(OrderId), answered by RecordPayment;\n        /// Say that the order is closed, unpaid.\n        TellClosed(OrderId), answered by nothing;\n    }";
 
 /// One row of `waiting`: what a state waits for, in the group of its aggregate.
 /// `Order(id) { Open => Payment(id: OrderId), asked by AskPayment(id); }`
@@ -1290,7 +1301,7 @@ pub(crate) struct BoundedContext {
     pub(crate) tables: Vec<Table>,
     pub(crate) actors: Vec<ActorDecl>,
     pub(crate) commands: Vec<CommandDecl>,
-    pub(crate) requests: Vec<Named>,
+    pub(crate) requests: Vec<Request>,
     pub(crate) waiting: Vec<Wait>,
     /// The rows of `waiting` of states that wait for nothing.
     pub(crate) idle: Vec<Idle>,
@@ -1298,8 +1309,9 @@ pub(crate) struct BoundedContext {
     pub(crate) invariants: Vec<Invariant>,
 }
 
-/// The body of `requests`.
-fn requests_of(input: ParseStream<'_>) -> syn::Result<Vec<Named>> {
+/// The body of `requests`: each request with the types it holds, then `answered by` and the
+/// external commands that may answer it, or `nothing`.
+fn requests_of(input: ParseStream<'_>) -> syn::Result<Vec<Request>> {
     named_types(input, "the request")
 }
 
@@ -1517,14 +1529,10 @@ fn wait_of(input: ParseStream<'_>, aggregate: &Ident, key: &Ident) -> syn::Resul
     }))
 }
 
-/// Names with the types they hold, `AskPayment(OrderId)`: `what` says what each is, as in "the
-/// request".
-fn named_types(input: ParseStream<'_>, what: &str) -> syn::Result<Vec<Named>> {
-    let place = Place::new(
-        "bounded_context",
-        "in `requests`",
-        "requests { AskPayment(OrderId), TellClosed(OrderId), }",
-    );
+/// Requests with the types they hold and what answers each, `AskPayment(OrderId), answered by
+/// RecordPayment;`: `what` says what each is, as in "the request".
+fn named_types(input: ParseStream<'_>, what: &str) -> syn::Result<Vec<Request>> {
+    let place = Place::new("bounded_context", "in `requests`", REQUESTS_EXAMPLE);
     place.group(
         input,
         Delimiter::Brace,
@@ -1541,10 +1549,7 @@ fn named_types(input: ParseStream<'_>, what: &str) -> syn::Result<Vec<Named>> {
         if inside.peek(syn::token::Paren) {
             let held;
             syn::parenthesized!(held in inside);
-            let types_at = place.at(
-                format!("in the types `{name}` holds"),
-                "requests { AskPayment(OrderId), TellClosed(OrderId), }",
-            );
+            let types_at = place.at(format!("in the types `{name}` holds"), REQUESTS_EXAMPLE);
             while !held.is_empty() {
                 let ty = types_at.ty(&held)?;
                 named_type(&ty, |bare, kind| {
@@ -1561,10 +1566,93 @@ fn named_types(input: ParseStream<'_>, what: &str) -> syn::Result<Vec<Named>> {
                 }
             }
         }
-        out.push((docs, name, types));
-        end_of_entry(&inside, begin, Ends::Comma)?;
+        let answered_by = answered_by(&inside, &name)?;
+        out.push(Request {
+            docs,
+            name,
+            types,
+            answered_by,
+        });
+        end_of_entry(&inside, begin, Ends::Semicolon)?;
     }
     Ok(out)
+}
+
+/// What answers the request `name`, after the types it holds: `, answered by RecordPayment`,
+/// several joined by `|`, or `, answered by nothing`. It is a decision, so it is always written.
+fn answered_by(input: ParseStream<'_>, name: &Ident) -> syn::Result<Vec<Ident>> {
+    let form = |what: &str| {
+        format!(
+            "{what}. A request says which external commands of the context may answer it, what \
+             comes back from the outside, after `answered by`, several joined by `|`; or \
+             `answered by nothing`, where nothing comes back. It is a decision, so it is always \
+             written:\n    {REQUESTS_EXAMPLE}"
+        )
+    };
+    let wanted = form(&format!(
+        "say what answers `{name}`, after the types it holds: `, answered by RecordPayment;`, \
+         or `, answered by nothing;`"
+    ));
+    if !is_answered(input) {
+        return Err(crate::fields::here(input, wanted));
+    }
+    let _comma: Token![,] = input.parse()?;
+    word(input, "answered", &wanted)?;
+    let by = word(input, "by", &wanted)?;
+    if is_word(input, "nothing") {
+        let _nothing: Ident = input.parse()?;
+        return Ok(Vec::new());
+    }
+    let named = form(&format!(
+        "name the external commands that answer `{name}` after `answered by`, as `answered by \
+         RecordPayment`, or write `answered by nothing`"
+    ));
+    let mut answers: Vec<Ident> = Vec::new();
+    loop {
+        if input.fork().parse::<Ident>().is_err() {
+            return Err(if answers.is_empty() {
+                syn::Error::new(by.span(), &named)
+            } else {
+                crate::fields::here(input, &named)
+            });
+        }
+        let command: Ident = input.parse()?;
+        if answers.contains(&command) {
+            return Err(syn::Error::new(
+                command.span(),
+                format!(
+                    "`{command}` is named twice after `answered by` of `{name}`: name each \
+                     command that answers it once, as `answered by RecordPayment | RecordRefund`"
+                ),
+            ));
+        }
+        answers.push(command);
+        if input.peek(Token![|]) {
+            let _bar: Token![|] = input.parse()?;
+        } else if input.peek(Token![,]) && input.peek2(Ident) && !input.peek3(syn::token::Paren) {
+            // `answered by A, B`, as `asked by` joins its requests.
+            return Err(crate::fields::here(
+                input,
+                format!(
+                    "the commands that answer `{name}` are joined by `|`, as `sent by` joins its \
+                     actors: `answered by {} | ..;`",
+                    answers
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                ),
+            ));
+        } else {
+            return Ok(answers);
+        }
+    }
+}
+
+/// Whether `, answered` follows.
+fn is_answered(input: ParseStream<'_>) -> bool {
+    let ahead = input.fork();
+    ahead.parse::<Token![,]>().is_ok() && is_word(&ahead, "answered")
 }
 
 /// The name of a command, its key and the command itself: `Pack(id)`, or `Post { .. }` for a
@@ -2801,7 +2889,7 @@ fn parts_of(input: ParseStream<'_>) -> syn::Result<Vec<syn::Path>> {
 #[derive(Clone)]
 pub(crate) struct Entries {
     pub(crate) commands: Vec<CommandDecl>,
-    pub(crate) requests: Vec<Named>,
+    pub(crate) requests: Vec<Request>,
     pub(crate) waiting: Vec<Wait>,
     /// The rows of `waiting` of states that wait for nothing.
     pub(crate) idle: Vec<Idle>,
@@ -4092,17 +4180,17 @@ impl BoundedContext {
 /// Refuses a request, a thing waited for or an invariant without a doc comment. A row of
 /// `commands` has one where it states a fact, which its parser holds.
 fn entries_documented(
-    requests: &[Named],
+    requests: &[Request],
     waiting: &[Wait],
     invariants: &[Invariant],
 ) -> syn::Result<()> {
-    for (docs, request, _) in requests {
+    for request in requests {
         documented(
-            docs,
-            request,
+            &request.docs,
+            &request.name,
             "bounded_context",
             "the request",
-            "/// Say that the order is closed, unpaid.\n    TellClosed(OrderId),",
+            "/// Say that the order is closed, unpaid.\n    TellClosed(OrderId), answered by nothing;",
         )?;
     }
     for wait in waiting {
@@ -4283,6 +4371,81 @@ fn issued_of_its_kind(then: &Then, declared: &CommandDecl) -> syn::Result<()> {
     }
 }
 
+/// Refuses a name after `answered by` that is not an external command of the context: an answer
+/// comes back from the outside, so it is a command that may start a chain, not one only a
+/// reaction issues.
+fn answers_of_context(context: &BoundedContext) -> syn::Result<()> {
+    let externals = || {
+        context
+            .commands
+            .iter()
+            .filter(|c| c.kind == Kind::External)
+            .map(|c| format!("`{}`", c.name))
+            .collect::<Vec<_>>()
+    };
+    let choices = || match externals().as_slice() {
+        [] => "and it has no external command, so write `answered by nothing`".to_string(),
+        [one] => format!("its one external command is {one}, or write `answered by nothing`"),
+        [init @ .., last] => format!(
+            "its external commands are {} and {last}, or write `answered by nothing`",
+            init.join(", ")
+        ),
+    };
+    for request in &context.requests {
+        let of = &request.name;
+        for answer in &request.answered_by {
+            match context.commands.iter().find(|c| c.name == *answer) {
+                None => {
+                    return Err(syn::Error::new(
+                        answer.span(),
+                        format!(
+                            "`{answer}` is not a command of `{}`: `answered by` names the \
+                             external commands that may answer `{of}`; {}",
+                            context.name,
+                            choices()
+                        ),
+                    ));
+                }
+                Some(routed) if routed.kind == Kind::Internal => {
+                    return Err(syn::Error::new(
+                        answer.span(),
+                        format!(
+                            "`{answer}` is an internal command of `{}`, which only a reaction \
+                             issues: an answer to `{of}` comes back from the outside, as an \
+                             external command; {}",
+                            context.name,
+                            choices()
+                        ),
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a request a row of `waiting` is asked by that nothing answers: a state cannot wait for
+/// what a request brings when no command brings it back.
+fn answered_for_a_wait(context: &BoundedContext, request: &Ident, name: &Ident) -> syn::Result<()> {
+    let Some(declared) = context.requests.iter().find(|r| r.name == *request) else {
+        return Ok(());
+    };
+    if declared.answered_by.is_empty() {
+        return Err(syn::Error::new(
+            request.span(),
+            format!(
+                "`{request}` is answered by nothing, and the row of `{name}` in `waiting` is \
+                 asked by it: a state cannot wait for what a request brings when nothing answers \
+                 the request. Ask the row by a request a command answers, or say in `requests` \
+                 which external command answers `{request}`, as `AskPayment(OrderId), answered \
+                 by RecordPayment;`"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Refuses a request a row of `policies` sends that `requests` does not declare, or with another
 /// number of values than the types it holds.
 fn issued_request(
@@ -4290,12 +4453,13 @@ fn issued_request(
     request: &Ident,
     arguments: &TokenStream,
 ) -> syn::Result<()> {
-    let Some((_, _, types)) = context.requests.iter().find(|(_, r, _)| r == request) else {
+    let Some(Request { types, .. }) = context.requests.iter().find(|r| r.name == *request) else {
         return Err(syn::Error::new(
             request.span(),
             format!(
                 "`{request}` is not a request of `{}`: `outside` sends one of {}, or declare it \
-                 in `requests` with a doc comment, `/// What it asks.\n    {request}(OrderId),`",
+                 in `requests` with a doc comment, `/// What it asks.\n    {request}(OrderId), \
+                 answered by nothing;`",
                 context.name,
                 if context.requests.is_empty() {
                     "its requests, and it declares none".to_string()
@@ -4303,7 +4467,7 @@ fn issued_request(
                     context
                         .requests
                         .iter()
-                        .map(|(_, r, _)| format!("`{r}`"))
+                        .map(|r| format!("`{}`", r.name))
                         .collect::<Vec<_>>()
                         .join(", ")
                 }
@@ -4466,17 +4630,19 @@ fn wait_rest(context: &BoundedContext, wait: &Wait) -> syn::Result<()> {
         ));
     }
     for (request, _) in &wait.asked {
-        if !context.requests.iter().any(|(_, r, _)| r == request) {
+        if !context.requests.iter().any(|r| r.name == *request) {
             return Err(syn::Error::new(
                 request.span(),
                 format!(
                     "`{request}` is not a request of `{}`: `asked by` names what the context \
                      sends out to bring what `{name}` waits for, a request of `requests`; declare \
-                     it there with a doc comment, `/// What it asks.\n    {request}(OrderId),`",
+                     it there with a doc comment and what answers it, `/// What it asks.\n    \
+                     {request}(OrderId), answered by RecordPayment;`",
                     context.name
                 ),
             ));
         }
+        answered_for_a_wait(context, request, name)?;
     }
     Ok(())
 }
@@ -4680,7 +4846,8 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         }
         permit_of(&context, routed)?;
     }
-    once(context.requests.iter().map(|(_, r, _)| r), "`requests`")?;
+    once(context.requests.iter().map(|r| &r.name), "`requests`")?;
+    answers_of_context(&context)?;
     once(context.waiting.iter().map(|w| &w.name), "`waiting`")?;
     for wait in &context.waiting {
         wait_of_context(&context, wait)?;
@@ -4859,8 +5026,9 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             }
         });
     }
-    let requests = context.requests.iter().map(|(d, r, types)| {
-        let types = types_list(types);
+    let requests = context.requests.iter().map(|request| {
+        let (d, r) = (&request.docs, &request.name);
+        let types = types_list(&request.types);
         quote! { #(#d)* #r #types }
     });
     let waiting_variants: Vec<TokenStream> = context
@@ -5906,6 +6074,46 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         }
     }
 
+    // What answers each request: a `match` over the requests, an arm for each, which holds for
+    // the kinds of command its row names after `answered by` and is `false` where it says
+    // `nothing`. Each arm names only its own answers, so it does not grow with the commands.
+    let the_request = crate::fields::own("request");
+    let mut answers = Vec::new();
+    let mut answering = Vec::new();
+    for request in &context.requests {
+        let r = &request.name;
+        let pattern = if request.types.is_empty() {
+            quote_spanned! {r.span()=> Request::#r }
+        } else {
+            quote_spanned! {r.span()=> Request::#r(..) }
+        };
+        if request.answered_by.is_empty() {
+            answers.push(quote_spanned! {r.span()=> #pattern => false });
+            answering.push(quote_spanned! {r.span()=> #pattern => false });
+            continue;
+        }
+        let kinds = request
+            .answered_by
+            .iter()
+            .map(|a| quote_spanned! {a.span()=> (#the_routed is #a) });
+        answers.push(quote_spanned! {r.span()=> #pattern => #(#kinds)||* });
+        let patterns = request
+            .answered_by
+            .iter()
+            .map(|a| quote_spanned! {a.span()=> External::#a(..) });
+        answering
+            .push(quote_spanned! {r.span()=> #pattern => matches!(*#the_routed, #(#patterns)|*) });
+    }
+    // A context that asks nothing of the outside has nothing to answer.
+    let (answers_body, answering_body) = if context.requests.is_empty() {
+        (quote! { false }, quote! { false })
+    } else {
+        (
+            quote! { match #the_request { #(#answers,)* } },
+            quote! { match *#the_request { #(#answering,)* } },
+        )
+    };
+
     // The requests each event leaves owed: what the aggregate it happened to now waits for, and
     // the requests its row is asked by.
     let mut asked_for = Vec::new();
@@ -6662,6 +6870,10 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     match *#the_routed { #(#permitted,)* }
                 }
 
+                open spec fn answers(#the_request: Request, #the_routed: External) -> bool {
+                    #answers_body
+                }
+
                 open spec fn awaited(&self, #the_routed: &External) -> Option<Awaited> {
                     match *#the_routed { #(#awaited,)* }
                 }
@@ -6797,6 +7009,10 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
 
                 fn permits(#the_actor: &Actor, #the_routed: &External) -> (permitted: bool) {
                     match *#the_routed { #(#permits,)* }
+                }
+
+                fn answering(#the_request: &Request, #the_routed: &External) -> (answers: bool) {
+                    #answering_body
                 }
 
                 fn awaiting(&self, #the_routed: &External) -> (waiting: Option<Awaited>) {

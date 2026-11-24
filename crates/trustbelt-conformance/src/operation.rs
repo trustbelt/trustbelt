@@ -77,6 +77,12 @@ pub enum Operation<Actor, External> {
         past: u8,
         call: Call<Actor, External>,
     },
+    /// A delivered request is answered through `answer` with a command drawn as an actor's: one
+    /// that does not answer the request is refused (`NotAnAnswer`).
+    Misanswer {
+        pick: usize,
+        call: Call<Actor, External>,
+    },
 }
 
 /// An operation of the run of the domain `M`.
@@ -156,6 +162,8 @@ impl<M: Model> ReferenceStateMachine for Generation<M> {
         let deliver_beyond = (0_u8..3).prop_map(|past| Operation::DeliverBeyond { past });
         let answer_beyond = (0_u8..3, M::draw(&state.domain))
             .prop_map(|(past, call)| Operation::AnswerBeyond { past, call });
+        let misanswer = (any::<usize>(), M::draw(&state.domain))
+            .prop_map(|(pick, call)| Operation::Misanswer { pick, call });
         if state.used == 0 {
             return prop_oneof![
                 8 => send,
@@ -164,6 +172,7 @@ impl<M: Model> ReferenceStateMachine for Generation<M> {
                 1 => reserved,
                 1 => deliver_beyond,
                 1 => answer_beyond,
+                1 => misanswer,
             ]
             .boxed();
         }
@@ -183,6 +192,7 @@ impl<M: Model> ReferenceStateMachine for Generation<M> {
             1 => reserved,
             1 => deliver_beyond,
             1 => answer_beyond,
+            1 => misanswer,
         ]
         .boxed()
     }
@@ -213,6 +223,12 @@ impl<M: Model> ReferenceStateMachine for Generation<M> {
             | Operation::Deliver
             | Operation::DeliverBeyond { past: _ }
             | Operation::AnswerBeyond { past: _, call: _ } => {}
+            // A command that answers the request is carried out and may create what later
+            // commands aim at, as an answer does.
+            Operation::Misanswer { pick: _, call } => {
+                state.used += 1;
+                M::planned(&mut state.domain, call);
+            }
         }
         state
     }
@@ -234,7 +250,8 @@ impl<M: Model> ReferenceStateMachine for Generation<M> {
                 choice: _,
                 trouble: _,
             }
-            | Operation::AnswerBeyond { past: _, call: _ } => true,
+            | Operation::AnswerBeyond { past: _, call: _ }
+            | Operation::Misanswer { pick: _, call: _ } => true,
         }
     }
 }

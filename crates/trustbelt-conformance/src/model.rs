@@ -76,8 +76,10 @@ pub trait Model: 'static {
     /// What the generator learns from a command it drew.
     fn planned(plan: &mut Self::Plan, call: &Call<Self::Actor, Self::External>);
 
-    /// The answers the outside may give to a request; none when nothing answers it. The run picks
-    /// one.
+    /// The answers the outside may give to a request, each a command that answers it
+    /// (`BoundedContext::answers`, the request's `answered by`); none when nothing answers it, or
+    /// where the model draws no answer to it. The run picks one, and fails on one that does not
+    /// answer the request.
     fn answers(request: &Self::Request) -> Vec<Call<Self::Actor, Self::External>>;
 
     /// The kind of an external command, one of `KINDS`.

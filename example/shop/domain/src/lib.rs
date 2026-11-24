@@ -218,11 +218,11 @@ bounded_context! {
 
     requests {
         /// Ask for a payment of the order.
-        AskPayment(OrderId),
+        AskPayment(OrderId), answered by RecordPayment;
         /// Ship the paid order's parcel, of so many items, to its address.
-        Ship(OrderId, Address, Quantity),
+        Ship(OrderId, Address, Quantity), answered by nothing;
         /// Say that the order is closed, unpaid.
-        TellClosed(OrderId),
+        TellClosed(OrderId), answered by nothing;
     }
 
     waiting {

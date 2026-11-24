@@ -32,12 +32,12 @@ What the billing holds:
 | `bills` | Bill | `OrderId` |
 | `receipts` | Receipt | `OrderId` |
 
-What the billing asks of the outside (`requests`):
+What the billing asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
-| Request | What it asks | Carries |
-|---|---|---|
-| Tell charged | Tell ordering that the order is charged. | `OrderId` |
-| Tell declined | Tell ordering that the charge of the order is declined. | `OrderId` |
+| Request | What it asks | Carries | Answered by |
+|---|---|---|---|
+| Tell charged | Tell ordering that the order is charged. | `OrderId` | nothing |
+| Tell declined | Tell ordering that the charge of the order is declined. | `OrderId` | nothing |
 
 What each state waits for, and the requests that bring the answer (`waiting`). The actor of a command is told what the aggregate it was sent to then waits for, and every event that leaves an aggregate in such a state sends the requests of its row. Every state but the initial and the terminal ones is named here, with what it waits for or with nothing; an initial or a terminal state waits for nothing.
 
