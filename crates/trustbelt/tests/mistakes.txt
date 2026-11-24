@@ -71,7 +71,7 @@ value_objects: an operation that gives a bare integer
     `value_objects!` (line 17): `left` gives the bare type `u8`: an operation gives `bool` for a condition (`fn at_least_one(self) -> bool`), `nat` or `int` for a measure, a formula only (`fn count(self) -> nat`), or a value of `value_objects!` (`fn one_fewer(self) -> Attempts`, or a choice or a record of the block). Write one of these: `fn left(..) -> Attempts` gives a value of this number, `-> nat` a measure
 
 value_objects: an operation that can overflow
-    error: possible arithmetic underflow/overflow
+    error: `one_fewer` of `Attempts` can leave the `u8` it holds here: for some value it is given, `self - ONE` is a number a `u8` does not hold, and an operation's code counts in that integer; write the case at the edge, as the shop's `Attempts` does: `if self > NONE { self - ONE } else { self }`
 
 value_objects: a name a block takes (OrderEvent)
     `OrderEvent` is the choice `OrderEvent` of `value_objects!`, which `value_objects!` writes here, and `aggregate!` `Order` at example/shop/domain/src/lib.rs:68 takes this name: it writes the enum of the events of `Order` under it, at the top of the module, so rustc would report the name defined twice, at the block, with no word on why; give yours another name, or rename the aggregate `Order`. For example, the shop's `aggregate!` `Order` writes `OrderEvent` and `OrderInvariant`, and nothing else of the shop is called so

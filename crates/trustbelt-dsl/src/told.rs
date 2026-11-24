@@ -2,7 +2,8 @@
 //!
 //! A block writes the obligations an author's text can break as assertions at the line of the
 //! text they are about: the value `refuses` of a state, an arrow, an example, a row of `steps
-//! left` or of `policies`, a part of a scenario's ending. Each carries a message of its own in the words of the
+//! left` or of `policies`, a part of a scenario's ending, the arithmetic an operation of a number
+//! gives (that it stays inside its integer). Each carries a message of its own in the words of the
 //! block, Verus's `#[verifier::custom_err("..")]`, which Verus prints in place of its bare
 //! `assertion failed`, at the same line. The attribute is metadata: Verus proves the condition it
 //! stands on exactly as it would without it, and `--no-cheating` accepts it.

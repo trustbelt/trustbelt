@@ -1141,6 +1141,7 @@ fn number(
             },
             false,
         );
+        let code_body = &bounded(code_body, op, name, holds);
         let spec = crate::names::formula_of(op);
         let parameter_list = parameters.iter().map(|(p, ty)| quote! { #p: #ty });
         let parameter_list2 = parameter_list.clone();
@@ -1259,6 +1260,109 @@ fn number(
                 #order
             }
         }
+    }
+}
+
+/// The code of an operation of `own` with, at each `+`, `-` or `*` it gives directly (the whole
+/// body, or the result of a branch of `if`) between two numbers it reads (`self`, a parameter, a
+/// constant) or a number written, an assertion with its own message, at the author's operator,
+/// that the result stays inside the integer `own` holds: what Verus asks there, in its own words
+/// "possible arithmetic underflow/overflow". Arithmetic nested in a condition or in another
+/// operation is left to Verus.
+fn bounded(code: TokenStream, op: &Ident, own: &Ident, holds: &Type) -> TokenStream {
+    let Ok(mut block) = syn::parse2::<syn::Block>(quote! { { #code } }) else {
+        return code;
+    };
+    let Some(syn::Stmt::Expr(tail, None)) = block.stmts.last_mut() else {
+        return code;
+    };
+    given(tail, op, own, holds);
+    let stmts = &block.stmts;
+    quote! { #(#stmts)* }
+}
+
+/// The result an expression gives, with the assertion of `bounded` at each direct `+`, `-` or
+/// `*`.
+fn given(expr: &mut syn::Expr, op: &Ident, own: &Ident, holds: &Type) {
+    use syn::{BinOp, Expr};
+    match expr {
+        Expr::If(branch) => {
+            if let Some(syn::Stmt::Expr(tail, None)) = branch.then_branch.stmts.last_mut() {
+                given(tail, op, own, holds);
+            }
+            if let Some((_, otherwise)) = &mut branch.else_branch {
+                given(otherwise, op, own, holds);
+            }
+        }
+        Expr::Block(inner) => {
+            if let Some(syn::Stmt::Expr(tail, None)) = inner.block.stmts.last_mut() {
+                given(tail, op, own, holds);
+            }
+        }
+        Expr::Paren(paren) => given(&mut paren.expr, op, own, holds),
+        Expr::Binary(binary) => {
+            let (sign, span, example) = match binary.op {
+                BinOp::Sub(minus) => (
+                    "-",
+                    minus.span,
+                    "as the shop's `Attempts` does: `if self > NONE { self - ONE } else { self }`",
+                ),
+                BinOp::Add(plus) => (
+                    "+",
+                    plus.span,
+                    "as the shop's `Quantity` does: `if other <= MOST - self { self + other } \
+                     else { MOST }`",
+                ),
+                BinOp::Mul(star) => (
+                    "*",
+                    star.span,
+                    "where the product would pass the most it holds: a constant for that most and \
+                     a condition before the product, as the shop's `Quantity` does for a sum, `if \
+                     other <= MOST - self { self + other } else { MOST }`",
+                ),
+                _ => return,
+            };
+            let (Some(left), Some(right)) = (read(&binary.left), read(&binary.right)) else {
+                return;
+            };
+            let holds_text = quote! { #holds }.to_string();
+            let message = format!(
+                "`{op}` of `{own}` can leave the `{holds_text}` it holds here: for some value it is \
+                 given, `{left} {sign} {right}` is a number a `{holds_text}` does not hold, and an \
+                 operation's code counts in that integer; write the case at the edge, {example}"
+            );
+            let int = quote! { ::vstd::prelude::int };
+            let condition = quote! {
+                (#holds::MIN as #int) <= (#binary) && (#binary) <= (#holds::MAX as #int)
+            };
+            let assertion = crate::told::assert(span, &message, &condition);
+            *expr = syn::parse_quote_spanned! {span=> { #assertion #binary } };
+        }
+        _ => {}
+    }
+}
+
+/// A number an operation's code reads, as the author wrote it: `self` or a parameter (`self.0`,
+/// `(other.0 as u16)` in the code), a constant of its own (`Attempts::ONE.0`), or a number
+/// written. `None` for anything else.
+fn read(expr: &syn::Expr) -> Option<String> {
+    use syn::Expr;
+    match expr {
+        Expr::Lit(literal) => Some(quote! { #literal }.to_string()),
+        Expr::Paren(paren) => match &*paren.expr {
+            Expr::Cast(cast) => read(&cast.expr),
+            other => read(other),
+        },
+        Expr::Field(field) if matches!(&field.member, syn::Member::Unnamed(i) if i.index == 0) => {
+            let Expr::Path(path) = &*field.base else {
+                return None;
+            };
+            if path.qself.is_some() || path.path.segments.len() > 2 {
+                return None;
+            }
+            path.path.segments.last().map(|s| s.ident.to_string())
+        }
+        _ => None,
     }
 }
 

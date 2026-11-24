@@ -138,7 +138,7 @@ lemmas, and what Verus is told to read a context written out holds by constructi
 
 | You wrote | Verus points at | Verus says | It means | Do |
 |---|---|---|---|---|
-| an operation that can leave its integer (`self - ONE`) | the operation | `` possible arithmetic underflow/overflow `` | for some value the operation gives a number its integer does not hold (one fewer than none) | write the case at the edge, as the shop does: `if self > NONE { self - ONE } else { self }` (`BACKLOG.md`: no message of the block yet) |
+| an operation that can leave its integer (`self - ONE`) | the operator | `` `one_fewer` of `Attempts` can leave the `u8` it holds here: for some value it is given, `self - ONE` is a number a `u8` does not hold, and an operation's code counts in that integer; write the case at the edge, as the shop's `Attempts` does: `if self > NONE { self - ONE } else { self }` `` | for some value the operation gives a number its integer does not hold (one fewer than none) | write the case at the edge, as the shop does: `if self > NONE { self - ONE } else { self }`. The block says so where one `+`, `-` or `*` between two numbers is the whole body or the result of a branch; where the arithmetic stands in a condition or inside another expression, Verus says it in its own words, "possible arithmetic underflow/overflow", at the operator |
 | a list in example data longer than its bound | nothing: Verus reads the first elements and proves the rest of the crate on them | | the example states a list the domain cannot hold | the rule `literals` refuses it before Verus, in `check` and in `verify`: `` writes 11 elements, and `Lines` holds at most 10 `` |
 
 Each operation's code is proved to equal its formula (`ensures out == self.spec_..(..)`), and each

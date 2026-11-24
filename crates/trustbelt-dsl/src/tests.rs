@@ -201,7 +201,7 @@ fn value_objects_writes_each_operation_as_a_formula_and_as_code_proved_equal() {
             "pub fn more_than_one(self) -> (out: bool) ensures out == self.spec_more_than_one(), { self.0 > 1 }",
             "pub open spec fn spec_count(self) -> nat { ((self.0 as int)) as nat }",
             "Attempts((if (self.0 as int) > (Attempts::NONE.0 as int) { (self.0 as int) - 1 } else { (self.0 as int) }) as u8)",
-            "Attempts(if self.0 > Attempts::NONE.0 { self.0 - 1 } else { self.0 })",
+            "Attempts(if self.0 > Attempts::NONE.0 { { assert((u8::MIN as int) <= (self.0 - 1) && (self.0 - 1) <= (u8::MAX as int)); self.0 - 1 } } else { self.0 })",
             "impl ::trustbelt_domain::table::Key for Attempts",
             "pub enum Payment { Succeeded, Failed }",
         ],
@@ -2640,7 +2640,7 @@ fn value_objects_writes_a_record_a_choice_that_carries_values_and_an_operation_o
             // A parameter that is another number of the block is read as its number, in the
             // formula as an integer and in the code taken into this number's integer.
             "Total((if (amount.0 as int) <= 1000 - (self.0 as int) { (self.0 as int) + (amount.0 as int) } else { (self.0 as int) }) as u128)",
-            "Total(if (amount.0 as u128) <= 1000 - self.0 { self.0 + (amount.0 as u128) } else { self.0 })",
+            "Total(if (amount.0 as u128) <= 1000 - self.0 { { assert((u128::MIN as int) <= (self.0 + (amount.0 as u128)) && (self.0 + (amount.0 as u128)) <= (u128::MAX as int)); self.0 + (amount.0 as u128) } } else { self.0 })",
         ],
     );
 }
@@ -4657,7 +4657,7 @@ fn value_objects_writes_the_body_of_each_operation_in_its_formula_and_its_code()
         "pub fn lowered(self) -> (out: Score)",
         &[
             "ensures out == self.spec_lowered(),",
-            "Score(if self.0 > 43 { self.0 - 47 } else { self.0 })",
+            "Score(if self.0 > 43 { { assert((u16::MIN as int) <= (self.0 - 47) && (self.0 - 47) <= (u16::MAX as int)); self.0 - 47 } } else { self.0 })",
         ],
     );
     holds_in(
@@ -4672,9 +4672,44 @@ fn value_objects_writes_the_body_of_each_operation_in_its_formula_and_its_code()
         "pub fn raised_by(self, step: Step) -> (out: Score)",
         &[
             "ensures out == self.spec_raised_by(step),",
-            "Score(if (step.0 as u16) <= 53 - self.0 { self.0 + (step.0 as u16) } else { self.0 })",
+            "Score(if (step.0 as u16) <= 53 - self.0 { { assert((u16::MIN as int) <= (self.0 + (step.0 as u16)) && (self.0 + (step.0 as u16)) <= (u16::MAX as int)); self.0 + (step.0 as u16) } } else { self.0 })",
         ],
     );
+}
+
+/// The code of an operation asserts, at each `+`, `-` or `*` it gives directly, with a message of
+/// its own, that the result stays inside the integer the number holds: the whole body, and the
+/// result of a branch; arithmetic in a condition is left to Verus.
+#[test]
+fn value_objects_tells_where_an_operation_can_leave_its_integer() {
+    let out = told(
+        crate::expand_value_objects,
+        r#"
+        /// How many attempts to pay are left.
+        Attempts(u8) {
+            const ONE = 1;
+            const MOST = 9;
+            fn one_fewer(self) -> Attempts { self - ONE }
+            fn times(self, other: Steps) -> Attempts { if other <= MOST - self { self * other } else { MOST } }
+        }
+        /// Steps.
+        Steps(u16);
+        "#,
+    );
+    told_before(
+        &out,
+        "pub fn one_fewer(self) -> (out: Attempts)",
+        "`one_fewer` of `Attempts` can leave the `u8` it holds here: for some value it is given, `self - ONE` is a number a `u8` does not hold, and an operation's code counts in that integer; write the case at the edge, as the shop's `Attempts` does: `if self > NONE { self - ONE } else { self }`",
+        "assert((u8::MIN as int) <= (self.0 - Attempts::ONE.0) && (self.0 - Attempts::ONE.0) <= (u8::MAX as int));",
+    );
+    told_before(
+        &out,
+        "pub fn times(self, other: Steps) -> (out: Attempts)",
+        "`times` of `Attempts` can leave the `u8` it holds here: for some value it is given, `self * other` is a number a `u8` does not hold",
+        "assert((u8::MIN as int) <= (self.0 * (other.0 as u8)) && (self.0 * (other.0 as u8)) <= (u8::MAX as int));",
+    );
+    let times = function(&out, "pub fn times(self, other: Steps) -> (out: Attempts)");
+    assert_eq!(times.matches("assert(").count(), 1, "{times}");
 }
 
 /// An aggregate whose every place holds a text named for it.

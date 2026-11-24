@@ -87,10 +87,6 @@ half as often as at Dafny, and nobody has checked that a cheap agent can write t
    list needs a type and nothing says which. The maintainers decide: a place type named in the
    list's declaration, a frame type for a place that a value wraps, or operations that take an
    element and not a place.
-6. **A mistake nearly every author makes is told in Verus's words** (a row of
-   `crates/trustbelt/tests/matrix/mod.rs` marked `NotYet`): an operation of `value_objects!` that
-   can overflow (Verus's bare words, where the block could assert the bound). It is plain enough
-   to act on, and `docs/failures.md` says what to do; the block does not speak there yet.
 
 ## Medium: one user in ten, or more
 
@@ -210,6 +206,11 @@ The store, for whoever writes or runs one:
   Buyer(command.by) | PaymentProvider` in a context of those two actors lets every actor send the
   command, and is not refused with the advice to write `sent by anyone`, as a list of every actor
   without values is. (A field a permit compares is read by `decide` or the fact, the rule `known`.)
+- **Arithmetic of an operation that stands inside another expression is told in Verus's words.**
+  `value_objects!` asserts, with its own message, that one `+`, `-` or `*` between two numbers
+  stays inside its integer where it is the whole body or the result of a branch; `(self - ONE) *
+  TWO`, or `MOST - self` in a condition that can pass below 0, meets Verus's bare "possible
+  arithmetic underflow/overflow" at the operator.
 - **The frame does not verify quietly.** Verus warns of the derived `Clone` of `store::Reply` and
   of `store::Receipt` (it writes no specification of `clone` for either), and prints the triggers
   it chose for three quantifiers of `table.rs`.

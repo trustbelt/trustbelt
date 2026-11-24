@@ -632,7 +632,7 @@ pub static MISTAKES: &[Mistake] = &[
         gate: Gate::Verify(1),
         at: (SHOP, "", "fn one_fewer(self) -> Attempts { self - ONE }"),
         by: "error",
-        taught: Taught::NotYet,
+        taught: Taught::Yes,
     },
     Mistake {
         name: "value_objects: a name a block takes (OrderEvent)",
