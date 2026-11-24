@@ -8,7 +8,7 @@ use crate::coverage::{
     TURNED_AWAY_NOT_AN_ANSWER, TURNED_AWAY_NOT_PERMITTED, TURNED_AWAY_RESERVED, TURNED_AWAY_TAKEN,
     TURNED_AWAY_UNTRUE, UNTRUE_ON_A_REPEAT, carried,
 };
-use crate::model::{Call, Model};
+use crate::model::{Call, Model, WholeOf};
 use crate::operation::{Alongside, Generation, Operation, OperationOf, Trouble};
 use crate::port::{self, Between, Inspect, Misbehaving, Under};
 use core::fmt::Debug;
@@ -322,7 +322,8 @@ fn perform<M: Model, S>(
     step: &StepOf<M>,
 ) -> (DidOf<M>, Option<Delivered<M>>)
 where
-    S: Inspect<Working = M::Working>,
+    S: Inspect<Whole = WholeOf<M>>,
+    S::Working: Working<Context = M::Context>,
 {
     store.calm();
     let mut did = Did::nothing();
@@ -386,7 +387,8 @@ where
 /// What a store kept of a command, as the run compares it.
 fn kept<M: Model, S>(store: &mut S, id: CommandId) -> Option<KeptOf<M>>
 where
-    S: Inspect<Working = M::Working>,
+    S: Inspect<Whole = WholeOf<M>>,
+    S::Working: Working<Context = M::Context>,
 {
     port::replied(store, id).map(|receipt| (receipt.actor, receipt.routed, receipt.reply))
 }
@@ -394,14 +396,15 @@ where
 /// Reads everything a program can read of a store.
 fn read<M: Model, S>(store: &mut S, used: &[(Under, CallOf<M>)]) -> HoldsOf<M>
 where
-    S: Inspect<Working = M::Working>,
+    S: Inspect<Whole = WholeOf<M>>,
+    S::Working: Working<Context = M::Context>,
 {
     let mut journal = Vec::new();
     store.journal(&mut |happened| journal.push(format!("{happened:?}")));
     let mut later = Vec::new();
     store.later(&mut |put_off| later.push(format!("{put_off:?}")));
     Holds {
-        aggregates: M::seen(&port::aggregates(store)),
+        aggregates: M::seen(&store.whole()),
         replies: used
             .iter()
             .map(|(under, _)| kept::<M, S>(store, under.id()))
@@ -710,7 +713,8 @@ fn learn<M: Model>(
 /// request; `None` for any other step, and where no request stands at the place.
 fn answering<M: Model, S>(store: &mut S, step: &StepOf<M>) -> Option<bool>
 where
-    S: Inspect<Working = M::Working>,
+    S: Inspect<Whole = WholeOf<M>>,
+    S::Working: Working<Context = M::Context>,
 {
     match *step {
         Step::Execute {
@@ -759,7 +763,8 @@ fn case<M: Model, S>(
     coverage: &mut Coverage,
 ) -> Result<(), String>
 where
-    S: Inspect<Working = M::Working>,
+    S: Inspect<Whole = WholeOf<M>>,
+    S::Working: Working<Context = M::Context>,
 {
     let mut reference = Misbehaving::new(M::reference());
     let mut tested = Misbehaving::new(under_test());
@@ -803,9 +808,9 @@ fn seeded(seed: u64) -> [u8; 32] {
 /// of `M`, and compares after each operation everything a program can observe: what `execute` or
 /// `answer` answered and what the command carried out in between was answered, how many writes
 /// and attempts it asked for, how many units of work were left open, which place was delivered,
-/// the aggregates as a unit of work opened on the store shows them, what was kept of every
-/// identifier used so far (the actor, the command and the reply), the request `pending` gives, the
-/// journal, the outbox and the commands put off.
+/// every aggregate the store holds, as it gives them whole for the run (`Inspect::whole`), what was
+/// kept of every identifier used so far (the actor, the command and the reply), the request
+/// `pending` gives, the journal, the outbox and the commands put off.
 ///
 /// It also holds the reference to what the contract makes of each answer (`oracle`): an
 /// identifier reserved for answers is refused, a reply kept under the identifier is given to the
@@ -816,13 +821,15 @@ fn seeded(seed: u64) -> [u8; 32] {
 ///
 /// Both stores are wrapped in `Misbehaving` and armed alike, so the run reaches the repeat after
 /// a conflict. `under_test` makes a fresh store for each sequence, holding what `M::reference`
-/// holds. Fails with the first sequence that differs, shrunk; gives what the run made happen.
+/// holds; its working set may be another than the reference's, over a port of its own, of the
+/// same bounded context. Fails with the first sequence that differs, shrunk; gives what the run made happen.
 pub fn run<M: Model, S>(
     settings: &Settings,
     under_test: impl Fn() -> S,
 ) -> Result<Coverage, Failure>
 where
-    S: Inspect<Working = M::Working>,
+    S: Inspect<Whole = WholeOf<M>>,
+    S::Working: Working<Context = M::Context>,
 {
     let mut total = Coverage::new();
     for seed in settings.seeds.clone() {

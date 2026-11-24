@@ -13,7 +13,7 @@ use proptest::prop_oneof;
 use proptest::strategy::{BoxedStrategy, Strategy};
 use shop_domain::{
     Actor, Address, Awaited, BuyerId, DomainEvent, External, ItemId, Line, Lines, OrderId, Payment,
-    PlaceOrder, Quantity, RecordPayment, Rejection, Request, Shop, ShopWorking,
+    PlaceOrder, Quantity, RecordPayment, Rejection, Request, Shop, ShopInMemory, ShopWorking,
 };
 use trustbelt_conformance::model::{Call, Model, Unreachable};
 use trustbelt_domain::memory::Memory;
@@ -24,7 +24,7 @@ use trustbelt_domain::text::Text;
 pub struct ShopModel;
 
 /// The store every run starts from: nothing happened yet.
-pub fn reference() -> Memory<ShopWorking> {
+pub fn reference() -> Memory<ShopWorking<ShopInMemory>> {
     Memory::new()
 }
 
@@ -76,7 +76,7 @@ fn actor(right: Actor) -> impl Strategy<Value = Actor> {
 
 impl Model for ShopModel {
     type Context = Shop;
-    type Working = ShopWorking;
+    type Working = ShopWorking<ShopInMemory>;
     type External = External;
     type Actor = Actor;
     type DomainEvent = DomainEvent;
@@ -107,21 +107,21 @@ impl Model for ShopModel {
         },
     ];
 
-    fn reference() -> Memory<ShopWorking> {
+    fn reference() -> Memory<ShopWorking<ShopInMemory>> {
         reference()
     }
 
-    fn seen(working: &ShopWorking) -> Vec<String> {
+    fn seen(held: &ShopInMemory) -> Vec<String> {
         let mut seen = Vec::new();
-        let mut orders = working.orders.keys();
+        let mut orders = held.orders.keys();
         orders.sort_by_key(|id| id.0);
         for id in orders {
-            seen.push(format!("order {}: {:?}", id.0, working.orders.get(&id)));
+            seen.push(format!("order {}: {:?}", id.0, held.orders.get(&id)));
         }
-        let mut parcels = working.parcels.keys();
+        let mut parcels = held.parcels.keys();
         parcels.sort_by_key(|id| id.0);
         for id in parcels {
-            seen.push(format!("parcel {}: {:?}", id.0, working.parcels.get(&id)));
+            seen.push(format!("parcel {}: {:?}", id.0, held.parcels.get(&id)));
         }
         seen
     }

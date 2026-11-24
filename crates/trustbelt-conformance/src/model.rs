@@ -4,9 +4,13 @@
 use core::fmt::Debug;
 use proptest::strategy::BoxedStrategy;
 use trustbelt_domain::context::Sound;
-use trustbelt_domain::memory::Memory;
+use trustbelt_domain::memory::{Memory, Whole};
 use trustbelt_domain::store::Tries;
-use trustbelt_domain::work::Working;
+use trustbelt_domain::work::Over;
+
+/// The port that holds a domain's whole bounded context in memory (`ShopInMemory`): what the run
+/// compares of the aggregates, read from every store alike (`port::Inspect::whole`).
+pub type WholeOf<M> = <<M as Model>::Working as Over>::Port;
 
 /// A command and who sends it.
 #[derive(Clone, Copy, Debug)]
@@ -35,7 +39,10 @@ pub trait Model: 'static {
             Rejection = Self::Rejection,
             Waiting = Self::Waiting,
         >;
-    type Working: Working<Context = Self::Context>;
+    /// The working set of the reference store: over the port that holds the context in memory
+    /// (`ShopWorking<ShopInMemory>`). A store under test may have another, over a port of its own,
+    /// of the same bounded context.
+    type Working: Whole<Context = Self::Context>;
     type External: Copy + Debug + PartialEq + 'static;
     type Actor: Copy + Debug + PartialEq + 'static;
     type DomainEvent: Debug;
@@ -63,8 +70,8 @@ pub trait Model: 'static {
     /// The reference store every run starts from. A store under test starts holding the same.
     fn reference() -> Memory<Self::Working>;
 
-    /// What the run compares of the aggregates a unit of work shows.
-    fn seen(working: &Self::Working) -> Self::Seen;
+    /// What the run compares of the aggregates a store holds, read whole in memory.
+    fn seen(whole: &WholeOf<Self>) -> Self::Seen;
 
     /// What the generator knows before the first command.
     fn plan() -> Self::Plan;

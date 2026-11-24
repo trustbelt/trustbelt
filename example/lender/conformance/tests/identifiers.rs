@@ -5,7 +5,9 @@
 
 use lender_conformance::{LenderModel, WAIT, applying, pan, reference};
 use lender_domain::application::record_kyc::RecordKyc;
-use lender_domain::context::{Actor, Awaited, External, LenderWorking, Rejection, Request};
+use lender_domain::context::{
+    Actor, Awaited, External, LenderInMemory, LenderWorking, Rejection, Request,
+};
 use lender_domain::facts::{Kyc, PanUse};
 use lender_domain::person::Register;
 use lender_domain::value_objects::{ApplicationId, Day, Notice, PersonId};
@@ -14,7 +16,7 @@ use trustbelt_conformance::port::{self, Inspect};
 use trustbelt_domain::memory::Memory;
 use trustbelt_domain::store::{CommandId, Reply, Unavailable};
 
-type Store = Memory<LenderWorking>;
+type Store = Memory<LenderWorking<LenderInMemory>>;
 
 type Outcome = Result<Reply<Rejection, Awaited>, Unavailable>;
 
@@ -96,7 +98,7 @@ fn a_reused_identifier_with_another_command_is_a_failure_of_its_own() {
         Err(Unavailable::IdentifierTaken)
     );
     assert!(
-        store.working.people.get(&PersonId(2)).is_none(),
+        store.held.people.get(&PersonId(2)).is_none(),
         "the other command was not written"
     );
     let kept = port::replied(&mut store, id).unwrap();
@@ -137,7 +139,7 @@ fn the_same_identifier_from_another_actor_with_the_permit_is_taken() {
         send(&mut store, id, Actor::Borrower(PersonId(1)), applying(1, 1)),
         Err(Unavailable::IdentifierTaken)
     );
-    assert!(store.working.applications.get(&APPLICATION).is_none());
+    assert!(store.held.applications.get(&APPLICATION).is_none());
     assert_eq!(journal(&store), 1, "only the registration happened");
 }
 

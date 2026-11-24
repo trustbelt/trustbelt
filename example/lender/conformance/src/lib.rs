@@ -14,7 +14,8 @@ use lender_domain::application::expire::Expire;
 use lender_domain::application::record_kyc::RecordKyc;
 use lender_domain::application::record_score::RecordScore;
 use lender_domain::context::{
-    Actor, Awaited, DomainEvent, External, Lender, LenderWorking, Rejection, Request,
+    Actor, Awaited, DomainEvent, External, Lender, LenderInMemory, LenderWorking, Rejection,
+    Request,
 };
 use lender_domain::facts::{BookRoom, Bureau, Decision, Kyc, OpenLoans, PanUse};
 use lender_domain::ledger::Adjust;
@@ -84,7 +85,7 @@ pub fn applying(application: u64, person: u64) -> External {
 }
 
 /// The store every run starts from: nothing happened yet.
-pub fn reference() -> Memory<LenderWorking> {
+pub fn reference() -> Memory<LenderWorking<LenderInMemory>> {
     Memory::new()
 }
 
@@ -418,7 +419,7 @@ fn listed<K: Key + core::fmt::Debug, S: core::fmt::Debug>(
 
 impl Model for LenderModel {
     type Context = Lender;
-    type Working = LenderWorking;
+    type Working = LenderWorking<LenderInMemory>;
     type External = External;
     type Actor = Actor;
     type DomainEvent = DomainEvent;
@@ -452,15 +453,15 @@ impl Model for LenderModel {
 
     const UNREACHABLE: &'static [Unreachable] = &[];
 
-    fn reference() -> Memory<LenderWorking> {
+    fn reference() -> Memory<LenderWorking<LenderInMemory>> {
         reference()
     }
 
-    fn seen(working: &LenderWorking) -> Vec<String> {
-        let mut seen = listed("person", &working.people);
-        seen.extend(listed("application", &working.applications));
-        seen.extend(listed("loan", &working.loans));
-        seen.push(format!("book: {:?}", working.book));
+    fn seen(held: &LenderInMemory) -> Vec<String> {
+        let mut seen = listed("person", &held.people);
+        seen.extend(listed("application", &held.applications));
+        seen.extend(listed("loan", &held.loans));
+        seen.push(format!("book: {:?}", held.book));
         seen
     }
 
