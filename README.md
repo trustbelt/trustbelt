@@ -8,10 +8,10 @@ every technology around it stays your choice.
 
 | Built and verified | Not built |
 |---|---|
-| the frame, the five blocks a domain is written in, and the unit of work that carries a command out | a real store |
+| the frame, the five blocks a domain is written in, and the unit of work that carries a command out, reading each aggregate through the port of its context when it needs it | a store on a database |
 | four example domains | delivery of the outbox and of commands put off |
 | the document generated from each domain's blocks (`DOMAIN.md`, `DOMAIN/`) | the application layer and the adapters |
-| the command-line tool (not published), and the conformance run, `Memory` against itself | |
+| the command-line tool (not published), and the conformance run, `Memory` against itself and against a store that loads on demand (`example/on-demand`) | |
 
 ```sh
 cargo run -q -p trustbelt -- setup      # the pinned Verus, once

@@ -445,9 +445,16 @@ where they see the flow of the bounded context. They are read as written, or dra
 generated from the blocks (below).
 
 **A fact** of an external command is a condition over the command's key and the command, checked
-by the unit of work against what it read before any decision, and again on every repeat; it reads
-one aggregate by its key or every aggregate, and an aggregate alone by its name, as an invariant
-does (the lender's `Repay`: `book.cash.debit.can_add(command.amount)`).
+by the unit of work against what the store shows before any decision, and again on every repeat; it
+reads one aggregate by its key or every aggregate, and an aggregate alone by its name, as an
+invariant does (the lender's `Repay`: `book.cash.debit.can_add(command.amount)`). A condition over a
+whole table is written as it means, `members.any(|member| ..)`, which the proofs read; nothing of a
+query or an index is written in a domain. The unit of work asks it of the store as a question of
+the context's port, a named method that takes the command (and its key, where the condition reads
+it) and answers the condition (`join_any_member(command)`); the store promises that the answer
+equals the condition over the context it shows, and may answer it from an index of its own without
+reading a member. Its `ensures` is the condition as written; the reference store answers it by
+walking every aggregate, proved, and the conformance run holds any other store to it.
 
 **An invariant of the context** is its name, its formula and, after the word `refuses`, a context
 it refuses, its tables in braces as a state's refused value is, with no `;` between them. A
@@ -484,12 +491,12 @@ or a `forall` binds. A binding that would hide `command` or the key is refused. 
 |---|---|
 | the block | the context's struct (a `Map` for each table, in specifications only), the enums `External`, `Internal`, `ExternalKind`, `DomainEvent`, `Request`, `Actor`, `Rejection`, `Awaited`, and `BoundedContext`, `Chained` and `Sound` for it |
 | `sent by` | `permitted` (a formula) and `permits` (its code) |
-| `facts` | `truthful` and `checks` over the unit of work, each fact in a function of its own whose one `ensures` says it gives `truthful` |
+| `facts` | `truthful`, and `checks` through the context's port, each fact in a function of its own whose one `ensures` says it gives `truthful` of the context the store showed; a question of the port for each walk of a whole table the fact makes |
 | `waiting` | `awaited` (and `awaiting`, its code) and `asked_for` |
 | `commands` | `step`, an arm for each command, each the frame's one step on a table (`context::stepped_in`); `Meets` for each external command, the aggregate it decides on; for each external command without `proved by`, the lemma of its one step; `example_is_carried` from each `shown by` |
 | `policies` | the reaction, as formula and as code, and the weight of each command, so that a cycle of reactions is refused at the block |
 | `invariants` | a formula for each invariant over the tables it reads, `sound` that joins them, and `unsound_example` from each context after `refuses` |
-| the working set | `<Context>Working` with `Working`, `Happens` for each table, and a function of `apply` for each command, so that the code of no function reads every command |
+| the working set | the port, `<Context>Port`: a read and a write for each table, and the questions; `<Context>Working<R>` over any port, which holds what the unit of work wrote and asks the port for the rest, with `Working` and `Over`, `Happens` for each table, and a function of `apply` for each command, so that the code of no function reads every command; and `<Context>InMemory`, the port that holds the whole context in memory, with `Whole` for the working set over it |
 
 Each arm of `step`, `applied` and `reaction` is a formula of its own, and every proof the block
 writes hides `step` and reads the arms of its own chain alone, so that a proof costs about the
@@ -676,7 +683,9 @@ store, what the store must do.
 | `context::Commands` | `bounded_context!`, for `External` | that the context it names has these external commands: a bound the compiler checks |
 | `context::Meets` | `bounded_context!`, for each external command, with the key of its table, or `()` on an aggregate alone | `step` rejects the command where `meets` gives no aggregate, and otherwise exactly where the decision on the aggregate it gives rejects it (`step_decides_on_what_it_meets`) |
 | `table::Happens` | `bounded_context!`, for each table | `made` equals `of` |
-| `work::Working` | `bounded_context!` (the working set) | `new` shows the initial bounded context; `apply`, `react`, `permits`, `answering`, `checks` and `awaiting` equal `step`, `reaction`, `permitted`, `answers`, `truthful` and `awaited`; `same_command` and `same_actor` are equality; `kept_aside` copies |
+| `work::Working` | `bounded_context!` (the working set) | `apply`, `react`, `permits`, `answering`, `checks` and `awaiting` equal `step`, `reaction`, `permitted`, `answers`, `truthful` (of `opened_on`, the context the store showed) and `awaited`, and none changes `opened_on`; `checks` and `awaiting` leave the view as it was; `same_command` and `same_actor` are equality; `kept_aside` copies the writes and `back_to` returns to them |
+| `work::Over` | `bounded_context!`, for the working set over every port of the context | `over` shows what the port shows, with nothing written; `written` gives a port that shows the view |
+| `memory::Whole` | `bounded_context!`, for the working set over the port that holds the context in memory | `initial` holds the initial bounded context; `copied` holds what it copies |
 | `store::Stored`, `store::Store` | the author of a store, in a plain crate | the store's contract ([The store](#the-store)) |
 
 A part of a bounded context writes none of these: they are written once, for the whole context,
@@ -725,21 +734,26 @@ The author of a domain does not choose a transaction boundary. It follows from `
 `now` or `attempt` is in the unit of work, what is `outside` or `later` is not. Putting a command
 off names its reason.
 
-A bounded context is never loaded. At run time a unit of work holds aggregates in memory, in
-`table::Table`s, and `view` says which bounded context it shows. Today a working set shows the
-whole bounded context, as the in-memory store does; a store that loads only the aggregates a
-command touches is not built.
+A bounded context is never loaded. At run time a unit of work holds in memory only what it wrote,
+in `table::Table`s, over what the store shows at the point of the order it was opened on
+(`opened_on`), and `view` says which bounded context it shows: an aggregate it did not write is
+asked of the store, through the context's port, when something first reads it. It keeps nothing it
+read. A rejected `attempt` returns to the writes kept aside before it; what the store showed does
+not change while the unit of work is open.
 
 A fact is never taken on trust. `checks` is `truthful` as code, and `execute` runs it inside the
-unit of work, against what the unit read: a command whose fact is untrue is turned away
-(`Unavailable::Untrue`) and nothing is written. After a conflict the check runs again, so a fact
-cannot go stale between a read and a write.
+unit of work, against what the store shows, through the port: a command whose fact is untrue is
+turned away (`Unavailable::Untrue`) and nothing is written. After a conflict the check runs again,
+so a fact cannot go stale between a read and a write.
 
 ## The store
 
 `store::Store` is the contract of storage and **the only assumption the proofs make about it**. A
 store may serve many writers at once; the contract says what it promises and the adapter chooses
-how ([Writing a store](writing-a-store.md) states it). `store::execute` carries out a command an
+how ([Writing a store](writing-a-store.md) states it). A domain reaches a store through the port of
+its context alone, named methods that take parameters, which the block writes and the adapter
+implements: a read and a write for each table, and a question for each walk of a whole table a
+fact makes, whose answer the store promises equals the fact's condition over the context it shows. `store::execute` carries out a command an
 actor sent, and `store::answer` the answer to a request of the outbox. `answer` refuses a place
 that holds no request (`NoRequest`) and a command that does not answer the request there
 (`NotAnAnswer`, by what the request's row of `requests` names after `answered by`), changing
@@ -748,8 +762,10 @@ only a permitted actor is served, that a command sent again gets the reply it go
 that the facts were true of the context the command met, that the whole chain is written at once or
 a rejection recorded, and that the context stays sound. The actor is told a `Reply`: `Rejected`,
 `Done`, or `Waiting` with what `waiting` names; a failure that is no decision of the context is
-`Unavailable`. `memory::Memory` is the reference store, proved to keep the contract; no real store
-is built, and the conformance run gives evidence for one ([conformance.md](conformance.md)).
+`Unavailable`. `memory::Memory` is the reference store, proved to keep the contract, over the port
+that holds the whole context in memory; no store on a database is built, a store that loads on
+demand over maps is (`example/on-demand`), and the conformance run gives evidence for one
+([conformance.md](conformance.md)).
 
 A command is named by the frame's `store::CommandId`, the same for every context, which a domain
 does not write: `Sent(u128)`, a number the actor chooses, as wide as a UUID, or `Answer(u64)`, the

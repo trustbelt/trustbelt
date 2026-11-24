@@ -36,13 +36,13 @@ stored records. The main risk is the cost of proofs, not the size: models succee
 half as often as at Dafny, and nobody has checked that a cheap agent can write them alone.
 
 1. **The store for real.** The contract for several writers is in the frame and leaves the means
-   (row locks, serializable transactions, versions) to the adapter. First, aggregates loaded on
-   demand, the largest piece left in the frame: today a working set shows the whole bounded
-   context; with a store that loads only what a command touches, `Working::checks` (proved equal
-   to `truthful`) must be held to what the unit of work read, and the conformance run, which
-   reads every aggregate through `open`, needs another way to read them all. Then PostgreSQL,
-   driven against the reference by the conformance run (`crates/trustbelt-conformance`), which
-   has run only `Memory` against itself.
+   (row locks, serializable transactions, versions) to the adapter, and a unit of work reaches a
+   store through the port of its context alone, asking each aggregate when it first needs it
+   (`example/on-demand` does so over maps). Left: PostgreSQL behind the port, driven against the
+   reference by the conformance run (`crates/trustbelt-conformance`), which has run only stores in
+   memory; and a question of the port takes the command whole where its condition reads a field of
+   it (`join_any_member(command: Join)`, not `card: Card`), since `bounded_context!` does not know
+   the types of a command's fields, which `command!` declares: an adapter reads `command.card`.
 2. **Delivery.** The contract exists (`pending`, `deliver`, `answer`, `CommandId::Answer`); the
    loop that sends what is in the outbox does not, a command put off (`Later`) has nobody to send
    it, and there is no clock and no timer. `pending` gives the first request not delivered and no
@@ -183,8 +183,10 @@ The store, for whoever writes or runs one:
   is not held to `execute`'s condition (a sound context, no unit of work open): the fields of
   `Memory` are public, and a store filled by hand need not be sound. `moved` assumes that every
   other writer goes through `execute` and `answer`. `Stored::alone` is the store's own statement,
-  made in a plain crate to nobody. For a real store these rest on the conformance run, which plays
-  other writers only through `Misbehaving`.
+  made in a plain crate to nobody, and so is each `ensures` of the port of a context it implements
+  (a question answered from an index equals the fact's condition, a read gives what is stored). For
+  a real store these rest on the conformance run, which plays other writers only through
+  `Misbehaving`.
 - **The contract does not tie a store's context to its journal.** Each step is its event
   replayed, but `moved` lets other writers change the context without a word about the journal,
   and no lemma says of a store that is alone that its context is the initial one with its journal

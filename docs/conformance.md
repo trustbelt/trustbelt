@@ -29,11 +29,13 @@ conflict, and through a reply for the same identifier stored by another writer b
 
 Compared after each operation: what `execute` or `answer` answered, and what the command carried out
 in between was answered; how many writes and attempts were asked for, and how many units of work
-were left open; which place was delivered; the aggregates, as a unit of work opened on the store
-shows them; what was kept of every identifier used so far (the actor, the command and the reply);
-the request `pending` gives; the outbox, read through `request`; the journal and the commands put
-off, read through `port::Inspect`. Domain values are compared through their `Debug` text where the
-domain gives no `PartialEq`.
+were left open; which place was delivered; every aggregate, as the store gives them whole for the
+run (`port::Inspect::whole`, in the port that holds the context in memory, `ShopInMemory`); what was
+kept of every identifier used so far (the actor, the command and the reply); the request `pending`
+gives; the outbox, read through `request`; the journal and the commands put off, read through
+`port::Inspect`. Domain values are compared through their `Debug` text where the domain gives no
+`PartialEq`. The store under test may have a working set of its own, over a port of its own, of the
+same bounded context: what is compared is what both give.
 
 What each store of `port` does with each method of the contract is in its documentation:
 `Misbehaving` passes reads on, and a write it fails gives the unit of work back to the wrapped
@@ -41,8 +43,12 @@ store with `abandon`; `Dropping` passes everything on but the one write it drops
 
 ## How a store's author uses it
 
-1. Implement `trustbelt_domain::store::Stored` and `Store` for the store, and `port::Inspect`
-   (the journal and the commands put off, in order).
+1. Implement the context's port for the rows of your store (`ShopPort`, a body for each named
+   method), `trustbelt_domain::store::Stored` and `Store` for the store, with
+   `<Context>Working<YourRows>` as its working set, and `port::Inspect`: every aggregate, put into
+   the context's port in memory (start from `Whole::initial()` and call its writes), the journal and
+   the commands put off, in order. `Inspect::whole` is the run's own way to read every aggregate,
+   not a method of the port.
 2. Take the domain's model (`Model`), written once beside the domain, as `example/shop/conformance`
    does: how aggregates are compared, how commands are drawn, the actors, the answers to each
    request (each a command its `answered by` names), and the names of the kinds of commands. `example/lender/conformance` is the model of a
@@ -70,8 +76,13 @@ fn memory_conforms_to_itself() {
 
 The failure names the first difference and lists the shrunk sequence; the same seed draws it again.
 Nothing in the generic part assumes the store is in memory or cheap to clone: the store is made once
-per sequence and read through `Store` and `Inspect` only. The aggregates are read by opening a unit
-of work under the identifier of the answer to the place `u64::MAX` and abandoning it.
+per sequence and read through `Store` and `Inspect` only.
+
+`example/on-demand` is a store written so, over maps, for the shop and the tool hire: each table in
+a map behind the context's port, every call counted. Its tests show that recording a payment for one
+order among five asks for that order and its parcel alone, that the fact of `Join` is answered from
+an index of the cards with no member read, and that the run finds both stores answering as `Memory`
+does, the tool hire through a model of its own that draws `Join` and `Ask`.
 
 ## What it does not do
 
