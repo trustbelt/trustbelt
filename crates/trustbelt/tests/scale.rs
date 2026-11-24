@@ -818,11 +818,11 @@ bounded_context! {
 
     requests {
         /// Ask for a check of the case.
-        AskCheck@(CaseId),
+        AskCheck@(CaseId), answered by CheckCase@;
         /// Put the case in the queue of staff.
-        AskDecision@(CaseId),
+        AskDecision@(CaseId), answered by DecideCase@;
         /// Tell the owner of a case.
-        TellOwner@(CaseId, Notice),
+        TellOwner@(CaseId, Notice), answered by nothing;
     }
 
     waiting {
@@ -1024,7 +1024,7 @@ bounded_context! {
 
     requests {
         /// Put the task in the queue of staff.
-        AskWork@(CaseId),
+        AskWork@(CaseId), answered by ProgressTask@ | FinishTask@;
     }
 
     waiting {

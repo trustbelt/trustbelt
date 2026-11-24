@@ -459,7 +459,7 @@ bounded_context! {
 
     requests {
         /// Say that the item is placed.
-        TellPlaced(ItemId),
+        TellPlaced(ItemId), answered by nothing;
     }
 
     waiting: none,
@@ -502,12 +502,12 @@ bounded_context! {
   }
   ```
 
-- **`requests`**: what the context asks of the outside, or `none`.
+- **`requests`**: what the context asks of the outside, each with the external commands that may answer it after `answered by`, or `nothing`; or `none`.
 
   ```rust
   requests {
       /// Say that the item is placed.
-      TellPlaced(ItemId),
+      TellPlaced(ItemId), answered by nothing;
   }
   ```
 
@@ -611,6 +611,19 @@ Nothing is by default: a field left out is refused with its name, what it decide
           == (book.cash.debit.can_add(command.amount) && book.receivable.credit.can_add(command.amount)),
       proved by lemma_repaying_keeps_the_invariants,
       shown by a_repayment_posts_to_the_book_in_the_same_command;
+  ```
+
+- What the context asks of the outside: each request with a doc comment and the types it carries, then `answered by` and the external commands that may answer it, joined by `|`, or `nothing` where nothing comes back. It is a decision, so it is always written. An answer comes back through `store::answer` under the place of its request, and a command the request does not name there is refused (`NotAnAnswer`); the tie is by the kind of command, not by its key. A name there is an external command of the context, each once, and a row of `waiting` is asked only by a request something answers. From `example/shop/domain/src/lib.rs`:
+
+  ```rust
+  requests {
+      /// Ask for a payment of the order.
+      AskPayment(OrderId), answered by RecordPayment;
+      /// Ship the paid order's parcel, of so many items, to its address.
+      Ship(OrderId, Address, Quantity), answered by nothing;
+      /// Say that the order is closed, unpaid.
+      TellClosed(OrderId), answered by nothing;
+  }
   ```
 
 - What a state waits for, in the shape of `policies`: a group for each aggregate a table holds by key, with its key, and in it a row for every state but the initial and the terminal ones, the state on the left, then what an actor is told while the aggregate stands in it, each value it carries over the key and the state with its type, and the requests that bring the answer, or `nothing` where the state waits for nothing (the actor is told `Done`, and no request is owed); states that wait for nothing share a row, joined by `|`. A timer is a request to the clock. The initial state and the terminal ones have no row, since nothing is awaited before an aggregate stands or after it ends; `waiting: none` is written only where no aggregate has another state. The policy of every event that leaves an aggregate in a state that waits must send the row's requests. From `example/shop/domain/src/lib.rs`:
@@ -726,7 +739,7 @@ bounded_context! {
   }
   ```
 
-- **`requests`**: what the context asks of the outside, or `none`.
+- **`requests`**: what the context asks of the outside, each with the external commands that may answer it after `answered by`, or `nothing`; or `none`.
 
 - **`waiting`**: what each state waits for: for each aggregate with its key, a row for every state but its initial and terminal ones, with what an actor is told while an aggregate stands in it and the requests that bring the answer, or `nothing` where it waits for nothing; `none` only where no aggregate has such a state.
 

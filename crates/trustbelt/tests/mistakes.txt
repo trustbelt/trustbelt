@@ -262,6 +262,24 @@ context: a request declared twice
 context: a request with a bare type
     `bounded_context!` (line 196): an argument of the request `TellClosed` is of the bare type `u64`: what it holds is a value of the domain, with a name that says what it means. A bare `u64` says nothing of what it counts and mixes with every other number: declare a number in `value_objects!`, `OrderId(u64);`; and write its name here, as the shop's `AskPayment(OrderId)`
 
+context: a request that does not say what answers it
+    `bounded_context!` (line 196): say what answers `TellClosed`, after the types it holds: `, answered by RecordPayment;`, or `, answered by nothing;`. A request says which external commands of the context may answer it, what comes back from the outside, after `answered by`, several joined by `|`; or `answered by nothing`, where nothing comes back. It is a decision, so it is always written: requests { /// Ask for a payment of the order. AskPayment(OrderId), answered by RecordPayment; /// Say that the order is closed, unpaid. TellClosed(OrderId), answered by nothing; }
+
+context: a request answered by a command not declared
+    `bounded_context!` (line 196): `RecordRefund` is not a command of `Shop`: `answered by` names the external commands that may answer `AskPayment`; its external commands are `PlaceOrder` and `RecordPayment`, or write `answered by nothing`
+
+context: a request answered by an internal command
+    `bounded_context!` (line 196): `Pack` is an internal command of `Shop`, which only a reaction issues: an answer to `AskPayment` comes back from the outside, as an external command; its external commands are `PlaceOrder` and `RecordPayment`, or write `answered by nothing`
+
+context: a command named twice after answered by
+    `bounded_context!` (line 196): `RecordPayment` is named twice after `answered by` of `AskPayment`: name each command that answers it once, as `answered by RecordPayment | RecordRefund`
+
+context: a waiting state asked by a request nothing answers
+    `bounded_context!` (line 196): `AskPayment` is answered by nothing, and the row of `Payment` in `waiting` is asked by it: a state cannot wait for what a request brings when nothing answers the request. Ask the row by a request a command answers, or say in `requests` which external command answers `AskPayment`, as `AskPayment(OrderId), answered by RecordPayment;`
+
+context in parts: a request answered by an internal command of another part
+    `bounded_context!` part `applications` of `Lender` (line 36), gathered with the other parts of `Lender`: `OpenLoan` is an internal command of `Lender`, which only a reaction issues: an answer to `AskBureau` comes back from the outside, as an external command; its external commands are `Register`, `Apply`, `RecordKyc`, `RecordScore`, `Decide`, `AcceptOffer`, `Expire`, `Repay` and `Adjust`, or write `answered by nothing`
+
 context: a policy that issues an unknown command
     `bounded_context!` (line 196): `Wrap` is not a command of `Shop`: `now` names one of its internal commands (`Pack`), or declare it in `commands`, `internal Wrap(id) on <table>;`
 
@@ -269,7 +287,7 @@ context: a policy that issues an external command now
     `bounded_context!` (line 196): `now RecordPayment` issues `RecordPayment` in the same unit of work, and `RecordPayment` is an external command, which an actor sends and which starts a chain of its own: put it off, `later RecordPayment(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal RecordPaymentNow(id) on <table>;`
 
 context: a policy that sends a request not declared
-    `bounded_context!` (line 196): `TellBuyer` is not a request of `Shop`: `outside` sends one of `AskPayment`, `Ship`, `TellClosed`, or declare it in `requests` with a doc comment, `/// What it asks. TellBuyer(OrderId),`
+    `bounded_context!` (line 196): `TellBuyer` is not a request of `Shop`: `outside` sends one of `AskPayment`, `Ship`, `TellClosed`, or declare it in `requests` with a doc comment, `/// What it asks. TellBuyer(OrderId), answered by nothing;`
 
 context: a policy that sends a request with too few values
     `bounded_context!` (line 196): `Ship` holds 3 value(s), and `outside Ship` gives it 2: write one value for each type it holds, in order, as `Ship(<a OrderId>, <a Address>, <a Quantity>)`
@@ -299,7 +317,7 @@ context: a waiting state without its request
     `bounded_context!` (line 196): say which requests bring what `Payment` waits for, after it: `, asked by AskPayment(id)`, several joined by `,`; a timer is a request to the clock, `asked by WakeOn(id, application.due)`. A row of `waiting` names a state of `Order` that waits, or several joined by `|`, then `=>` and what an actor is told while the aggregate stands in it, each value it carries with its type, and the requests that bring the answer: Order(id) { /// An open order waits for a payment, which the provider was asked for. Open => Payment(id: OrderId), asked by AskPayment(id); }
 
 context: a waiting row with a request not declared
-    `bounded_context!` (line 196): `AskForPayment` is not a request of `Shop`: `asked by` names what the context sends out to bring what `Payment` waits for, a request of `requests`; declare it there with a doc comment, `/// What it asks. AskForPayment(OrderId),`
+    `bounded_context!` (line 196): `AskForPayment` is not a request of `Shop`: `asked by` names what the context sends out to bring what `Payment` waits for, a request of `requests`; declare it there with a doc comment and what answers it, `/// What it asks. AskForPayment(OrderId), answered by RecordPayment;`
 
 context: rows of waiting of an aggregate no table holds
     `bounded_context!` (line 196): no table of `Shop` holds `Orders`: the rows of `waiting` stand under an aggregate a table holds by key, one of `Order`, `Parcel`
@@ -791,7 +809,7 @@ context: now carries out an internal command
     `bounded_context!` (line 422): `now Settle` issues `Settle` in the same unit of work, and `Settle` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Settle(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal SettleNow(id) on <table>;`
 
 context: outside sends a request of the context
-    `bounded_context!` (line 196): `TellShipped` is not a request of `Shop`: `outside` sends one of `AskPayment`, `Ship`, `TellClosed`, or declare it in `requests` with a doc comment, `/// What it asks. TellShipped(OrderId),`
+    `bounded_context!` (line 196): `TellShipped` is not a request of `Shop`: `outside` sends one of `AskPayment`, `Ship`, `TellClosed`, or declare it in `requests` with a doc comment, `/// What it asks. TellShipped(OrderId), answered by nothing;`
 
 context: a group of policies is of an aggregate a table holds
     the event `Packed` of `Pack` has no row in `policies` of `Shop` (`bounded_context!` at example/shop/domain/src/lib.rs:196): every event of `Parcel` says what follows it, `nothing` or what it issues; write a group for it: `Parcel(id) { Pack::Packed => nothing; }`, or what it issues, as `Pack::Packed => outside <a request>(..);`

@@ -3428,7 +3428,10 @@ fn a_name_written_twice_in_a_list_is_refused_at_the_second() {
 #[test]
 fn a_request_says_which_external_commands_answer_it_or_nothing() {
     let asks = "AskPayment(OrderId), answered by RecordPayment;";
-    assert!(CONTEXT.contains(asks), "the shop's context holds its request");
+    assert!(
+        CONTEXT.contains(asks),
+        "the shop's context holds its request"
+    );
     let decided = "It is a decision, so it is always written";
     let cases: [(&str, &[&str]); 9] = [
         (
@@ -3453,11 +3456,15 @@ fn a_request_says_which_external_commands_answer_it_or_nothing() {
         ),
         (
             "AskPayment(OrderId), answered by RecordPayment | RecordPayment;",
-            &["`RecordPayment` is named twice after `answered by` of `AskPayment`: name each command that answers it once"],
+            &[
+                "`RecordPayment` is named twice after `answered by` of `AskPayment`: name each command that answers it once",
+            ],
         ),
         (
             "AskPayment(OrderId), answered by RecordPayment, Pack;",
-            &["the commands that answer `AskPayment` are joined by `|`, as `sent by` joins its actors: `answered by RecordPayment | ..;`"],
+            &[
+                "the commands that answer `AskPayment` are joined by `|`, as `sent by` joins its actors: `answered by RecordPayment | ..;`",
+            ],
         ),
         (
             "AskPayment(OrderId), answered by RecordRefund;",
@@ -3490,6 +3497,18 @@ fn a_request_says_which_external_commands_answer_it_or_nothing() {
             said,
         );
     }
+    // Several commands, joined by `|`: the formula holds for each kind, and the code matches each.
+    let several = HIRE.replace(
+        "HandOver(BookingId), answered by nothing;",
+        "HandOver(BookingId), answered by Collect | Settle;",
+    );
+    holds(
+        &becomes(crate::expand_bounded_context, &several),
+        &[
+            "Request::HandOver(..) => (routed is Collect) || (routed is Settle)",
+            "Request::HandOver(..) => matches!(*routed, External::Collect(..) | External::Settle(..))",
+        ],
+    );
 }
 
 /// A row of `waiting` that does not fit its form or its context is refused at the author's text,
