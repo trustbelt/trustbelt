@@ -1,0 +1,17 @@
+[package]
+name = "on-demand"
+description = "Example: a store that loads each aggregate on demand through the port of its context, written as an adapter's author would, held to the reference by the conformance run"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+trustbelt-domain.workspace = true
+trustbelt-conformance = { path = "../../crates/trustbelt-conformance" }
+shop-domain = { path = "../shop/domain" }
+shop-conformance = { path = "../shop/conformance" }
+grammar-domain = { path = "../grammar/domain" }
+proptest = "=1.12.0"
+
+[lints]
+workspace = true

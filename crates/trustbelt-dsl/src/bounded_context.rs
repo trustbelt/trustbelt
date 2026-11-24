@@ -5883,14 +5883,8 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 );
                 crate::fact::bindings(fact, &readable, &seen)?;
                 let formula = crate::fact::written(fact, &readable, Mode::Formula)?;
-                let questions = crate::fact::questions(
-                    command_name,
-                    routed
-                        .keyed()
-                        .map(|(key_name, key_type)| (key_name, key_type)),
-                    fact,
-                    &readable,
-                )?;
+                let questions =
+                    crate::fact::questions(command_name, routed.keyed(), fact, &readable)?;
                 let (code, alone) = crate::fact::through_port(fact, &readable, &questions)?;
                 asked.push((command_name.clone(), questions));
                 // Each aggregate alone the code reads, read through the port once, first.
