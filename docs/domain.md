@@ -38,7 +38,9 @@ the obligations would be erased and nothing would prove them.
 ### The imports
 
 `trustbelt fmt` writes them, `use trustbelt_macros::{..};` with the blocks a file calls among
-them, and the gate `format` fails while a file's imports are not what it writes. By hand a file
+them, and the gate `format` fails while a file's imports are not what it writes. Before them, the
+gate parses each file as the rule `unparsed` does, and a file that does not parse is reported in
+that rule's words and given to no formatter. By hand a file
 imports only what a proof by hand names of `vstd` and the frame (under `#[cfg(verus_only)]` where only proofs use it; `trustbelt
 explain hidden`). A part of a bounded context is read where the declaring block stands, so its
 names are imported there.

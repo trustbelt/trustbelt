@@ -503,7 +503,7 @@ imports: an import for a proof without cfg(verus_only)
     fmt: example/lender/domain/src/context.rs:7: the imports of the names this crate declares and of the blocks the file calls are not what the tool writes: `crate::loan::aggregate::OutstandingLoan` is imported without it, and is imported only under `#[cfg(verus_only)]`, since the plain build does not use it; run `trustbelt fmt`, which writes them
 
 rules: a file that does not parse
-    error: expected one of `!` or `::`, found `order`
+    unparsed: example/shop/domain/src/lib.rs:17: does not parse as Verus: expected `!`; fix the syntax, then check again
 
 rules: include!
     a domain crate calls at the top of a file only the frame's blocks (`value_objects!`, `aggregate!`, `command!`, `bounded_context!`, `scenario!`) and `verus!`, and declares no macro of its own; delete this one, and write what it stood for in a block, or by hand inside `verus!`

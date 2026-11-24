@@ -177,7 +177,20 @@ fn main() -> ExitCode {
                 .copied()
                 .filter(|p| workspace.kind(p) == Some(workspace::Kind::Domain))
                 .collect();
-            format::format(&tools, workspace.root(), &members, &domains, true, check)
+            let held: Vec<(&cargo_metadata::Package, workspace::Kind)> = members
+                .iter()
+                .filter_map(|p| workspace.kind(p).map(|kind| (*p, kind)))
+                .collect();
+            let parsed = check::parsed(&held);
+            format::format(
+                &tools,
+                workspace.root(),
+                &members,
+                &domains,
+                &parsed,
+                true,
+                check,
+            )
         }),
         Command::Check { packages } => {
             workspace::Workspace::here().and_then(|workspace| check::check(&workspace, &packages))

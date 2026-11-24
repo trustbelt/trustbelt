@@ -158,19 +158,23 @@ fn errors(printed: &str, copy: &Path) -> Vec<Message> {
     found
 }
 
-/// What the gate `format` printed of the imports of a domain crate, in order: `fmt:
-/// <file>:<line>: ..`, which the tool writes before rustfmt speaks.
+/// What the gate `format` printed in the tool's words, in order, before rustfmt speaks: a file
+/// that does not parse, `unparsed: <file>:<line>: ..`, and the imports of a domain crate, `fmt:
+/// <file>:<line>: ..`.
 fn imports_told(printed: &str, copy: &Path) -> Vec<Message> {
     let prefix = format!("{}/", copy.display());
     printed
         .lines()
         .filter_map(|line| {
-            let rest = line.strip_prefix("fmt: ")?;
+            let (by, rest) = line.split_once(": ")?;
+            if by != "fmt" && by != "unparsed" {
+                return None;
+            }
             let rest = rest.strip_prefix(&prefix).unwrap_or(rest);
             let mut parts = rest.splitn(3, ':');
             let (file, number, _) = (parts.next()?, parts.next()?, parts.next()?);
             Some(Message {
-                by: "fmt".to_string(),
+                by: by.to_string(),
                 file: file.to_string(),
                 line: number.parse().ok()?,
                 text: line.to_string(),

@@ -4,6 +4,10 @@
 //! rustfmt skips the body of a macro, and verusfmt run without rustfmt changes only that body,
 //! so the two together format a file once.
 //!
+//! Each file the rule `unparsed` reads is parsed first, with the parser of that rule: a file that
+//! does not parse is reported in that rule's words, and its crate is given to neither formatter,
+//! so that an author meets the tool's words for it and not rustfmt's.
+//!
 //! The text of a block of the frame (`value_objects!`, `aggregate!`, `command!`,
 //! `bounded_context!`, `scenario!`) is left as the author wrote it: its columns are laid out by
 //! hand to read as a table, rustfmt does not format a macro's input, and the tool formats none.
@@ -14,6 +18,7 @@ use anyhow::Result;
 use cargo_metadata::Package;
 use std::path::{Path, PathBuf};
 
+use crate::rules::Finding;
 use crate::run::{self, Tools};
 use crate::workspace;
 
@@ -150,33 +155,65 @@ fn quietly<T>(f: impl FnOnce() -> T) -> std::result::Result<T, String> {
     })
 }
 
+/// The files of the packages `parsed` that do not parse as Verus, each the finding the rule
+/// `unparsed` gives it, with the package it is of. The gate `format` runs first, so an author
+/// meets the tool's words for a file that does not parse, and not rustfmt's.
+fn unparsed<'a>(root: &Path, parsed: &[&'a Package]) -> Result<Vec<(&'a Package, Finding)>> {
+    let mut found = Vec::new();
+    for package in parsed {
+        for path in crate::modules::files(package)?.files {
+            if let Err(error) = verus_syn::parse_file(&std::fs::read_to_string(&path)?) {
+                let finding = Finding {
+                    rule: "unparsed",
+                    path: path.strip_prefix(root).unwrap_or(&path).to_path_buf(),
+                    line: error.span().start().line,
+                    message: crate::rules::unparsed(&error),
+                };
+                found.push((*package, finding));
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Formats the packages, or with `check` reports what is not formatted. `all` formats the whole
-/// workspace with rustfmt; otherwise only the packages given. Says whether everything was
-/// formatted.
+/// workspace with rustfmt; otherwise only the packages given. A file of `parsed` (the packages the
+/// rule `unparsed` holds) that does not parse is reported as that rule reports it, and its package
+/// is given to neither formatter. Says whether everything was formatted.
 pub fn format(
     tools: &Tools,
     root: &Path,
     packages: &[&Package],
     domains: &[&Package],
+    parsed: &[&Package],
     all: bool,
     check: bool,
 ) -> Result<bool> {
+    let refused = unparsed(root, parsed)?;
+    for (_, finding) in &refused {
+        println!("{finding}");
+    }
+    let read = |package: &Package| !refused.iter().any(|(p, _)| p.id == package.id);
+    let packages: Vec<&Package> = packages.iter().copied().filter(|p| read(p)).collect();
     // The imports first, so that rustfmt sorts what the tool writes.
     let mut imported = true;
-    for package in domains {
+    for package in domains.iter().filter(|p| read(p)) {
         imported &= crate::imports::imports(package, root, check)?;
     }
-    let mut rustfmt = tools.cargo(root, &["fmt"])?;
-    if all {
-        rustfmt.arg("--all");
-    } else {
-        rustfmt.args(packages.iter().flat_map(|p| ["-p", p.name.as_str()]));
+    let mut formatted = imported && refused.is_empty();
+    if !packages.is_empty() {
+        let mut rustfmt = tools.cargo(root, &["fmt"])?;
+        if all && refused.is_empty() {
+            rustfmt.arg("--all");
+        } else {
+            rustfmt.args(packages.iter().flat_map(|p| ["-p", p.name.as_str()]));
+        }
+        if check {
+            rustfmt.args(["--", "--check"]);
+        }
+        formatted &= run::status(rustfmt)?.success();
     }
-    if check {
-        rustfmt.args(["--", "--check"]);
-    }
-    let mut formatted = run::status(rustfmt)?.success() && imported;
-    for package in packages {
+    for package in &packages {
         for path in verus_files(package)? {
             let shown = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
             let text = std::fs::read_to_string(&path)?;

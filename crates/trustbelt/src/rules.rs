@@ -1433,7 +1433,9 @@ pub fn is_cfg_of(attr: &Attribute, name: &str) -> bool {
             .is_ok_and(|ident| ident == name)
 }
 
-fn unparsed(error: &verus_syn::Error) -> String {
+/// The finding of `unparsed` for a file or a macro that does not parse: also what the gate
+/// `format` prints, before rustfmt is given the file (`format::format`).
+pub fn unparsed(error: &verus_syn::Error) -> String {
     format!("does not parse as Verus: {error}; fix the syntax, then check again")
 }
 

@@ -62,8 +62,10 @@ pub const GATES: [Gate; 6] = [
     Gate {
         name: "format",
         runs: "the imports of each domain crate, cargo fmt --check, and verusfmt inside \
-               `verus!` of each proved crate; a block's text is left as written",
-        advice: "run `trustbelt fmt`, then check again",
+               `verus!` of each proved crate; a block's text is left as written, and a file that \
+               does not parse is given to neither (rule `unparsed`)",
+        advice: "fix the syntax of a file that does not parse, run `trustbelt fmt`, then check \
+                 again",
         run: format_gate,
     },
     Gate {
@@ -116,9 +118,20 @@ fn format_gate(scope: &Scope) -> Result<bool> {
         scope.workspace.root(),
         &scope.chosen,
         &domains,
+        &parsed(&held(scope)),
         scope.whole(),
         true,
     )
+}
+
+/// The crates of `held` whose files the rule `unparsed` reads, which the gate `format` parses
+/// before rustfmt is given them.
+pub fn parsed<'a>(held: &[(&'a Package, Kind)]) -> Vec<&'a Package> {
+    let applies = rules::rule("unparsed").map_or(&[][..], |rule| rule.applies);
+    held.iter()
+        .filter(|(_, kind)| applies.contains(kind))
+        .map(|(package, _)| *package)
+        .collect()
 }
 
 /// What the Clippy gate passes after the selection of packages; the comparison of the files

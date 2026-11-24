@@ -2834,8 +2834,8 @@ pub static MISTAKES: &[Mistake] = &[
         }],
         gate: Gate::Format,
         at: (SHOP, "", "the order is placed"),
-        by: "error",
-        taught: Taught::NotYet,
+        by: "unparsed",
+        taught: Taught::Yes,
     },
     Mistake {
         name: "rules: include!",
