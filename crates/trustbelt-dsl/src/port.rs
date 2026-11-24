@@ -340,6 +340,9 @@ impl Ported<'_> {
                                 ),
                                 final(#the_port).shows() == ::vstd::prelude::old(#the_port).shows(),
                         {
+                            proof {
+                                ::trustbelt_domain::table::lemma_read_over(#the_port.shows().#table, #written@, #key);
+                            }
                             match #written.get(&#key) {
                                 Some(#found) => Some(*#found),
                                 None => <R as #port>::#read(#the_port, #key),

@@ -37,9 +37,38 @@ pub open spec fn shown<K, S>(rows: Seq<(K, S)>) -> Map<K, S>
 }
 
 /// What a unit of work shows of a table: what the store shows (`beneath`), with what the unit of
-/// work wrote (`written`) over it.
+/// work wrote (`written`) over it. Opaque, so that a proof that does not read a unit of work pays
+/// nothing for the maps it joins: what it gives is in the lemmas below.
+#[verifier::opaque]
 pub open spec fn over<K, S>(beneath: Map<K, S>, written: Map<K, S>) -> Map<K, S> {
     beneath.union_prefer_right(written)
+}
+
+/// What a unit of work reads under a key: what it wrote there, or else what the store shows.
+pub proof fn lemma_read_over<K, S>(beneath: Map<K, S>, written: Map<K, S>, key: K)
+    ensures
+        held_in(over(beneath, written), key) == if written.contains_key(key) {
+            Some(written[key])
+        } else {
+            held_in(beneath, key)
+        },
+{
+    reveal(over);
+}
+
+/// A write over what the store shows is the write over what the unit of work shows.
+pub proof fn lemma_write_over<K, S>(beneath: Map<K, S>, written: Map<K, S>, key: K, aggregate: S)
+    ensures
+        over(beneath, written.insert(key, aggregate)) == over(beneath, written).insert(
+            key,
+            aggregate,
+        ),
+{
+    reveal(over);
+    assert(over(beneath, written.insert(key, aggregate)) =~= over(beneath, written).insert(
+        key,
+        aggregate,
+    ));
 }
 
 /// The list of a table's keys (`listed in`) as a unit of work shows it: the list the store shows
@@ -78,10 +107,7 @@ pub proof fn lemma_one_write_more<K, S>(
         ),
 {
     assert(rows.push(row).drop_last() =~= rows);
-    assert(over(beneath, shown(rows.push(row))) =~= over(beneath, shown(rows)).insert(
-        row.0,
-        row.1,
-    ));
+    lemma_write_over(beneath, shown(rows), row.0, row.1);
 }
 
 /// The writes up to a place, and the one there: what a store's loop that puts each write through
@@ -109,6 +135,7 @@ pub proof fn lemma_nothing_over<K, S>(beneath: Map<K, S>)
     ensures
         over(beneath, Map::<K, S>::empty()) == beneath,
 {
+    reveal(over);
     assert(over(beneath, Map::<K, S>::empty()) =~= beneath);
 }
 
@@ -120,7 +147,7 @@ pub proof fn lemma_nothing_written<K, S>(keys: Seq<K>, beneath: Map<K, S>, rows:
         rows.take(rows.len() as int) == rows,
 {
     assert(rows.take(0) =~= Seq::<(K, S)>::empty());
-    assert(over(beneath, shown(rows.take(0))) =~= beneath);
+    lemma_nothing_over(beneath);
     assert(rows.take(rows.len() as int) =~= rows);
 }
 
@@ -469,7 +496,9 @@ pub fn handle_in<K: Key, D: Changes, H: Happens<K, AggregateEventOf<D>>>(
         Ok(None) => Ok(None),
         Ok(Some(event)) => {
             table.put(key, after);
-            assert(over(beneath, table@) =~= over(beneath, old(table)@).insert(key, after));
+            proof {
+                lemma_write_over(beneath, old(table)@, key, after);
+            }
             Ok(Some(H::made(key, event)))
         },
     }
@@ -545,7 +574,9 @@ pub fn create_in<K: Key, D: Creates, H: Happens<K, AggregateEventOf<D>>>(
         Ok(None) => Ok(None),
         Ok(Some(event)) => {
             table.put(key, after);
-            assert(over(beneath, table@) =~= over(beneath, old(table)@).insert(key, after));
+            proof {
+                lemma_write_over(beneath, old(table)@, key, after);
+            }
             Ok(Some(H::made(key, event)))
         },
     }

@@ -738,9 +738,8 @@ fn a_step_that_changes_what_no_event_says_does_not_verify() -> Result<()> {
                    result {\n            Ok(happened) => Ok(happened),";
     let packs = "Ok(happened) => { if Self::read_parcel(&mut self.port, &self.parcels, id).is_some() \
                  { let ghost before = self.parcels@; self.parcels.put(id, Parcel::Packed); \
-                 assert(::trustbelt_domain::table::over(self.port.shows().parcels, self.parcels@) \
-                 =~= ::trustbelt_domain::table::over(self.port.shows().parcels, before).insert(id, \
-                 Parcel::Packed)); } Ok(happened) },";
+                 proof { ::trustbelt_domain::table::lemma_write_over(self.port.shows().parcels, \
+                 before, id, Parcel::Packed); } } Ok(happened) },";
     let (verified, printed) = shop_as_expanded_with(&[
         (placed, &placed.replace("Shop { orders, ..self }", packed)),
         (
