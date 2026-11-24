@@ -13,6 +13,8 @@
 //! - a command carried out at once (`now Take`), one attempted (`attempt Reward`) and one put off
 //!   with its reason (`later Settle .. because HotAggregate`);
 //! - errors decided in an order (`Accept`: `NotTheirs` before `TooLate`);
+//! - a list taken from and changed by a condition, with no place named: a tool withdrawn from a
+//!   rack (`without`) and a tool repriced on it (`replacing`), under an invariant of every tool;
 //! - scenarios that are one history from the hire shop before anything happened (`given:
 //!   initial`, `given: after <scenario>`), and two that start from a context supposed (`given:
 //!   supposing Hire { .. }`).
@@ -71,6 +73,18 @@ value_objects! {
 
     /// What a reviewer decides.
     Verdict { Quote, Refer }
+
+    /// The number of a rack of tools.
+    RackId(u64);
+
+    /// The number of a tool.
+    ToolId(u64);
+
+    /// A tool on a rack, hired out at its rate.
+    Tool { id: ToolId, rate: Money }
+
+    /// The tools on a rack.
+    Tools(List<Tool>, at most 8);
 }
 
 aggregate! {
@@ -159,6 +173,20 @@ aggregate! {
     terminal: none,
     may become {
         Till(before) => itself(after): before.takings <= after.takings,
+    }
+}
+
+aggregate! {
+    /// A rack of the tools the shop hires out, each at its rate, which is never over the most a
+    /// tool is hired for.
+    Rack of one state { tools: Tools }
+        invariant tools.all(|tool: Tool| tool.rate <= Money::LIMIT)
+        refuses { tools: Tools([Tool { id: ToolId(1), rate: Money(2000000) }]) },
+    handles: Stock, Withdraw, Reprice,
+    initial: Rack { tools: Tools::EMPTY },
+    terminal: none,
+    may become {
+        Rack => itself,
     }
 }
 
@@ -419,21 +447,100 @@ command! {
     }
 }
 
+command! {
+    /// Staff put up a rack with its tools.
+    Stock { tools: Tools } creates Rack;
+
+    events {
+        /// The rack holds the tools the command carries.
+        Stocked { tools: Tools }: Rack => Rack { tools },
+    }
+    errors {
+        /// A tool's rate is over the most a tool is hired for.
+        TooDear,
+    }
+
+    decide {
+        Rack =>
+            if command.tools.all(|tool: Tool| tool.rate <= Money::LIMIT) { Stocked { tools: command.tools } }
+            else { reject TooDear },
+    }
+
+    examples {
+        Stocked:        given Rack { tools: Tools::EMPTY }, when Stock { tools: Tools([Tool { id: ToolId(1), rate: Money(5) }]) };
+        reject TooDear: given Rack { tools: Tools::EMPTY }, when Stock { tools: Tools([Tool { id: ToolId(1), rate: Money(2000000) }]) };
+    }
+}
+
+command! {
+    /// Staff take a tool off its rack, by its number: the list has no place to name, so the tool
+    /// goes by a condition.
+    Withdraw { tool: ToolId } changes Rack;
+
+    events {
+        /// The rack holds its other tools, in the order they were.
+        Withdrawn { tools: Tools }: Rack => Rack { tools },
+    }
+    errors: none,
+
+    decide {
+        Rack(rack) =>
+            if rack.tools.any(|held: Tool| held.id == command.tool) { Withdrawn { tools: rack.tools.without(|held: Tool| held.id == command.tool) } }
+            else { nothing },
+    }
+
+    examples {
+        Withdrawn: given Rack { tools: Tools([Tool { id: ToolId(1), rate: Money(5) }, Tool { id: ToolId(2), rate: Money(7) }]) }, when Withdraw { tool: ToolId(1) };
+    }
+}
+
+command! {
+    /// Staff change the rate of a tool on its rack, by its number.
+    Reprice { tool: ToolId, rate: Money } changes Rack;
+
+    events {
+        /// The tool is at its new rate, and the other tools as they were, in the same order.
+        Repriced { tools: Tools }: Rack => Rack { tools },
+    }
+    errors {
+        /// The new rate is over the most a tool is hired for.
+        TooDear,
+    }
+
+    decide {
+        Rack(rack) =>
+            if command.rate > Money::LIMIT { reject TooDear }
+            else if rack.tools.any(|held: Tool| held.id == command.tool) {
+                Repriced { tools: rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate }) }
+            }
+            else { nothing },
+    }
+
+    examples {
+        let rack = Rack { tools: Tools([Tool { id: ToolId(1), rate: Money(5) }, Tool { id: ToolId(2), rate: Money(7) }]) };
+
+        Repriced:       given rack, when Reprice { tool: ToolId(1), rate: Money(6) };
+        reject TooDear: given rack, when Reprice { tool: ToolId(1), rate: Money(2000000) };
+    }
+}
+
 bounded_context! {
-    /// The hire shop: its members, their bookings, the payment of each collected booking, and its
-    /// tills.
+    /// The hire shop: its members, their bookings, the payment of each collected booking, its
+    /// tills and its racks of tools.
     Hire {
         members:  Member by MemberId,
         bookings: Booking by BookingId,
         payments: Payment by BookingId,
         tills:    Till by TillId,
+        racks:    Rack by RackId,
     }
 
     actors {
         /// A member of the hire shop, asking for a tool and accepting its price: the member they
         /// are signed in as.
         Customer(MemberId),
-        /// The hire shop's staff: they join members, review bookings and record collections.
+        /// The hire shop's staff: they join members, review bookings, record collections and
+        /// keep the racks.
         Staff,
         /// The shop's own system: the clock, and what it put off.
         System,
@@ -469,6 +576,12 @@ bounded_context! {
             shown by the_counter_till_is_opened;
         external Settle(id) on tills, sent by System, facts: none,
             shown by a_collection_is_settled_into_the_till;
+        external Stock(id) creates racks, sent by Staff, facts: none,
+            shown by a_rack_is_stocked;
+        external Withdraw(id) on racks, sent by Staff, facts: none,
+            shown by a_tool_is_taken_off_its_rack;
+        external Reprice(id) on racks, sent by Staff, facts: none,
+            shown by a_tool_on_a_rack_is_repriced;
         internal Take(id) creates payments;
         internal Reward(id) on members;
     }
@@ -518,6 +631,11 @@ bounded_context! {
         Till(id) {
             Open::Opened    => nothing;
             Settle::Settled => nothing;
+        }
+        Rack(id) {
+            Stock::Stocked       => nothing;
+            Withdraw::Withdrawn  => nothing;
+            Reprice::Repriced    => nothing;
         }
     }
 
@@ -838,6 +956,43 @@ scenario! {
         when:    System sends Settle(TillId(1)) { amount: Money(5) },
         then:    Hire { tills: { TillId(1) => Till { takings: Money(5) } } },
         events:  [Till(TillId(1)): Settle::Settled { amount: Money(5) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// Staff put up a rack with two tools, in a hire shop where nothing happened yet.
+    a_rack_is_stocked {
+        let tools = Tools([Tool { id: ToolId(1), rate: Money(5) }, Tool { id: ToolId(2), rate: Money(7) }]);
+        given:   initial,
+        when:    Staff sends Stock(RackId(1)) { tools },
+        then:    Hire { racks: { RackId(1) => Rack { tools } } },
+        events:  [Rack(RackId(1)): Stock::Stocked { tools }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// The first tool is taken off the rack; the second stays, and is the first on it now.
+    a_tool_is_taken_off_its_rack {
+        given:   after a_rack_is_stocked,
+        when:    Staff sends Withdraw(RackId(1)) { tool: ToolId(1) },
+        then:    Hire { racks: { RackId(1) => Rack { tools: Tools([Tool { id: ToolId(2), rate: Money(7) }]) } } },
+        events:  [Rack(RackId(1)): Withdraw::Withdrawn { tools: Tools([Tool { id: ToolId(2), rate: Money(7) }]) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// The first tool gets a new rate, in its place; the second is as it was.
+    a_tool_on_a_rack_is_repriced {
+        given:   after a_rack_is_stocked,
+        when:    Staff sends Reprice(RackId(1)) { tool: ToolId(1), rate: Money(6) },
+        then:    Hire { racks: { RackId(1) => Rack { tools: Tools([Tool { id: ToolId(1), rate: Money(6) }, Tool { id: ToolId(2), rate: Money(7) }]) } } },
+        events:  [Rack(RackId(1)): Reprice::Repriced { tools: Tools([Tool { id: ToolId(1), rate: Money(6) }, Tool { id: ToolId(2), rate: Money(7) }]) }],
         outside: [],
         reply:   Done,
     }
