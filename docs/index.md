@@ -86,10 +86,10 @@ flowchart TD
 |---|---|---|
 | Domain | a crate for each bounded context, written in the frame's blocks, and crates of shared values between them | built: the frame (`crates/trustbelt-domain`), its macros (`crates/trustbelt-macros`, `crates/trustbelt-dsl`), `example/shop/domain`, `example/grammar/domain`, `example/lender` and `example/pair` (two contexts and their shared values; the delivery between them is not built) |
 | Unit of work | a command carried out as one chain: the command and everything its policies issue at once, in memory, then one atomic write | built, in the frame: `work::carry` and `store::execute`, both proved |
-| Ports | traits with contracts; the store's is the one the proofs assume | the store: built (`store::Store`); a clock, outbox delivery and others: not built |
-| Reference adapters | in-memory models, proved against the port contracts | the store: built (`memory::Memory`); others: not built |
+| Ports | traits with contracts; the store's is the one the proofs assume. A domain reaches a store through named methods that take parameters and nothing else, which `bounded_context!` writes for each context (`ShopPort`: a read and a write for each table, a question for each walk of a whole table a fact makes); an adapter writes the body of each, and its one atomic write | the store: built (`store::Store`, and the port of each context); a clock, outbox delivery and others: not built |
+| Reference adapters | in-memory models, proved against the port contracts | the store: built (`memory::Memory`, over the port that holds a context in memory, `ShopInMemory`, which the block writes and proves); others: not built |
 | Application | whatever builds a command from a request, names its actor and gives it an identifier; the facts the command carries are checked by the unit of work and never taken on its word | not built |
-| Conformance kit | runs one sequence of operations on a real adapter and on its reference and compares | the store: built (`crates/trustbelt-conformance`, [conformance.md](conformance.md)), run on `Memory` against itself; others: not built |
+| Conformance kit | runs one sequence of operations on a real adapter and on its reference and compares | the store: built (`crates/trustbelt-conformance`, [conformance.md](conformance.md)), run on `Memory` against itself and on a store that loads on demand, over maps (`example/on-demand`), against `Memory`; others: not built |
 | Adapters, boundary | the user's choice; TrustBelt will keep one reference implementation of each, which the maintainers use themselves | not built |
 | CLI | setup, the gates, the rules, every form of a block, what a block becomes, a new domain crate | built: `crates/trustbelt` |
 
@@ -100,8 +100,8 @@ not hidden.
 ### The layers above the domain: the direction (not built)
 
 The direction is decided, the details are not; what is open in them is in
-[BACKLOG.md](../BACKLOG.md). The order of work: the store for real first (aggregates
-loaded on demand, then PostgreSQL against the reference), then the blocks above the domain.
+[BACKLOG.md](../BACKLOG.md). The order of work: the store for real first (PostgreSQL behind the
+port of a context, against the reference), then the blocks above the domain.
 
 They are blocks, as the domain is, and they fit the domain exactly. Each carries a good practice
 and makes its opposite impossible to write:
@@ -158,10 +158,15 @@ it is not what the blocks and their helpers give today, and it is never an input
 rule.
 
 A bounded context is never loaded. It is the model the proofs reason about; at run time a unit of
-work holds aggregates in memory. Today it holds all of them, as the in-memory store does; a store
-that loads only the aggregates one command touches is not built. What a decision must know about
-other aggregates arrives as a fact in its command, and the unit of work checks the fact against
-what it read before any decision, and again on every repeat.
+work holds in memory only the aggregates its command needs, each asked of the store when something
+first reads it, through the port of the context: named methods that take parameters and nothing
+else, which `bounded_context!` writes and a store implements with the queries of its choice. What a
+decision must know about other aggregates arrives as a fact in its command, written as before
+(`members.any(..)` is what the question means), and the unit of work checks the fact against what
+the store shows before any decision, and again on every repeat: a read by key, or a question the
+store answers as it can, from an index. The reference store holds the whole context in memory and
+answers each from it, proved; a store that loads on demand, over maps, is held to it by the
+conformance run.
 
 The details, what each block becomes and a worked example are in [domain.md](domain.md).
 

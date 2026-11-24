@@ -205,7 +205,7 @@ fn inclusion_reason(name: &str) -> String {
 /// neither rename an item to or from one of these names nor declare an item of its own so named.
 /// A test of the tool reads the frame's source and fails when a trait of the frame is missing
 /// here, or a name here is no trait of the frame.
-pub const FRAME_TRAITS: [&str; 17] = [
+pub const FRAME_TRAITS: [&str; 19] = [
     "Aggregate",
     "BoundedContext",
     "Chained",
@@ -217,11 +217,13 @@ pub const FRAME_TRAITS: [&str; 17] = [
     "Key",
     "Meets",
     "NoFieldFromFacts",
+    "Over",
     "Process",
     "Sound",
     "Step",
     "Store",
     "Stored",
+    "Whole",
     "Working",
 ];
 
@@ -234,7 +236,9 @@ pub const FRAME_TRAITS: [&str; 17] = [
 /// is the contract the proofs assume of code they do not see: its conditions are what `execute`
 /// relies on, and an adapter that keeps a bounded context in a database implements it, with
 /// `Stored`, which says what the store holds and is the part of that contract `Store` stands on.
-/// Its `Working` is a type of a domain crate, which implements `Working` for it; a command's
+/// Its `Working` is a type of a domain crate, the working set `bounded_context!` writes over the
+/// context's port (`ShopWorking<R: ShopPort>`); the port is a trait of the domain crate, not of
+/// the frame, and the adapter implements it too, a body for each named method; a command's
 /// identifier is the frame's own `store::CommandId`.
 pub const PLAIN_TRAITS: [&str; 2] = ["Store", "Stored"];
 
@@ -373,7 +377,8 @@ pub const RULES: [Rule; 21] = [
                author's too, or a name another block takes. A block takes the names of what it \
                writes at the top of the module: a bounded context takes `Actor`, `External`, \
                `ExternalKind`, `Internal`, `DomainEvent`, `Request`, `Rejection`, `Awaited`, \
-               `<Context>Working`, `<Context>Invariant` and a formula of each invariant's name; an \
+               `<Context>Working`, `<Context>Port`, `<Context>InMemory`, `<Context>Invariant` and \
+               a formula of each invariant's name; an \
                aggregate takes `<Aggregate>Event`, `<Aggregate>Invariant` and the struct of each \
                state that holds something, `<State><Aggregate>` (`Open` of `Loan` is `OpenLoan`); \
                a command takes `<Command>Event`, `<Command>Kind`, `<Command>Error`, \
@@ -854,7 +859,9 @@ pub const RULES: [Rule; 21] = [
         holds: "A plain crate implements no trait of the frame but `Store` and `Stored`, and calls \
                 none of the frame's blocks, under any name or path.",
         fine: "A plain crate, one Verus does not verify that reaches the frame, implements no \
-               trait of the frame but `Store` and `Stored`, calls no block of the frame (each \
+               trait of the frame but `Store` and `Stored`, and beside them the port of a \
+               bounded context, the trait of named methods its `bounded_context!` writes \
+               (`ShopPort`), which is the domain's and holds no proof; calls no block of the frame (each \
                writes such implementations) and reaches none under any name: no dependency on \
                `trustbelt-macros`, under any name, and `trustbelt_macros` in no `use`, `extern \
                crate`, path or macro, at any depth of modules; and writes nothing that would hide \
@@ -865,7 +872,8 @@ pub const RULES: [Rule; 21] = [
         why: "In a crate Verus does not verify, the obligations of a trait are erased and nothing \
               proves them, so a block of the domain written there would pass for proved; `Store` \
               is the one contract the proofs assume of code they do not see, which an adapter \
-              implements. A crate of tests, a store or an adapter may otherwise depend on the \
+              implements, with the port of its context, each named method held to its `ensures` \
+              by the conformance run as the rest of the contract is. A crate of tests, a store or an adapter may otherwise depend on the \
               frame, hold tests and depend on any crate.",
         reads: Reads::Source,
         accepted: PLAIN_ACCEPTED,
@@ -2897,7 +2905,8 @@ pub fn workspace(
 fn move_to_domain() -> String {
     format!(
         "move the code into a domain crate, one that sets `[package.metadata.verus] verify = \
-         true`; of the frame's traits a plain crate implements only {}",
+         true`; of the frame's traits a plain crate implements only {}, and beside them the port \
+         a `bounded_context!` writes (`ShopPort`)",
         PLAIN_TRAITS.map(|name| format!("`{name}`")).join(", ")
     )
 }
@@ -6923,15 +6932,27 @@ is-vstd = true
 
 const PLAIN_ACCEPTED: &str = r#"//! A store of the help desk, kept in a database. Plain Rust, which Verus does not verify.
 
-use desk_domain::{Desk, DeskWorking};
+use desk_domain::{DeskPort, DeskWorking, Ticket, TicketId};
 use trustbelt_domain::store::Store;
 
 pub struct DatabaseStore {
     pub connection: Connection,
 }
 
+/// The rows of one unit of work, in its transaction.
+pub struct Rows {
+    pub transaction: Transaction,
+}
+
+impl DeskPort for Rows {
+    fn ticket(&mut self, key: TicketId) -> Option<Ticket> {
+        // SELECT .. FROM tickets WHERE id = $1
+    }
+    // ...
+}
+
 impl Store for DatabaseStore {
-    type Working = DeskWorking;
+    type Working = DeskWorking<Rows>;
     // ...
 }
 
@@ -8842,6 +8863,7 @@ use trustbelt_domain::store::{Store, execute};
 use trustbelt_domain::decider::Decider;
 pub struct Db;
 impl Store for Db { type Working = W; }
+impl ShopPort for Db { fn order(&mut self, key: OrderId) -> Option<Order> { None } }
 impl Clone for Db { fn clone(&self) -> Db { Db } }
 fn run<D: Decider>() { let _ = std::env!("HOME"); match 1 { _ => {} } }
 #[cfg(test)]
@@ -8864,6 +8886,7 @@ include!("generated.rs");
 struct P;
 macro_rules! decide { ($t:ty) => { impl Decider for $t {} } }
 trustbelt_macros::command! { Pack changes Parcel; }
+impl trustbelt_domain::memory::Whole for ShopWorking<Mine> {}
 "#;
         let found: Vec<(&str, usize)> = findings_as(rejected, Kind::Plain)
             .iter()
@@ -8881,6 +8904,7 @@ trustbelt_macros::command! { Pack changes Parcel; }
                 ("plain", 9),
                 ("plain", 11),
                 ("plain", 12),
+                ("plain", 13),
             ]
         );
         let shown = findings_as("impl Decider for Reopening {}", Kind::Plain)[0].to_string();
@@ -8889,7 +8913,8 @@ trustbelt_macros::command! { Pack changes Parcel; }
             "plain: src/lib.rs:1: implements the frame's `Decider` in a plain crate, which Verus \
              does not verify, so its obligations are erased and nothing proves them; move the \
              code into a domain crate, one that sets `[package.metadata.verus] verify = true`; \
-             of the frame's traits a plain crate implements only `Store`, `Stored`"
+             of the frame's traits a plain crate implements only `Store`, `Stored`, and beside \
+             them the port a `bounded_context!` writes (`ShopPort`)"
         );
     }
 
@@ -11511,6 +11536,7 @@ aggregate! {
             match item {
                 Item::Struct(s) => out.push((String::new(), bare(s.ident.to_string()))),
                 Item::Enum(e) => out.push((String::new(), bare(e.ident.to_string()))),
+                Item::Trait(t) => out.push((String::new(), bare(t.ident.to_string()))),
                 Item::Fn(f) => out.push((String::new(), bare(f.sig.ident.to_string()))),
                 Item::BroadcastGroup(g) => out.push((String::new(), bare(g.ident.to_string()))),
                 Item::Macro(m) => {

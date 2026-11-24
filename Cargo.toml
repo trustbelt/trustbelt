@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/trustbelt", "crates/trustbelt-conformance", "crates/trustbelt-domain", "crates/trustbelt-dsl", "crates/trustbelt-macros", "example/shop/conformance", "example/shop/domain", "example/grammar/domain", "example/lender/domain", "example/lender/conformance", "example/pair/values", "example/pair/ordering", "example/pair/billing"]
+members = ["crates/trustbelt", "crates/trustbelt-conformance", "crates/trustbelt-domain", "crates/trustbelt-dsl", "crates/trustbelt-macros", "example/shop/conformance", "example/shop/domain", "example/grammar/domain", "example/lender/domain", "example/lender/conformance", "example/pair/values", "example/pair/ordering", "example/pair/billing", "example/on-demand"]
 
 [workspace.package]
 version = "0.0.1"

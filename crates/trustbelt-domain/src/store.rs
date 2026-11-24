@@ -267,8 +267,10 @@ pub trait Store: Stored {
     ;
 
     /// Begins an attempt to carry out the command under this identifier: what the store kept of
-    /// it if it already has a reply, or else a unit of work that sees the context, both read at
-    /// one point of the order. Others may have acted since the last call.
+    /// it if it already has a reply, or else a unit of work that sees the context and has written
+    /// nothing yet, both read at one point of the order. Others may have acted since the last
+    /// call. The unit of work reads the aggregates it needs through the context's port when it
+    /// needs them (`work::Over`), all at that point of the order.
     fn open(&mut self, id: CommandId) -> (opened: Opened<Self::Working, ReceiptOf<Self>>)
         requires
             !old(self).busy(),
@@ -284,6 +286,7 @@ pub trait Store: Stored {
                 Opened::Working(working) => {
                     &&& !final(self).replies().contains_key(id)
                     &&& working.view() == final(self).context()
+                    &&& working.opened_on() == final(self).context()
                     &&& final(self).busy()
                 },
             },

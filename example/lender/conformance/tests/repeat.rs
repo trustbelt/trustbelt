@@ -2,7 +2,7 @@
 //! bounded context changed in between.
 
 use lender_conformance::{LenderModel, pan, reference};
-use lender_domain::context::{Actor, Awaited, External, LenderWorking, Rejection};
+use lender_domain::context::{Actor, Awaited, External, LenderInMemory, LenderWorking, Rejection};
 use lender_domain::facts::PanUse;
 use lender_domain::person::{Person, Register, RegisteredPerson};
 use lender_domain::value_objects::PersonId;
@@ -11,7 +11,7 @@ use trustbelt_conformance::port::{self, Between, Inspect, Misbehaving, Under};
 use trustbelt_domain::memory::Memory;
 use trustbelt_domain::store::{CommandId, Reply, Unavailable};
 
-type Store = Misbehaving<Memory<LenderWorking>>;
+type Store = Misbehaving<Memory<LenderWorking<LenderInMemory>>>;
 
 fn register(person: u64, number: u128, taken: PanUse) -> External {
     External::Register(
@@ -38,7 +38,7 @@ fn send(
 }
 
 fn person(store: &Store, number: u64) -> Option<Person> {
-    store.store.working.people.get(&PersonId(number)).copied()
+    store.store.held.people.get(&PersonId(number)).copied()
 }
 
 fn journal(store: &Store) -> usize {

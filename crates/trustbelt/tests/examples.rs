@@ -733,15 +733,18 @@ fn a_step_that_changes_what_no_event_says_does_not_verify() -> Result<()> {
     let packed = "Shop { orders, parcels: if self.parcels.contains_key(id) { \
                   self.parcels.insert(id, Parcel::Packed) } else { self.parcels } }";
     let applied = "create_in::<OrderId, PlaceOrder, DomainEvent>(\n            &mut \
-                   self.orders,\n            id,\n            &command,\n        ) \
-                   {\n            Ok(happened) => { Ok(happened) },";
-    let packs = "Ok(happened) => { if self.parcels.get(&id).is_some() { self.parcels.put(id, \
-                 Parcel::Packed); } Ok(happened) },";
+                   self.orders,\n            Ghost(self.port.shows().orders),\n            \
+                   id,\n            found,\n            &command,\n        );\n        match \
+                   result {\n            Ok(happened) => Ok(happened),";
+    let packs = "Ok(happened) => { if Self::read_parcel(&mut self.port, &self.parcels, id).is_some() \
+                 { let ghost before = self.parcels@; self.parcels.put(id, Parcel::Packed); \
+                 proof { ::trustbelt_domain::table::lemma_write_over(self.port.shows().parcels, \
+                 before, id, Parcel::Packed); } } Ok(happened) },";
     let (verified, printed) = shop_as_expanded_with(&[
         (placed, &placed.replace("Shop { orders, ..self }", packed)),
         (
             applied,
-            &applied.replace("Ok(happened) => { Ok(happened) },", packs),
+            &applied.replace("Ok(happened) => Ok(happened),", packs),
         ),
     ])?;
     assert!(!verified, "{printed}");
@@ -1133,7 +1136,7 @@ scenario! {
             writes_document: true,
             args: CHECK_SHOP,
             ends: Ends::Passes,
-            quoted: &["verify: shop-domain: 250 verified, 0 errors"],
+            quoted: &["verify: shop-domain: 262 verified, 0 errors"],
         },
     },
     Step {
@@ -1153,10 +1156,10 @@ scenario! {
                 file: MODEL,
                 old: "    Actor, Address, Awaited, BuyerId, DomainEvent, External, ItemId, Line, Lines, \
                       OrderId, Payment,\n    PlaceOrder, Quantity, RecordPayment, Rejection, \
-                      Request, Shop, ShopWorking,\n",
+                      Request, Shop, ShopInMemory, ShopWorking,\n",
                 new: "    Actor, Address, Awaited, BuyerId, Cancel, DomainEvent, External, ItemId, Line, \
                       Lines, OrderId,\n    Payment, PlaceOrder, Quantity, RecordPayment, \
-                      Rejection, Request, Shop, ShopWorking,\n",
+                      Rejection, Request, Shop, ShopInMemory,\n    ShopWorking,\n",
             },
             Edit {
                 file: MODEL,

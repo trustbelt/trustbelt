@@ -5,7 +5,7 @@
 
 use core::fmt::Debug;
 use trustbelt_domain::context::{BoundedContext, Sound};
-use trustbelt_domain::memory::Memory;
+use trustbelt_domain::memory::{Memory, Whole};
 use trustbelt_domain::policy::Deferral;
 use trustbelt_domain::store::{
     CommandId, ContextOf, Opened, ReceiptOf, ReplyOf, Store, Stored, Tries, Unavailable, answer,
@@ -16,13 +16,23 @@ use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, RequestOf, Work
 /// A command put off, with its reason.
 pub type PutOff<W> = (ExternalOf<W>, Deferral);
 
-/// What a program can read of a store beyond the methods of `Store`: everything that happened and
-/// every command put off, in order. The outbox is read through `Store::request`.
+/// What a program can read of a store beyond the methods of `Store`: every aggregate it holds,
+/// everything that happened and every command put off, in order. The outbox is read through
+/// `Store::request`.
 ///
-/// The frame's contract has no way to read these; a store implements this trait so that the
-/// conformance run can compare them. Each item is handed to `visit` in turn, so a store that
-/// reads its rows from a database need not keep them.
+/// The frame's contract has no way to read these, and the port of a context reads one aggregate
+/// at a time, as a command needs it: a store implements this trait so that the conformance run, and
+/// nothing else, can compare them. Each item is handed to `visit` in turn, so a store that reads
+/// its rows from a database need not keep them.
 pub trait Inspect: Store {
+    /// The port that holds the whole bounded context in memory, which `bounded_context!` writes
+    /// (`ShopInMemory`): what the run compares of the aggregates of every store alike.
+    type Whole;
+
+    /// Every aggregate the store holds, put into the port that holds the context in memory: for
+    /// the conformance run alone.
+    fn whole(&self) -> Self::Whole;
+
     /// Everything that happened, in order.
     fn journal(&self, visit: &mut dyn FnMut(&DomainEventOf<Self::Working>));
 
@@ -30,12 +40,18 @@ pub trait Inspect: Store {
     fn later(&self, visit: &mut dyn FnMut(&PutOff<Self::Working>));
 }
 
-impl<W: Working> Inspect for Memory<W>
+impl<W: Whole> Inspect for Memory<W>
 where
     <W::Context as BoundedContext>::Rejection: Copy,
     <W::Context as BoundedContext>::Waiting: Copy,
     ActorOf<W>: Copy,
 {
+    type Whole = W::Port;
+
+    fn whole(&self) -> W::Port {
+        W::copied(&self.held)
+    }
+
     fn journal(&self, visit: &mut dyn FnMut(&DomainEventOf<W>)) {
         self.journal.iter().for_each(visit);
     }
@@ -278,6 +294,12 @@ impl<S: Inspect> Inspect for Misbehaving<S>
 where
     ContextOf<S>: Sound,
 {
+    type Whole = S::Whole;
+
+    fn whole(&self) -> S::Whole {
+        self.store.whole()
+    }
+
     fn journal(&self, visit: &mut dyn FnMut(&DomainEventOf<S::Working>)) {
         self.store.journal(visit);
     }
@@ -422,6 +444,12 @@ impl<S: Store> Store for Dropping<S> {
 }
 
 impl<S: Inspect> Inspect for Dropping<S> {
+    type Whole = S::Whole;
+
+    fn whole(&self) -> S::Whole {
+        self.store.whole()
+    }
+
     fn journal(&self, visit: &mut dyn FnMut(&DomainEventOf<S::Working>)) {
         self.store.journal(visit);
     }
@@ -496,20 +524,6 @@ pub fn replied<S: Store>(store: &mut S, id: CommandId) -> Option<ReceiptOf<S>> {
 /// The reply a store kept for a command, without its actor and command.
 pub fn reply<S: Store>(store: &mut S, id: CommandId) -> Option<ReplyOf<S>> {
     store.replied(id).map(|receipt| receipt.reply)
-}
-
-/// The aggregates a store holds, as a unit of work opened on it sees them. The unit of work is
-/// opened under the identifier of the answer to a place no outbox reaches, which has no reply, and
-/// is ended with `abandon` once a copy is kept.
-pub fn aggregates<S: Store>(store: &mut S) -> S::Working {
-    match store.open(CommandId::Answer(u64::MAX)) {
-        Opened::Working(working) => {
-            let copy = working.kept_aside();
-            store.abandon(working);
-            copy
-        }
-        Opened::Replied(_) => panic!("the answer to the place `u64::MAX` has a reply"),
-    }
 }
 
 /// Every request in the outbox, in order, written with `Debug`, read through `request`.

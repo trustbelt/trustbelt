@@ -3969,6 +3969,7 @@ fn apply_one(
                     Err(rejection) => #step matches Err(why) && why == rejection
                         && <Self as #working>::view(final(self)) == <Self as #working>::view(::vstd::prelude::old(self)),
                 },
+                <Self as #working>::opened_on(final(self)) == <Self as #working>::opened_on(::vstd::prelude::old(self)),
         {
             #body
         }
@@ -4698,6 +4699,7 @@ fn waits_formula(
 /// [`waits_formula`], over the table the unit of work holds.
 fn waits_code(
     table: &Table,
+    seen: &Ident,
     rows: &[(&Wait, &StatePat)],
     key: &Ident,
     given: &dyn Fn(&Wait) -> TokenStream,
@@ -4720,9 +4722,8 @@ fn waits_code(
         }
     });
     quote! {
-        match self.#name.get(&#key) {
+        match Self::#seen(&mut self.port, &self.#name, #key) {
             Some(#found) => {
-                let #found = *#found;
                 #chain
             }
             None => #otherwise,
@@ -4916,6 +4917,10 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     }
     once(context.invariants.iter().map(|i| &i.name), "`invariants`")?;
     let working = crate::names::working_of(name);
+    let port = crate::names::port_of(name);
+    let in_memory = crate::names::in_memory_of(name);
+    // The names the context's port reads and writes each table by.
+    let port_names = crate::port::names(&context.tables);
     // The names the block writes beside the author's text, which the author's text does not
     // read: its own, so that a table, a key, a field or a binding of the author's spelled the same
     // neither reads one nor hides one. What the author's text reads are the names it writes
@@ -4927,6 +4932,9 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     let the_actor = crate::fields::own("actor");
     let the_happened = crate::fields::own("happened");
     let the_example = crate::fields::own("example");
+    let the_found = crate::fields::own("found");
+    let the_rows = crate::fields::own("rows");
+    let the_result = crate::fields::own("result");
     // What an invariant may read: each table, each aggregate alone, each list of keys.
     let table_names: Vec<Ident> = context
         .tables
@@ -5180,20 +5188,6 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         applied_lemmas.push(lemma);
         quote! { #pattern => self.#function(#arguments) }
     }).collect();
-    let working_fields = context.tables.iter().map(|t| {
-        let (table, aggregate) = (&t.name, &t.aggregate);
-        match (&t.key, &t.list) {
-            (Some(key), Some(list)) => quote! {
-                pub #table: ::trustbelt_domain::table::Table<#key, #aggregate>,
-                pub #list: ::vstd::prelude::Ghost<::vstd::prelude::Seq<#key>>
-            },
-            (Some(key), None) => {
-                quote! { pub #table: ::trustbelt_domain::table::Table<#key, #aggregate> }
-            }
-            (None, _) => quote! { pub #table: #aggregate },
-        }
-    });
-
     // The invariants.
     // The name of the context in an invariant is the block's own, which the author's text cannot
     // name: a binding of the author's called `context` does not take its place.
@@ -5305,6 +5299,13 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         let table = table_of(&routed.table)?;
         let (command_name, aggregate) = (&routed.name, &table.aggregate);
         let table_name = &table.name;
+        // How the working set reads the command's aggregate: what it wrote, or else the port.
+        let seen = &port_names[context
+            .tables
+            .iter()
+            .position(|t| t.name == table.name)
+            .expect("the command's table is a table of the context")]
+        .seen;
         let command_path = match routed.kind {
             Kind::External => quote_spanned! {command_name.span()=> External::#command_name },
             Kind::Internal => quote_spanned! {command_name.span()=> Internal::#command_name },
@@ -5373,8 +5374,14 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     &quote! { #the_command },
                 ),
                 &quote_spanned! {command_name.span()=>
-                    match ::trustbelt_domain::table::handle_alone::<#command_name, DomainEvent>(&mut self.#table_name, &#at_command) {
-                        Ok(happened) => Ok(happened),
+                    let mut #table_name = Self::#seen(&mut self.port, &self.#table_name);
+                    match ::trustbelt_domain::table::handle_alone::<#command_name, DomainEvent>(&mut #table_name, &#at_command) {
+                        Ok(happened) => {
+                            if happened.is_some() {
+                                self.#table_name = Some(#table_name);
+                            }
+                            Ok(happened)
+                        }
                         Err(_) => Err(Rejection::NotCarriedOut),
                     }
                 },
@@ -5425,29 +5432,39 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             (
                 quote! { ::trustbelt_domain::context::created_in::<#key, #command_name, DomainEvent>(self.#table_name, #the_id, #the_command) },
                 quote! { ::trustbelt_domain::context::lemma_created_in::<#key, #command_name, DomainEvent>(self.#table_name, #the_id, #the_command); },
-                quote! { ::trustbelt_domain::table::create_in::<#key, #command_name, DomainEvent>(&mut self.#table_name, #the_id, &#the_command) },
+                quote! { ::trustbelt_domain::table::create_in::<#key, #command_name, DomainEvent>(&mut self.#table_name, Ghost(self.port.shows().#table_name), #the_id, #the_found, &#the_command) },
             )
         } else {
             (
                 quote! { ::trustbelt_domain::context::handled_in::<#key, #command_name, DomainEvent>(self.#table_name, #the_id, #the_command) },
                 quote! { ::trustbelt_domain::context::lemma_handled_in::<#key, #command_name, DomainEvent>(self.#table_name, #the_id, #the_command); },
-                quote! { ::trustbelt_domain::table::handle_in::<#key, #command_name, DomainEvent>(&mut self.#table_name, #the_id, &#the_command) },
+                quote! { ::trustbelt_domain::table::handle_in::<#key, #command_name, DomainEvent>(&mut self.#table_name, Ghost(self.port.shows().#table_name), #the_id, #the_found, &#the_command) },
             )
         };
         // An aggregate created in a listed table puts its key at the end of the list; a creation
-        // that decides nothing stores nothing and lists nothing.
-        let (listed, listing) = match (&table.list, routed.creates) {
-            (Some(list), true) => (
+        // that decides nothing stores nothing and lists nothing. The unit of work shows the list
+        // from its writes (`table::listed_through`): one write more, the frame's lemma says what.
+        let listed = match (&table.list, routed.creates) {
+            (Some(list), true) => quote! {
+                #list: if #table_name.contains_key(#the_id) { self.#list.push(#the_id) } else { self.#list },
+            },
+            (Some(_), false) | (None, true) | (None, false) => quote! {},
+        };
+        let (rows_before, listing) = match &table.list {
+            Some(list) => (
+                quote! { let ghost #the_rows = self.#table_name.rows@; },
                 quote! {
-                    #list: if #table_name.contains_key(#the_id) { self.#list.push(#the_id) } else { self.#list },
-                },
-                quote! {
-                    if self.#table_name.get(&#the_id).is_some() {
-                        self.#list = Ghost(self.#list@.push(#the_id));
+                    proof {
+                        ::trustbelt_domain::table::lemma_one_write_more(
+                            self.port.shows().#list,
+                            self.port.shows().#table_name,
+                            #the_rows,
+                            (#the_id, self.#table_name@[#the_id]),
+                        );
                     }
                 },
             ),
-            (Some(_), false) | (None, true) | (None, false) => (quote! {}, quote! {}),
+            None => (quote! {}, quote! {}),
         };
         let (function, arm) = step_one(
             name,
@@ -5475,11 +5492,12 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 &quote! { #the_id, #the_command },
             ),
             &quote_spanned! {command_name.span()=>
-                match #code {
-                    Ok(happened) => {
-                        #listing
-                        Ok(happened)
-                    }
+                let #the_found = Self::#seen(&mut self.port, &self.#table_name, #the_id);
+                #rows_before
+                let #the_result = #code;
+                #listing
+                match #the_result {
+                    Ok(happened) => Ok(happened),
                     Err(_) => Err(Rejection::NotCarriedOut),
                 }
             },
@@ -5861,25 +5879,20 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     let readable: Vec<crate::fact::Readable<'_>> = context
         .tables
         .iter()
-        .map(|t| crate::fact::Readable {
+        .zip(port_names.iter())
+        .map(|(t, named)| crate::fact::Readable {
             name: &t.name,
             aggregate: &t.aggregate,
             key: t.key.as_ref(),
+            read: named.read.clone(),
+            singular: named.singular.clone(),
         })
         .collect();
     let mut truthful = Vec::new();
     let mut checks = Vec::new();
     let mut fact_checks = Vec::new();
-    // That the context the unit of work shows holds each table the unit of work holds: what
-    // lets Verus match a walk of a table nested in a read by key with the fact's formula.
-    let shown: Vec<TokenStream> = readable
-        .iter()
-        .filter(|t| t.key.is_some())
-        .map(|t| {
-            let table = t.name;
-            quote! { assert(<Self as ::trustbelt_domain::work::Working>::view(self).#table == self.#table@); }
-        })
-        .collect();
+    // The questions each fact asks of a whole table, by command, which the port names.
+    let mut asked: Vec<(Ident, Vec<crate::fact::Question>)> = Vec::new();
     for routed in &externals {
         let command_name = &routed.name;
         let ignored = ignored(routed);
@@ -5906,7 +5919,19 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 );
                 crate::fact::bindings(fact, &readable, &seen)?;
                 let formula = crate::fact::written(fact, &readable, Mode::Formula)?;
-                let code = crate::fact::written(fact, &readable, Mode::Code)?;
+                let questions =
+                    crate::fact::questions(command_name, routed.keyed(), fact, &readable)?;
+                let (code, alone) = crate::fact::through_port(fact, &readable, &questions)?;
+                asked.push((command_name.clone(), questions));
+                // Each aggregate alone the code reads, read through the port once, first.
+                let alone_reads = alone.iter().map(|alone| {
+                    let read = &readable
+                        .iter()
+                        .find(|t| t.name == alone)
+                        .expect("an aggregate alone of the context")
+                        .read;
+                    quote! { let #alone = self.port.#read(); }
+                });
                 let all = quote! { #fact };
                 // The key, where the command names one: a command on an aggregate alone has
                 // none.
@@ -5944,18 +5969,21 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     External::#command_name #held => self.#check(#arguments)
                 });
                 fact_checks.push(quote_spanned! {command_name.span()=>
-                    /// Whether the fact the command carries is true of the context this unit of
-                    /// work sees.
-                    fn #check(&self, #parameters) -> (truthful: bool)
+                    /// Whether the fact the command carries is true of the context the store
+                    /// showed when this unit of work was opened, read through the port's named
+                    /// methods.
+                    fn #check(&mut self, #parameters) -> (truthful: bool)
                         ensures
                             truthful == <#name as ::trustbelt_domain::context::BoundedContext>::truthful(
-                                &<Self as ::trustbelt_domain::work::Working>::view(self),
+                                &<Self as ::trustbelt_domain::work::Working>::opened_on(::vstd::prelude::old(self)),
                                 &External::#command_name #held,
                             ),
+                            <Self as ::trustbelt_domain::work::Working>::view(final(self))
+                                == <Self as ::trustbelt_domain::work::Working>::view(::vstd::prelude::old(self)),
+                            <Self as ::trustbelt_domain::work::Working>::opened_on(final(self))
+                                == <Self as ::trustbelt_domain::work::Working>::opened_on(::vstd::prelude::old(self)),
                     {
-                        proof {
-                            #(#shown)*
-                        }
+                        #(#alone_reads)*
                         #code
                     }
                 });
@@ -6104,8 +6132,15 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 &|w| told(w, Mode::Formula),
                 &quote! { None },
             );
+            let seen = &port_names[context
+                .tables
+                .iter()
+                .position(|t| t.name == table.name)
+                .expect("the command's table is a table of the context")]
+            .seen;
             let code = waits_code(
                 table,
+                seen,
                 &rows,
                 &the_id,
                 &|w| told(w, Mode::Code),
@@ -6647,21 +6682,6 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         &|l| quote! { #l: ::vstd::prelude::Seq::empty() },
         &|t, s| quote! { #t: <#s as ::trustbelt_domain::aggregate::Aggregate>::initial() },
     );
-    let new_tables = each(
-        &|t| quote! { #t: ::trustbelt_domain::table::Table::new() },
-        &|l| quote! { #l: Ghost(::vstd::prelude::Seq::empty()) },
-        &|t, s| quote! { #t: <#s as ::trustbelt_domain::aggregate::Aggregate>::new() },
-    );
-    let view_tables = each(
-        &|t| quote! { #t: self.#t@ },
-        &|l| quote! { #l: self.#l@ },
-        &|t, _| quote! { #t: self.#t },
-    );
-    let aside_tables = each(
-        &|t| quote! { #t: self.#t.duplicate() },
-        &|l| quote! { #l: Ghost(self.#l@) },
-        &|t, _| quote! { #t: self.#t },
-    );
     let happened_at = crate::fields::own_at("happened", policies_span);
     let reaction_match = quote_spanned! {policies_span=> match #happened_at };
     let react_match = quote_spanned! {policies_span=> match *#happened_at };
@@ -6764,6 +6784,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                         Err(rejection) => <#name as #frame::BoundedContext>::step(<Self as #working_trait>::view(::vstd::prelude::old(self)), *#the_routed) matches Err(why)
                             && why == rejection && <Self as #working_trait>::view(final(self)) == <Self as #working_trait>::view(::vstd::prelude::old(self)),
                     },
+                    <Self as #working_trait>::opened_on(final(self)) == <Self as #working_trait>::opened_on(::vstd::prelude::old(self)),
             {
                 match *#the_routed { #(#arms,)* #rest }
             }
@@ -6784,17 +6805,30 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         .collect();
     // The functions of the working set beside `Working`, in an `impl` written only where there
     // are some.
-    let working_fns = if fact_checks.is_empty() && apply_fns.is_empty() && react_fns.is_empty() {
-        quote! {}
-    } else {
-        quote! {
-            impl #working {
-                #(#fact_checks)*
+    let ported = crate::port::Ported {
+        name,
+        working: &working,
+        port: &port,
+        in_memory: &in_memory,
+        tables: &context.tables,
+        named: &port_names,
+        questions: &asked,
+    };
+    let port_trait = ported.port_trait();
+    let working_struct = ported.working_struct();
+    let working_items = ported.working_items();
+    let working_reads = ported.reads();
+    let over = ported.over();
+    let held = ported.in_memory();
+    let working_fns = quote! {
+        impl<R: #port> #working<R> {
+            #working_reads
 
-                #(#apply_fns)*
+            #(#fact_checks)*
 
-                #(#react_fns)*
-            }
+            #(#apply_fns)*
+
+            #(#react_fns)*
         }
     };
     Ok(quote! {
@@ -7022,8 +7056,9 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 #(#name::#applied_lemmas),*
             }
 
-            /// The context as one unit of work holds it in memory.
-            pub struct #working { #(#working_fields),* }
+            #port_trait
+
+            #working_struct
 
             impl #name {
                 #senders_alone
@@ -7047,16 +7082,10 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
 
             #working_fns
 
-            impl ::trustbelt_domain::work::Working for #working {
+            impl<R: #port> ::trustbelt_domain::work::Working for #working<R> {
                 type Context = #name;
 
-                open spec fn view(&self) -> #name {
-                    #name { #(#view_tables),* }
-                }
-
-                fn new() -> (working: Self) {
-                    #working { #(#new_tables),* }
-                }
+                #working_items
 
                 fn apply(&mut self, #the_routed: &::trustbelt_domain::context::Routed<External, Internal>) -> (applied: Result<Option<DomainEvent>, Rejection>) {
                     match *#the_routed { #(#apply_arms,)* }
@@ -7067,7 +7096,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     #react_match { #(#reacts,)* }
                 }
 
-                fn checks(&self, #the_routed: &External) -> (truthful: bool) {
+                fn checks(&mut self, #the_routed: &External) -> (truthful: bool) {
                     match *#the_routed { #(#checks,)* }
                 }
 
@@ -7079,7 +7108,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     #answering_body
                 }
 
-                fn awaiting(&self, #the_routed: &External) -> (waiting: Option<Awaited>) {
+                fn awaiting(&mut self, #the_routed: &External) -> (waiting: Option<Awaited>) {
                     match *#the_routed { #(#awaiting,)* }
                 }
 
@@ -7091,10 +7120,11 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     *first == *second
                 }
 
-                fn kept_aside(&self) -> (copy: Self) {
-                    #working { #(#aside_tables),* }
-                }
             }
+
+            #over
+
+            #held
         }
     })
 }

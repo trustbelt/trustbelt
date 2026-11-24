@@ -893,6 +893,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "on-demand"
+version = "0.0.1"
+dependencies = [
+ "grammar-domain",
+ "proptest",
+ "shop-conformance",
+ "shop-domain",
+ "trustbelt-conformance",
+ "trustbelt-domain",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

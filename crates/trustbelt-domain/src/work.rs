@@ -30,25 +30,34 @@ pub type ActorOf<W> = <<W as Working>::Context as BoundedContext>::Actor;
 /// Why the bounded context a working set belongs to rejects a command.
 pub type RejectionOf<W> = <<W as Working>::Context as BoundedContext>::Rejection;
 
-/// The aggregates of a bounded context that one unit of work holds in memory.
+/// The aggregates of a bounded context as one unit of work sees them: what the store shows at the
+/// point of the order the unit of work was opened on (`opened_on`), with what the unit of work
+/// wrote over it, which it holds in memory.
 ///
 /// `view` is the context the unit of work sees. `apply` is one `step` as code, the only place
-/// where a domain dispatches a command to its decider and its aggregate.
+/// where a domain dispatches a command to its decider and its aggregate. Every method leaves what
+/// the store showed as it was: a unit of work reads the store and writes nothing to it, and gives
+/// its writes to the store only when it is committed (`Over::written`).
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is used as a working set, but no `bounded_context!` block writes it",
-    note = "`bounded_context!` writes the working set of the bounded context it names, `<Context>Working` (the shop's `ShopWorking`), with `Working` for it; use that type"
+    note = "`bounded_context!` writes the working set of the bounded context it names, `<Context>Working` over the context's port (the shop's `ShopWorking<R: ShopPort>`), with `Working` for it; use that type"
 )]
 pub trait Working: Sized {
     type Context: Chained;
 
+    /// What the unit of work wrote, as a value apart from it: what it keeps aside to go back to
+    /// when an attempt is rejected.
+    type Writes;
+
     /// The context this unit of work sees.
     spec fn view(&self) -> Self::Context;
 
-    /// The context before anything happened, in memory.
-    fn new() -> (working: Self)
-        ensures
-            working.view() == <Self::Context as BoundedContext>::initial(),
-    ;
+    /// The context the store showed when this unit of work was opened: what the unit of work
+    /// reads where it wrote nothing, and what a fact is checked against.
+    spec fn opened_on(&self) -> Self::Context;
+
+    /// The context a unit of work opened on `opened_on` sees once it holds these writes.
+    spec fn written_over(opened_on: Self::Context, writes: Self::Writes) -> Self::Context;
 
     /// One step, and its one event or nothing. A rejected step changes nothing.
     fn apply(&mut self, routed: &RoutedOf<Self::Context>) -> (applied: Result<
@@ -65,6 +74,7 @@ pub trait Working: Sized {
                 Err(rejection) => old(self).view().step(*routed) matches Err(why) && why
                     == rejection && final(self).view() == old(self).view(),
             },
+            final(self).opened_on() == old(self).opened_on(),
     ;
 
     /// Everything the policy of one thing that happened issues.
@@ -75,12 +85,15 @@ pub trait Working: Sized {
             then@ =~= <Self::Context as BoundedContext>::reaction(*happened),
     ;
 
-    /// Whether the facts an external command carries are true of the context this unit of work
-    /// sees. A fact is never taken on trust: it is checked here, against what the unit of work
-    /// read.
-    fn checks(&self, routed: &ExternalOf<Self>) -> (truthful: bool)
+    /// Whether the facts an external command carries are true of the context the store showed
+    /// when this unit of work was opened. A fact is never taken on trust: it is checked here,
+    /// against what the store shows, through the named methods of the context's port, which read
+    /// one aggregate by its key or answer a question over a whole table.
+    fn checks(&mut self, routed: &ExternalOf<Self>) -> (truthful: bool)
         ensures
-            truthful == self.view().truthful(routed),
+            truthful == old(self).opened_on().truthful(routed),
+            final(self).view() == old(self).view(),
+            final(self).opened_on() == old(self).opened_on(),
     ;
 
     /// Whether this actor may send this external command at all.
@@ -97,11 +110,13 @@ pub trait Working: Sized {
 
     /// What the actor of an external command still waits for, in the context this unit of work
     /// now sees.
-    fn awaiting(&self, routed: &ExternalOf<Self>) -> (waiting: Option<
+    fn awaiting(&mut self, routed: &ExternalOf<Self>) -> (waiting: Option<
         <Self::Context as BoundedContext>::Waiting,
     >)
         ensures
-            waiting == self.view().awaited(routed),
+            waiting == old(self).view().awaited(routed),
+            final(self).view() == old(self).view(),
+            final(self).opened_on() == old(self).opened_on(),
     ;
 
     /// Whether two external commands are the same command with the same key. A store answers a
@@ -118,10 +133,53 @@ pub trait Working: Sized {
             same == (*first == *second),
     ;
 
-    /// A copy to return to when an attempt is rejected.
-    fn kept_aside(&self) -> (copy: Self)
+    /// A copy of what this unit of work wrote, to go back to when an attempt is rejected. What the
+    /// store showed is not copied: it does not change while the unit of work is open.
+    fn kept_aside(&self) -> (aside: Self::Writes)
         ensures
-            copy.view() == self.view(),
+            Self::written_over(self.opened_on(), aside) == self.view(),
+    ;
+
+    /// Goes back to the writes kept aside, over what the store showed.
+    fn back_to(&mut self, aside: Self::Writes)
+        ensures
+            final(self).view() == Self::written_over(old(self).opened_on(), aside),
+            final(self).opened_on() == old(self).opened_on(),
+    ;
+}
+
+/// A working set over the port of its bounded context: made over what a store shows at one point
+/// of the order, and giving the store what it wrote.
+///
+/// The port is the trait `bounded_context!` writes for the context (`ShopPort`), a named method for
+/// each read and write and for each question a fact asks of a whole table, and nothing else; a
+/// store implements it. A store's `open` makes a unit of work over its port (`over`), and its
+/// `commit` takes the port back with every aggregate the command wrote put through it (`written`),
+/// inside the store's one atomic write: so a store never looks inside a working set.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is used as a working set over a port, but no `bounded_context!` block writes it",
+    note = "`bounded_context!` writes `<Context>Working<R>` over every implementation `R` of the context's port (`ShopWorking<R: ShopPort>`), with `Over` for it; use that type"
+)]
+pub trait Over: Working {
+    /// The port the unit of work reads through and writes to.
+    type Port;
+
+    /// What the port shows: the context at the point of the order the unit of work was opened
+    /// on.
+    spec fn shows(port: &Self::Port) -> Self::Context;
+
+    /// A unit of work over the port, that has written nothing.
+    fn over(port: Self::Port) -> (working: Self)
+        ensures
+            working.view() == Self::shows(&port),
+            working.opened_on() == Self::shows(&port),
+    ;
+
+    /// The port, with each aggregate this unit of work wrote put through it, in the order written:
+    /// what a store's `commit` calls inside its atomic write.
+    fn written(self) -> (port: Self::Port)
+        ensures
+            Self::shows(&port) == self.view(),
     ;
 }
 
@@ -151,7 +209,8 @@ pub open spec fn so_far<W: Working>(
 
 /// Carries out a command as one unit of work, in memory: the code of `carried`.
 ///
-/// After a rejection the working set may hold part of the chain and must be thrown away.
+/// After a rejection the working set may hold part of the chain and must be thrown away. Nothing
+/// of it changes what the store showed.
 pub fn carry<W: Working>(working: &mut W, routed: &RoutedOf<W::Context>) -> (result: Result<
     Work<W::Context>,
     RejectionOf<W>,
@@ -167,6 +226,7 @@ pub fn carry<W: Working>(working: &mut W, routed: &RoutedOf<W::Context>) -> (res
             Err(rejection) => carried(old(working).view(), *routed) matches Err(why) && why
                 == rejection,
         },
+        final(working).opened_on() == old(working).opened_on(),
     decreases <W::Context as BoundedContext>::weight(*routed),
 {
     let ghost before = working.view();
@@ -208,6 +268,7 @@ pub fn carry<W: Working>(working: &mut W, routed: &RoutedOf<W::Context>) -> (res
     while !thens.is_empty()
         invariant
             before == old(working).view(),
+            working.opened_on() == old(working).opened_on(),
             bound == <W::Context as BoundedContext>::weight(*routed),
             working.view().steady(),
             forall|position: int|
@@ -298,7 +359,7 @@ pub fn carry<W: Working>(working: &mut W, routed: &RoutedOf<W::Context>) -> (res
                         assert(so_far(working, own, &rest) =~~= joined(here, within));
                     },
                     Err(_) => {
-                        *working = aside;
+                        working.back_to(aside);
                         assert(so_far(working, own, &rest) =~~= here);
                     },
                 }

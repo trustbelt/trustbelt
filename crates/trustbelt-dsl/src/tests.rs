@@ -890,7 +890,7 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "pub enum Awaited { Payment(OrderId) }",
             "open spec fn awaited(&self, routed: &External) -> Option<Awaited> { match *routed { External::RecordPayment(id, _) => if self.orders.contains_key(id) { let found = self.orders[id]; if found is Open { let id = id; Some(Awaited::Payment(id)) } else { None } } else { None },",
             "open spec fn asked_for(&self, happened: DomainEvent) -> Seq<Request> { match happened { DomainEvent::Order(id, _) => if self.orders.contains_key(id) { let found = self.orders[id]; if found is Open { let id = id; seq![Request::AskPayment(id)] } else { Seq::empty() } } else { Seq::empty() }, DomainEvent::Parcel(_, _) => Seq::empty(), } }",
-            "fn awaiting(&self, routed: &External) -> (waiting: Option<Awaited>) { match *routed { External::RecordPayment(id, _) => match self.orders.get(&id) { Some(found) => { let found = *found; if let Order::Open { .. } = found { let id = id; Some(Awaited::Payment(id)) } else { None } } None => None, },",
+            "fn awaiting(&mut self, routed: &External) -> (waiting: Option<Awaited>) { match *routed { External::RecordPayment(id, _) => match Self::read_order(&mut self.port, &self.orders, id) { Some(found) => { if let Order::Open { .. } = found { let id = id; Some(Awaited::Payment(id)) } else { None } } None => None, },",
             // `answers` is what `requests` says answers each request, a `match` with an arm for
             // each, and `answering` is its code.
             "open spec fn answers(request: Request, routed: External) -> bool { match request { Request::AskPayment(..) => (routed is RecordPayment), Request::Ship(..) => false, } }",
@@ -933,7 +933,19 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "impl ::trustbelt_domain::context::Commands for External { type Context = Shop; }",
             "assert((example).orders.contains_key(OrderId(1)));",
             "assert(!(example).parcels.contains_key(OrderId(1)));",
-            "pub struct ShopWorking",
+            // The port: a read and a write for each table, each against what the store shows;
+            // the working set over it, which reads what it did not write through it; and the
+            // port that holds the shop in memory, the reference store's.
+            "pub trait ShopPort { spec fn shows(&self) -> Shop;",
+            "fn order(&mut self, key: OrderId) -> (found: Option<Order>) ensures found == ::trustbelt_domain::context::held_in(old(self).shows().orders, key), final(self).shows() == old(self).shows();",
+            "fn put_order(&mut self, key: OrderId, order: Order) ensures final(self).shows() == (Shop { orders: old(self).shows().orders.insert(key, order), ..old(self).shows() });",
+            "pub struct ShopWorking<R>",
+            "None => <R as ShopPort>::order(port, key),",
+            "open spec fn view(&self) -> Shop { Shop { orders: ::trustbelt_domain::table::over(self.port.shows().orders, self.orders@), parcels: ::trustbelt_domain::table::over(self.port.shows().parcels, self.parcels@) } }",
+            "impl<R: ShopPort> ::trustbelt_domain::work::Over for ShopWorking<R>",
+            "<R as ShopPort>::put_order(&mut port, key, aggregate);",
+            "impl ShopPort for ShopInMemory",
+            "impl ::trustbelt_domain::memory::Whole for ShopWorking<ShopInMemory>",
             // Each invariant is named, kept on its own, and refuses its own context, which every
             // aggregate of it keeps the invariant of its state in.
             "pub enum ShopInvariant { PaidOrdersArePacked }",
@@ -2531,12 +2543,14 @@ fn context_writes_a_fact_as_truthful_and_as_checks_and_runs_attempt_and_later() 
             "self.members.any(|member: &Member| -> (found: bool) ensures found == (match *member { Member::Joined(joined) => { (joined.card) == (command.card) } Member::NotJoined { .. } => { false } }), { match *member { Member::Joined(joined) => { (joined.card) == (command.card) } Member::NotJoined { .. } => { false } } }, Ghost(|member: Member| match member {",
             // A fact that reads one aggregate by its key.
             "(match (if self.members.contains_key(command.member) { Some(self.members[command.member]) } else { None }) { Some(Member::Joined { .. }) => { true } Some(Member::NotJoined { .. }) | None => { false } })",
-            "(match (match self.members.get(&command.member) { Some(found) => Some(*found), None => None }) {",
+            "(match (self.port.member(command.member)) {",
             "External::Collect(_, _) => true",
-            // Each fact is checked in a function of its own, which first states that the
-            // context the unit of work shows holds its tables.
+            // Each fact is checked in a function of its own, against what the store showed,
+            // through the port: the walk is the question the port answers.
             "External::Join(_key, command) => self.checks_join(_key, command)",
-            "fn checks_join(&self, _key: MemberId, command: Join) -> (truthful: bool) ensures truthful == <Hire as ::trustbelt_domain::context::BoundedContext>::truthful(&<Self as ::trustbelt_domain::work::Working>::view(self), &External::Join(_key, command),), { proof { assert(<Self as ::trustbelt_domain::work::Working>::view(self).members == self.members@);",
+            "fn checks_join(&mut self, _key: MemberId, command: Join) -> (truthful: bool) ensures truthful == <Hire as ::trustbelt_domain::context::BoundedContext>::truthful(&<Self as ::trustbelt_domain::work::Working>::opened_on(old(self)), &External::Join(_key, command),),",
+            "(((command.card_use) == (CardUse::Taken))) == (self.port.join_any_member(command))",
+            "fn join_any_member(&mut self, command: Join) -> (found: bool) ensures found == (exists |stored_key: MemberId| #[trigger] old(self).shows().members.contains_key(stored_key) && (match old(self).shows().members[stored_key] { Member::Joined(joined) => { (joined.card) == (command.card) } Member::NotJoined { .. } => { false } })), final(self).shows() == old(self).shows();",
             // The policy of a collection, each read from the event's fields.
             "BookingEvent::Collect(CollectEvent::Collected { member, price, .. }) => seq![trustbelt_domain::policy::Then::Now(Internal::Take(id, Take { amount: price })), trustbelt_domain::policy::Then::Attempt(Internal::Reward(member, Reward)), trustbelt_domain::policy::Then::Later(External::Settle(TillId(1), Settle { amount: price }), trustbelt_domain::policy::Deferral::HotAggregate), trustbelt_domain::policy::Then::Outside(Request::HandOver(id))]",
             // What a scenario walks one at a time: the four things a collection issues; nothing
@@ -2545,6 +2559,45 @@ fn context_writes_a_fact_as_truthful_and_as_checks_and_runs_attempt_and_later() 
             "pub open spec fn issued_one_by_one(self) -> nat { match self {",
             "DomainEvent::Booking(_, BookingEvent::Collect(CollectEvent::Collected { .. })) => 4",
             "DomainEvent::Payment(_, PaymentEvent::Take(TakeEvent::Taken { .. })) => 0",
+        ],
+    );
+}
+
+/// Each walk of a whole table a fact makes is a question the context's port names after the
+/// command and the table, numbered where the fact walks the same table again, and takes what the
+/// walk reads: a walk inside the arm of a read by key is asked with that read's key, and its
+/// `ensures` reads the aggregate again under the key, holding nothing where it is in no state of
+/// the arm. The port that holds the context in memory walks every aggregate for it.
+#[test]
+fn a_walk_of_a_whole_table_is_a_question_of_the_port() {
+    let fact = "facts: (command.membership == Membership::Member) == match members.get(command.member) {
+                Some(Joined(joined)) => bookings.any(|booking| match booking {
+                    Requested(held) => held.card == joined.card,
+                    Collected => false,
+                }),
+                Some(NotJoined) | None =>
+                    payments.any(|payment| match payment { Taken(taken) => taken.member == command.member })
+                    && payments.any(|payment| match payment { Taken(taken) => taken.id == id }),
+            },";
+    let out = becomes(
+        crate::expand_bounded_context,
+        &HIRE.replace(
+            "facts: (command.membership == Membership::Member) == match members.get(command.member) {
+                Some(Joined) => true,
+                Some(NotJoined) | None => false,
+            },",
+            fact,
+        ),
+    );
+    holds(
+        &out,
+        &[
+            "fn ask_any_booking(&mut self, command: Ask) -> (found: bool) ensures if let Some(Member::Joined(joined)) = (if old(self).shows().members.contains_key(command.member) { Some(old(self).shows().members[command.member]) } else { None }) { found == (exists |stored_key: BookingId| #[trigger] old(self).shows().bookings.contains_key(stored_key) && (match old(self).shows().bookings[stored_key] { Booking::Requested(held) => { (held.card) == (joined.card) } Booking::Collected { .. } => { false } })) } else { true }, final(self).shows() == old(self).shows();",
+            "fn ask_any_payment(&mut self, command: Ask) -> (found: bool)",
+            "fn ask_any_payment_2(&mut self, id: BookingId, command: Ask) -> (found: bool)",
+            "Some(Member::Joined(joined)) => { self.port.ask_any_booking(command) }",
+            "(self.port.ask_any_payment(command)) && (self.port.ask_any_payment_2(id, command))",
+            "let read = match self.members.get(&command.member) { Some(found) => Some(*found), None => None }; if let Some(Member::Joined(joined)) = read { self.bookings.any(",
         ],
     );
 }
@@ -2763,7 +2816,8 @@ fn context_holds_an_aggregate_alone_and_a_table_that_lists_its_keys() {
             "impl ::trustbelt_domain::table::Happens<(), BookEvent> for DomainEvent { open spec fn of(_key: (), event: BookEvent) -> Self { DomainEvent::Book(event) }",
             // Creating a loan puts its key at the end of the list, in the formula and in the code.
             "Some((loans, happened)) => Ok((Lender { loans, opened: if loans.contains_key(id) { self.opened.push(id) } else { self.opened }, ..self }, happened)), None => Err(Rejection::NotCarriedOut), } }",
-            "Ok(happened) => { if self.loans.get(&id).is_some() { self.opened = Ghost(self.opened@.push(id)); } Ok(happened) }",
+            "proof { ::trustbelt_domain::table::lemma_one_write_more(self.port.shows().opened, self.port.shows().loans, rows, (id, self.loans@[id]),); }",
+            "fn put_loan(&mut self, key: LoanId, loan: Loan) { self.opened = Ghost(::trustbelt_domain::context::listed_after(self.opened@, self.loans@, key)); self.loans.put(key, loan); }",
             // An event of a loan is applied to the loan its key names, and the first one stored
             // puts the key at the end of the list; an event of the book is applied to the book.
             "DomainEvent::Loan(id, event) => self.applied_to_loans(id, event), DomainEvent::Book(event) => self.applied_to_book(event),",
@@ -2773,13 +2827,16 @@ fn context_holds_an_aggregate_alone_and_a_table_that_lists_its_keys() {
             // A command on the aggregate alone is its decider on it.
             "::trustbelt_domain::context::Routed::Internal(Internal::Post(command)) => self.step_post(command),",
             "pub open spec fn step_post(self, command: Post) -> Result<(Lender, Option<DomainEvent>), Rejection> { match ::trustbelt_domain::context::handled_alone::<Post, DomainEvent>(self.book, command) { Some((book, happened)) => Ok((Lender { book, ..self }, happened)),",
-            "::trustbelt_domain::table::handle_alone::<Post, DomainEvent>(&mut self.book, &command)",
+            "let mut book = Self::read_book(&mut self.port, &self.book); match ::trustbelt_domain::table::handle_alone::<Post, DomainEvent>(&mut book, &command) { Ok(happened) => { if happened.is_some() { self.book = Some(book); } Ok(happened) }",
             "LoanEvent::Repay(RepayEvent::Repaid { amount, .. }) => seq![trustbelt_domain::policy::Then::Now(Internal::Post(Post { amount })), trustbelt_domain::policy::Then::Outside(Request::Tell(id))]",
             "BookEvent::Post(PostEvent::Posted { .. }) => seq![]",
             "DomainEvent::Book(event) => Lender::reaction_of_book(event)",
             "pub open spec fn matches(context: Lender) -> bool { Lender::matches(context.loans, context.opened, context.book) }",
             "pub open spec fn matches(loans: Map<LoanId, Loan>, opened: Seq<LoanId>, book: Book) -> bool { balance((book)) == outstanding_of((loans), (opened)) }",
-            "pub struct LenderWorking { pub loans: ::trustbelt_domain::table::Table<LoanId, Loan>, pub opened: Ghost<Seq<LoanId>>, pub book: Book }",
+            "pub struct LenderWorking<R>",
+            "pub book: Option<Book>",
+            "Lender { loans: ::trustbelt_domain::table::over(self.port.shows().loans, self.loans@), opened: ::trustbelt_domain::table::listed_through(self.port.shows().opened, self.port.shows().loans, self.loans.rows@), book: match self.book { Some(written) => written, None => self.port.shows().book } }",
+            "pub struct LenderInMemory { pub loans: ::trustbelt_domain::table::Table<LoanId, Loan>, pub opened: Ghost<Seq<LoanId>>, pub book: Book }",
             "Lender { loans: self.loans@, opened: self.opened@, book: self.book }",
             "book: <Book as ::trustbelt_domain::aggregate::Aggregate>::initial()",
             "loans: map![LoanId { application: ApplicationId(1) } => Loan::NotOpened], opened: seq![LoanId { application: ApplicationId(1) }], book: Book { lent: Total(5) }",
@@ -2901,10 +2958,10 @@ fn an_actor_sends_a_command_to_an_aggregate_alone() {
             "pub enum External { Repay(LoanId, Repay), Adjust(Adjust) }",
             "::trustbelt_domain::context::Routed::External(External::Adjust(command)) => self.step_adjust(command),",
             "pub open spec fn step_adjust(self, command: Adjust) -> Result<(Lender, Option<DomainEvent>), Rejection> { match ::trustbelt_domain::context::handled_alone::<Adjust, DomainEvent>(self.book, command) { Some((book, happened)) => Ok((Lender { book, ..self }, happened)),",
-            "::trustbelt_domain::table::handle_alone::<Adjust, DomainEvent>(&mut self.book, &command)",
+            "::trustbelt_domain::table::handle_alone::<Adjust, DomainEvent>(&mut book, &command)",
             "External::Adjust(command) => *actor == Actor::Accountant(command.by)",
             "External::Adjust(command) => self.checks_adjust(command)",
-            "fn checks_adjust(&self, command: Adjust) -> (truthful: bool) ensures truthful == <Lender as ::trustbelt_domain::context::BoundedContext>::truthful(&<Self as ::trustbelt_domain::work::Working>::view(self), &External::Adjust(command),),",
+            "fn checks_adjust(&mut self, command: Adjust) -> (truthful: bool) ensures truthful == <Lender as ::trustbelt_domain::context::BoundedContext>::truthful(&<Self as ::trustbelt_domain::work::Working>::opened_on(old(self)), &External::Adjust(command),),",
             "External::Adjust(_) => None",
             "External::Adjust(command) => { lemma_adjusting(self, command);",
             "impl ::trustbelt_domain::context::Meets<Adjust> for Lender { type Key = (); open spec fn routed(_key: (), command: Adjust) -> External { External::Adjust(command) } #[doc = r\" The aggregate this command decides on: the aggregate alone, which is\"] #[doc = r\" there from the start.\"] open spec fn meets(self, _key: ()) -> Option<Book> { Some(self.book) } proof fn step_decides_on_what_it_meets(self, _key: (), command: Adjust) { hide(<Lender as ::trustbelt_domain::context::BoundedContext>::step); broadcast use group_context; } }",
@@ -2939,8 +2996,8 @@ fn a_fact_reads_an_aggregate_alone_by_its_name() {
         &out,
         &[
             "External::Repay(_key, command) => (((command.room) == (BookRoom::HasRoom))) == (self.book.lent.spec_can_add(command.book))",
-            "fn checks_repay(&self, _key: LoanId, command: Repay) -> (truthful: bool)",
-            "} (((command.room) == (BookRoom::HasRoom))) == (self.book.lent.can_add(command.book)) }",
+            "fn checks_repay(&mut self, _key: LoanId, command: Repay) -> (truthful: bool)",
+            "{ let book = self.port.book(); (((command.room) == (BookRoom::HasRoom))) == (book.lent.can_add(command.book)) }",
         ],
     );
     says(
@@ -5319,7 +5376,7 @@ fn marked_context_holds(out: &str) {
     );
     holds_in(
         out,
-        "fn checks(&self, routed: &External) -> (truthful: bool)",
+        "fn checks(&mut self, routed: &External) -> (truthful: bool)",
         &[
             "External::Join(_key, command) => self.checks_join(_key, command),",
             "External::Ask(_key, command) => self.checks_ask(_key, command),",
@@ -5329,16 +5386,21 @@ fn marked_context_holds(out: &str) {
     );
     holds_in(
         out,
-        "fn checks_join(&self, _key: MemberId, command: Join) -> (truthful: bool)",
+        "fn checks_join(&mut self, _key: MemberId, command: Join) -> (truthful: bool)",
+        &["(command.card.fact_before_walk()) == (self.port.join_any_member(command))"],
+    );
+    holds_in(
+        out,
+        "fn join_any_member(&mut self, command: Join) -> (found: bool) {",
         &[
-            "(command.card.fact_before_walk()) == (self.members.any(|member: &Member| -> (found: bool) ensures found == (match *member { Member::Joined(joined) => { joined.card.spec_fact_of_walk(command.card) } Member::NotJoined { .. } => { command.card.spec_fact_of_walk_otherwise() } }), { match *member { Member::Joined(joined) => { joined.card.fact_of_walk(command.card) } Member::NotJoined { .. } => { command.card.fact_of_walk_otherwise() } } },",
+            "self.members.any(|member: &Member| -> (found: bool) ensures found == (match *member { Member::Joined(joined) => { joined.card.spec_fact_of_walk(command.card) } Member::NotJoined { .. } => { command.card.spec_fact_of_walk_otherwise() } }), { match *member { Member::Joined(joined) => { joined.card.fact_of_walk(command.card) } Member::NotJoined { .. } => { command.card.fact_of_walk_otherwise() } } },",
         ],
     );
     holds_in(
         out,
-        "fn checks_ask(&self, _key: BookingId, command: Ask) -> (truthful: bool)",
+        "fn checks_ask(&mut self, _key: BookingId, command: Ask) -> (truthful: bool)",
         &[
-            "(command.member.fact_before_key()) == ((match (match self.members.get(&command.member.key_of_fact()) { Some(found) => Some(*found), None => None }) { Some(Member::Joined(joined)) => { joined.card.fact_of_joined() } Some(Member::NotJoined { .. }) | None => { command.card.fact_of_none() } }))",
+            "(command.member.fact_before_key()) == ((match (self.port.member(command.member.key_of_fact())) { Some(Member::Joined(joined)) => { joined.card.fact_of_joined() } Some(Member::NotJoined { .. }) | None => { command.card.fact_of_none() } }))",
         ],
     );
     // `waiting`: what the actor of each external command is told, from the state of the
@@ -5354,10 +5416,10 @@ fn marked_context_holds(out: &str) {
     );
     holds_in(
         out,
-        "fn awaiting(&self, routed: &External) -> (waiting: Option<Awaited>)",
+        "fn awaiting(&mut self, routed: &External) -> (waiting: Option<Awaited>)",
         &[
             "External::Join(_, _) => None,",
-            "External::Ask(id, _) => match self.bookings.get(&id) { Some(found) => { let found = *found; if let Booking::Requested(booking) = found { let id = id; Some(Awaited::Quote(id, booking.price.argument_of_waits())) } else { None } } None => None, },",
+            "External::Ask(id, _) => match Self::read_booking(&mut self.port, &self.bookings, id) { Some(found) => { if let Booking::Requested(booking) = found { let id = id; Some(Awaited::Quote(id, booking.price.argument_of_waits())) } else { None } } None => None, },",
             "External::Settle(_, _) => None,",
         ],
     );

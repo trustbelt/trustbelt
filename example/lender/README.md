@@ -164,5 +164,6 @@ where the first error points. Where the document prints the text a change makes,
 - **One rejection for the whole lender.** The reply is `Rejection::NotCarriedOut` and does not say
   which command rejected it or why; a scenario names the error, the reply does not carry it.
 - **The ghost list `opened`** exists only so the sum over all loans has an order. It is not an
-  aggregate of the bounded context; `LenderWorking` holds it as `Ghost<Seq<LoanId>>`, and only
-  opening a loan adds to it.
+  aggregate of the bounded context; the port that holds the lender in memory, `LenderInMemory`,
+  holds it as `Ghost<Seq<LoanId>>`, a unit of work shows it from what the store shows and its own
+  writes (`table::listed_through`), a store need not keep it, and only opening a loan adds to it.

@@ -48,6 +48,7 @@ mod fields;
 mod formula;
 mod names;
 mod operations;
+mod port;
 mod read;
 pub mod reference;
 mod scenario;
@@ -359,7 +360,7 @@ pub fn gathered(declaring: &TokenStream, parts: &[TokenStream]) -> TokenStream {
 /// files, read where cargo builds it from, with these, byte for byte, so that the two are one
 /// text: a file that differs, is missing or is added refuses the workspace. A test of this crate
 /// holds the list to every `.rs` file of its directory.
-pub const FILES: [(&str, &str); 28] = [
+pub const FILES: [(&str, &str); 29] = [
     ("Cargo.toml", include_str!("../Cargo.toml")),
     ("src/across.rs", include_str!("across.rs")),
     ("src/aggregate.rs", include_str!("aggregate.rs")),
@@ -388,6 +389,7 @@ pub const FILES: [(&str, &str); 28] = [
     ("src/lib.rs", include_str!("lib.rs")),
     ("src/names.rs", include_str!("names.rs")),
     ("src/operations.rs", include_str!("operations.rs")),
+    ("src/port.rs", include_str!("port.rs")),
     ("src/probe.rs", include_str!("probe.rs")),
     ("src/read.rs", include_str!("read.rs")),
     ("src/reference.rs", include_str!("reference.rs")),

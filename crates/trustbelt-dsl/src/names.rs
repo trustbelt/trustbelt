@@ -121,9 +121,20 @@ pub(crate) fn invariant_of(of: &Ident) -> Ident {
     joined(of.span(), &[of, &"Invariant"])
 }
 
-/// The context as a unit of work holds it: `ShopWorking`.
+/// The context as a unit of work sees it, over the context's port: `ShopWorking`.
 pub(crate) fn working_of(context: &Ident) -> Ident {
     joined(context.span(), &[context, &"Working"])
+}
+
+/// The port of the context, the named methods through which a unit of work reads and writes a
+/// store: `ShopPort`.
+pub(crate) fn port_of(context: &Ident) -> Ident {
+    joined(context.span(), &[context, &"Port"])
+}
+
+/// The port that holds the whole context in memory, the reference store's: `ShopInMemory`.
+pub(crate) fn in_memory_of(context: &Ident) -> Ident {
+    joined(context.span(), &[context, &"InMemory"])
 }
 
 /// The formula of an operation of a number: `spec_plus`.
@@ -248,8 +259,9 @@ const COMMAND_EXAMPLE: &str = "the lender's `command!` `Repay` writes `RepayEven
                                else of the lender is called so";
 const CONTEXT_EXAMPLE: &str = "the grammar example's command to ask for a tool is `Ask`, since \
                                every `bounded_context!` writes `Request`";
-const CONTEXT_MADE_EXAMPLE: &str = "the shop's `bounded_context!` `Shop` writes `ShopWorking` and \
-                                    `ShopInvariant`, and nothing else of the shop is called so";
+const CONTEXT_MADE_EXAMPLE: &str = "the shop's `bounded_context!` `Shop` writes `ShopWorking`, \
+                                    `ShopPort`, `ShopInMemory` and `ShopInvariant`, and nothing \
+                                    else of the shop is called so";
 const INVARIANT_EXAMPLE: &str = "the shop's invariant `paid_orders_are_packed` is a formula of \
                                  that name, and no helper, proof or scenario of the shop is \
                                  called so";
@@ -447,7 +459,19 @@ fn of_head(name: &Ident) -> Vec<Taken> {
     ));
     out.push(made(
         working_of(name),
-        format!("the struct of `{name}` as a unit of work holds it in memory"),
+        format!("the struct of `{name}` as a unit of work sees it, over the context's port"),
+        Some(format!("the bounded context `{name}`")),
+        CONTEXT_MADE_EXAMPLE,
+    ));
+    out.push(made(
+        port_of(name),
+        format!("the trait of the port of `{name}`, the named methods a store implements"),
+        Some(format!("the bounded context `{name}`")),
+        CONTEXT_MADE_EXAMPLE,
+    ));
+    out.push(made(
+        in_memory_of(name),
+        format!("the struct of the port that holds `{name}` whole in memory"),
         Some(format!("the bounded context `{name}`")),
         CONTEXT_MADE_EXAMPLE,
     ));

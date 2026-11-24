@@ -4,20 +4,20 @@
 use shop_conformance::{ShopModel, address, lines, reference};
 use shop_domain::{
     Actor, Attempts, Awaited, BuyerId, External, Order, OrderId, Payment, PlaceOrder,
-    RecordPayment, Rejection, ShopWorking,
+    RecordPayment, Rejection, ShopInMemory, ShopWorking,
 };
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port::{self, Between, Inspect, Misbehaving, Under};
 use trustbelt_domain::memory::Memory;
 use trustbelt_domain::store::{CommandId, Reply, Unavailable};
 
-type Store = Misbehaving<Memory<ShopWorking>>;
+type Store = Misbehaving<Memory<ShopWorking<ShopInMemory>>>;
 
 const ORDER: OrderId = OrderId(1);
 
 /// A store where the buyer placed `ORDER`, under an identifier of its own, before any test sends
 /// anything: one event in the journal and one request for the payment in the outbox.
-fn placed() -> Memory<ShopWorking> {
+fn placed() -> Memory<ShopWorking<ShopInMemory>> {
     let mut store = reference();
     let answer = port::send(
         &mut store,
@@ -66,8 +66,8 @@ fn journal(store: &Store) -> usize {
 fn untouched(store: &mut Store) {
     let mut fresh = Misbehaving::new(placed());
     assert_eq!(
-        ShopModel::seen(&port::aggregates(store)),
-        ShopModel::seen(&port::aggregates(&mut fresh))
+        ShopModel::seen(&store.whole()),
+        ShopModel::seen(&fresh.whole())
     );
     assert_eq!(journal(store), journal(&fresh));
     assert_eq!(port::sent(store), port::sent(&mut fresh));
@@ -96,7 +96,7 @@ fn after_a_conflict_the_command_is_carried_out_again_on_what_is_then_stored() {
         Some(Ok(Reply::Waiting(Awaited::Payment(ORDER)))),
         "the command in between was carried out"
     );
-    let Order::Open(open) = *store.store.working.orders.get(&ORDER).unwrap() else {
+    let Order::Open(open) = *store.store.held.orders.get(&ORDER).unwrap() else {
         panic!("the order is still open");
     };
     assert_eq!(
@@ -125,10 +125,10 @@ fn a_conflict_within_the_tries_is_repeated_and_the_command_written_once() {
     assert_eq!(answer, Ok(Reply::Done));
     assert_eq!(store.writes(), u32::from(ShopModel::TRIES.count) + 1);
     assert!(matches!(
-        store.store.working.orders.get(&ORDER).unwrap(),
+        store.store.held.orders.get(&ORDER).unwrap(),
         Order::Paid
     ));
-    assert!(store.store.working.parcels.get(&ORDER).is_some());
+    assert!(store.store.held.parcels.get(&ORDER).is_some());
     assert_eq!(journal(&store), 3, "placed, then paid and packed, once");
     assert_eq!(
         port::sent(&mut store),

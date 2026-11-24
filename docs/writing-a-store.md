@@ -4,7 +4,52 @@ A store keeps the bounded context for the domain: the aggregates, what happened,
 commands put off, and the reply to each command. The domain layer is proved on the assumption that
 the store keeps one contract, `store::Store` in `crates/trustbelt-domain/src/store.rs`. This page
 says what the contract asks of you, the author of an adapter. The trait's documentation says the
-same in full. No real store is built yet; `memory::Memory` is the reference.
+same in full. No store on a database is built yet; `memory::Memory` is the reference, and
+`example/on-demand` is a store that loads each aggregate on demand, written as an adapter's author
+writes one, over maps.
+
+## The port
+
+A store is represented in a domain in one way only, and a domain reaches a store in one way only:
+through named methods that take parameters, and nothing else. `bounded_context!` writes them, from
+what the blocks already say, in one trait for each bounded context, its port (`ShopPort`; `trustbelt
+expand -p <crate> <Context>` prints it). You write the body of each, with the query of your choice,
+the best your database has, and the one atomic write of a command. You are never handed a closure, a
+generic table or a command to match on, and no method has a body you did not write.
+
+| Method | One for each | Example | Holds |
+|---|---|---|---|
+| a read | table, and aggregate alone | `fn order(&mut self, key: OrderId) -> Option<Order>`; `fn book(&mut self) -> Book` | the aggregate `shows()` holds under the key, or none |
+| a question | walk of a whole table a fact makes | `fn join_any_member(&mut self, command: Join) -> bool` | the fact's own formula over `shows()`; you answer it from an index: `SELECT EXISTS (SELECT 1 FROM members WHERE card = $1)` |
+| a write | table, and aggregate alone | `fn put_order(&mut self, key: OrderId, order: Order)` | `shows()` holds it under the key afterwards |
+
+`shows()` is a formula of the trait: the bounded context at the point of the order the unit of work
+was opened on. A read and a question leave it as it was. A question takes the command's key and the
+command where the walk reads them; a walk inside the arm of a read by key is asked with that read's
+key, and holds where the aggregate under it is in a state of that arm (the lender's
+`accept_offer_any_loan(id)`: does the applicant of this application have a loan outstanding, a join
+in SQL). Its name is the command's and the table's, numbered where one fact walks the same table
+again (`accept_offer_any_loan_2`). A method is named after the aggregate its table holds, which the
+block knows without guessing a plural (`orders` holds `Order`: `order`, `put_order`); where two
+tables hold the same aggregate, after the table (`drafts_at`, `put_drafts`).
+
+What is left to you:
+
+1. A type of your own that implements the port, a handle on your connection or transaction for one
+   unit of work. Your `open` makes a unit of work over it, `<Context>Working::over(port)` (the frame's
+   `work::Over`), which has read nothing: it asks a read or a question of the port when a command
+   first needs an aggregate, keeps nothing it read (caching what you read is yours to decide), and
+   holds only what it wrote.
+2. Your `commit` calls `working.written()`, which puts each aggregate the command created or changed
+   through your writes, in the order written, and gives the port back; then you write what happened,
+   the requests, the commands put off and the reply, all in your one atomic write (a transaction).
+   You never look inside a working set.
+3. The rest of `Store` below, which is the same for every bounded context.
+
+`Memory` keeps the whole context in the port that holds it in memory, `<Context>InMemory`, which the
+block writes and proves against every `ensures`, a question by walking every aggregate. Your answer
+from an index is trusted to equal the formula, as the rest of this contract is, and the conformance
+run holds it to the reference.
 
 ## What the contract asks
 
@@ -33,7 +78,7 @@ check alone: it holds when every writer goes through `execute` and `answer`. Do 
 else write to the same tables.
 
 `commit` and `reject` take the working set, so a store that compares what was read with what is
-stored now can do so. Nothing obliges you to use it.
+stored now can do so through its port. Nothing obliges you to use it.
 
 Every reply is kept under the frame's `store::CommandId`, the same type for every bounded
 context: `Sent(u128)`, a number an actor chose (a UUID fits), or `Answer(u64)`, the answer to the
@@ -69,7 +114,7 @@ The means are yours. Three that work:
 
 | Means | How | Cost |
 |---|---|---|
-| Rows locked for update, unique indexes | `open` reads the aggregates it shows with `SELECT ... FOR UPDATE` in a transaction that `commit` or `reject` ends; a unique index on the command's identifier makes a second reply fail. | Writers that touch the same rows wait for each other, and a transaction stays open while the chain is carried out in memory. |
+| Rows locked for update, unique indexes | each read of the port reads its row with `SELECT ... FOR UPDATE`, in a transaction that `open` begins and `commit` or `reject` ends; a unique index on the command's identifier makes a second reply fail. | Writers that touch the same rows wait for each other, and a transaction stays open while the chain is carried out in memory. |
 | Serializable transactions | `open` begins a transaction at the serializable level, and the database fails a write that no serial order explains. | Failures come under load and are reported as `Conflict`; `execute` carries the command out again, a bounded number of times. |
 | One lock | one writer at a time, as `Memory` is: a lock taken at `open` and given back at the write or at the next call. | No parallelism at all; enough for a small application or a single process. |
 
@@ -82,5 +127,6 @@ No proof checks a real store. The conformance run (`crates/trustbelt-conformance
 [conformance.md](conformance.md)) drives your store and `Memory` with the same random commands and
 compares what each holds after every one. It is evidence about the sequences it drew, never proof,
 and it runs one writer at a time: what other writers do in between is played by a store that
-misbehaves on purpose, not by real concurrent writers. It is built and has run only `Memory`
-against itself; no real store has been through it.
+misbehaves on purpose, not by real concurrent writers. It has run `Memory` against itself, and the
+store of `example/on-demand` against `Memory` for the shop and the tool hire; no store on a database
+has been through it.
