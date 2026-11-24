@@ -5,9 +5,9 @@
 //! code of `f`, proved equal to it; and the two forms of example data a formula alone holds are
 //! written out: a text written with its content, `Address("12 Mill Lane")`, as the frame's text
 //! of those bytes, and a list written with its elements, `Lines([a, b])`, as `Lines::EMPTY` with
-//! each added. As code it is copied as written, but for a condition or a sum over a list
-//! (`lines.all(|line: Line| ..)`), which the frame's code takes twice, as code and as a formula
-//! that the code is proved to give. Nothing else changes, and every token keeps the span of the
+//! each added. As code it is copied as written, but for a condition, a sum or a replacement over
+//! a list (`lines.all(|line: Line| ..)`), which the frame's code takes twice, as code and as a
+//! formula that the code is proved to give. Nothing else changes, and every token keeps the span of the
 //! author's text.
 
 use proc_macro2::{Delimiter, Group, Ident, Punct, Spacing, Span, TokenStream, TokenTree};
@@ -29,14 +29,14 @@ pub fn twin(tokens: &TokenStream, mode: Mode) -> TokenStream {
 }
 
 /// The operations of a list that take a closure, which the code writes twice.
-const OVER_A_LIST: [&str; 3] = ["all", "any", "sum"];
+const OVER_A_LIST: [&str; 5] = ["all", "any", "sum", "without", "replacing"];
 
-/// The text as code: as written, but for each condition or sum over a list, `.all(|line: Line|
-/// ..)`, `.any(..)` and `.sum(start, |total: Quantity, line: Line| ..)`, whose closure is written
-/// as code with an `ensures` that it gives its formula, and then again as that formula, in
-/// `Ghost`, which is what the frame's code of the operation is proved to give. A closure whose
-/// parameters do not each name their type is left as written: `fields::typed_closures` refuses it
-/// first.
+/// The text as code: as written, but for each condition, sum or replacement over a list,
+/// `.all(|line: Line| ..)`, `.any(..)`, `.without(..)`, `.sum(start, |total: Quantity, line: Line|
+/// ..)` and `.replacing(|line: Line| .., |line: Line| ..)`, whose closure is written as code with an
+/// `ensures` that it gives its formula, and then again as that formula, in `Ghost`, which is what
+/// the frame's code of the operation is proved to give. A closure whose parameters do not each
+/// name their type is left as written: `fields::typed_closures` refuses it first.
 pub fn code(tokens: &TokenStream) -> TokenStream {
     let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
     let mut out: Vec<TokenTree> = Vec::new();
@@ -68,19 +68,48 @@ pub fn code(tokens: &TokenStream) -> TokenStream {
     out.into_iter().collect()
 }
 
-/// The arguments of `.all(..)`, `.any(..)` or `.sum(..)` written as the frame's code takes them,
-/// or `None` where they are not a closure whose parameters each name their type.
+/// The arguments of `.all(..)`, `.any(..)`, `.without(..)`, `.sum(..)` or `.replacing(..)`
+/// written as the frame's code takes them, or `None` where they are not closures whose parameters
+/// each name their type.
 fn over_a_list(name: &Ident, group: &Group) -> Option<TokenStream> {
     use syn::parse::Parser;
     let arguments = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated
         .parse2(group.stream())
         .ok()?;
     let arguments: Vec<&syn::Expr> = arguments.iter().collect();
-    let (start, closure) = match (name.to_string().as_str(), arguments.as_slice()) {
-        ("all" | "any", [syn::Expr::Closure(closure)]) => (None, closure),
-        ("sum", [start, syn::Expr::Closure(closure)]) => (Some(*start), closure),
-        _ => return None,
-    };
+    match (name.to_string().as_str(), arguments.as_slice()) {
+        ("all" | "any" | "without", [syn::Expr::Closure(closure)]) => twice(name, closure, |_| {
+            Some(quote_spanned! {name.span()=> bool })
+        }),
+        ("sum", [start, syn::Expr::Closure(closure)]) => {
+            let start = code(&start.to_token_stream());
+            let add = twice(name, closure, |types| match types {
+                [total, _] => Some(total.to_token_stream()),
+                _ => None,
+            })?;
+            Some(quote_spanned! {name.span()=> #start, #add })
+        }
+        ("replacing", [syn::Expr::Closure(test), syn::Expr::Closure(by)]) => {
+            let test = twice(name, test, |_| Some(quote_spanned! {name.span()=> bool }))?;
+            // What replaces an element is an element of the same list.
+            let by = twice(name, by, |types| match types {
+                [element] => Some(element.to_token_stream()),
+                _ => None,
+            })?;
+            Some(quote_spanned! {name.span()=> #test, #by })
+        }
+        _ => None,
+    }
+}
+
+/// One closure over a list, as code with an `ensures` that it gives its formula, and then that
+/// formula in `Ghost`; `gives` names what it gives from the types of its parameters. `None` where
+/// a parameter does not name its type, or where an element's closure binds other than one.
+fn twice(
+    name: &Ident,
+    closure: &syn::ExprClosure,
+    gives: impl Fn(&[syn::Type]) -> Option<TokenStream>,
+) -> Option<TokenStream> {
     let mut types = Vec::new();
     for input in &closure.inputs {
         match input {
@@ -90,23 +119,18 @@ fn over_a_list(name: &Ident, group: &Group) -> Option<TokenStream> {
             _ => return None,
         }
     }
-    let gives = match (start, types.as_slice()) {
-        (None, [_]) => quote_spanned! {name.span()=> bool },
-        (Some(_), [total, _]) => total.to_token_stream(),
-        _ => return None,
-    };
+    let wanted = if name == "sum" { 2 } else { 1 };
+    if types.len() != wanted {
+        return None;
+    }
+    let gives = gives(&types)?;
     let inputs = closure.inputs.iter();
     let inputs_again = closure.inputs.iter();
     let body = closure.body.to_token_stream();
     let as_formula = formula(&body);
     let as_code = code(&body);
     let found = Ident::new("found", Span::mixed_site());
-    let start = start.map(|start| {
-        let start = code(&start.to_token_stream());
-        quote_spanned! {name.span()=> #start, }
-    });
     Some(quote_spanned! {closure.or1_token.span=>
-        #start
         |#(#inputs),*| -> (#found: #gives)
             ensures #found == (#as_formula),
         { #as_code },
@@ -232,6 +256,35 @@ pub(crate) fn holds_a_written_text(tokens: &TokenStream) -> bool {
 pub(crate) fn texts_told_apart(writes: bool) -> TokenStream {
     if writes {
         quote! { broadcast use ::trustbelt_domain::text::group_written; }
+    } else {
+        TokenStream::new()
+    }
+}
+
+/// Whether a block's text takes elements off a list or replaces them: a call of `.without(..)`
+/// or `.replacing(..)` anywhere in it.
+pub(crate) fn changes_a_list(tokens: &TokenStream) -> bool {
+    let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
+    trees.iter().enumerate().any(|(at, tree)| match tree {
+        TokenTree::Ident(name) => {
+            (name == "without" || name == "replacing")
+                && at > 0
+                && matches!(&trees[at - 1], TokenTree::Punct(p) if p.as_char() == '.')
+                && matches!(trees.get(at + 1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis)
+        }
+        TokenTree::Group(group) => changes_a_list(&group.stream()),
+        TokenTree::Literal(_) | TokenTree::Punct(_) => false,
+    })
+}
+
+/// What the proof that each event lands starts with when the block takes elements off a list or
+/// replaces them: the frame's lemmas that the list holds no more than it did and that what every
+/// element satisfied, every element still satisfies, which an invariant of the state reads.
+/// Without them Verus unfolds the operation over every place, which runs out of its resources
+/// for a list of 32. A block that changes no list gets nothing.
+pub(crate) fn lists_changed(changes: bool) -> TokenStream {
+    if changes {
+        quote! { broadcast use ::trustbelt_domain::list::group_list; }
     } else {
         TokenStream::new()
     }

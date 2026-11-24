@@ -551,11 +551,22 @@ const OVER_A_LIST: &str = "`lines.all(|line: Line| line.quantity.at_least_one())
                            `lines.sum(Quantity::NONE, |total: Quantity, line: Line| \
                            total.plus(line.quantity))`";
 
-/// Refuses a closure given to `.all`, `.any` or `.sum` whose parameters do not each name their
-/// type, or that takes the wrong number of them: the block writes it twice, as code and as a
-/// formula, and the formula's parameters must say their type, as a `forall` does. `tables` are
-/// the tables a fact walks with `.any`, `members.any(|member| match member { .. })`, where the
-/// block knows the type and the closure names none; a bare name is a table when `tables` holds it.
+/// The form of `.without`, for the messages.
+const WITHOUT: &str = "`lines.without(|line: Line| line.item == command.item)`";
+
+/// The form of `.replacing`, for the messages: the tool hire's, whose replacement is a record.
+const REPLACING: &str = "`rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| \
+                         Tool { id: held.id, rate: command.rate })`";
+
+/// The operations of a list that take a closure.
+const OVER_A_LIST_NAMES: [&str; 5] = ["all", "any", "sum", "without", "replacing"];
+
+/// Refuses a closure given to `.all`, `.any`, `.sum`, `.without` or `.replacing` whose parameters
+/// do not each name their type, or that takes the wrong number of them, or a second closure
+/// missing from `.replacing`: the block writes each twice, as code and as a formula, and the
+/// formula's parameters must say their type, as a `forall` does. `tables` are the tables a fact
+/// walks with `.any`, `members.any(|member| match member { .. })`, where the block knows the type
+/// and the closure names none; a bare name is a table when `tables` holds it.
 pub fn typed_closures(tokens: &TokenStream, tables: &[Ident]) -> syn::Result<()> {
     let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
     for (at, tree) in trees.iter().enumerate() {
@@ -567,7 +578,7 @@ pub fn typed_closures(tokens: &TokenStream, tables: &[Ident]) -> syn::Result<()>
         let over = match (dot, called) {
             (Some(TokenTree::Punct(dot)), Some(TokenTree::Ident(name)))
                 if dot.as_char() == '.'
-                    && ["all", "any", "sum"].contains(&name.to_string().as_str())
+                    && OVER_A_LIST_NAMES.contains(&name.to_string().as_str())
                     && group.delimiter() == proc_macro2::Delimiter::Parenthesis =>
             {
                 Some(name.clone())
@@ -589,8 +600,9 @@ pub fn typed_closures(tokens: &TokenStream, tables: &[Ident]) -> syn::Result<()>
     Ok(())
 }
 
-/// Refuses the arguments of `.all(..)`, `.any(..)` or `.sum(..)` where a closure in them does not
-/// name the type of each parameter, or takes too many or too few.
+/// Refuses the arguments of `.all(..)`, `.any(..)`, `.sum(..)`, `.without(..)` or
+/// `.replacing(..)` where a closure in them does not name the type of each parameter, takes too
+/// many or too few, or where `.replacing` is not given its two closures.
 fn closure_over_a_list(name: &Ident, group: &proc_macro2::Group) -> syn::Result<()> {
     use syn::parse::Parser;
     let Ok(arguments) = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated
@@ -598,28 +610,55 @@ fn closure_over_a_list(name: &Ident, group: &proc_macro2::Group) -> syn::Result<
     else {
         return Ok(());
     };
-    let Some(syn::Expr::Closure(closure)) = arguments
+    let closures: Vec<&syn::ExprClosure> = arguments
         .iter()
-        .find(|a| matches!(a, syn::Expr::Closure(_)))
-    else {
+        .filter_map(|a| match a {
+            syn::Expr::Closure(closure) => Some(closure),
+            _ => None,
+        })
+        .collect();
+    let Some(first) = closures.first() else {
         return Ok(());
     };
-    let wanted = if name == "sum" { 2 } else { 1 };
-    let what = if name == "sum" {
-        "the total so far and an element"
-    } else {
-        "an element"
+    let forms = match name.to_string().as_str() {
+        "without" => WITHOUT,
+        "replacing" => REPLACING,
+        _ => OVER_A_LIST,
     };
-    if closure.inputs.len() != wanted || arguments.len() != wanted {
-        return Err(syn::Error::new(
-            closure.or1_token.span,
-            format!(
-                "`.{name}` over a list takes {}a closure of {what}: {OVER_A_LIST}",
-                if name == "sum" { "the start and " } else { "" }
-            ),
-        ));
+    if name == "replacing" {
+        let both = arguments.len() == 2 && closures.len() == 2;
+        if !both || closures.iter().any(|closure| closure.inputs.len() != 1) {
+            let at = closures
+                .iter()
+                .find(|closure| closure.inputs.len() != 1)
+                .map_or(first.or1_token.span, |closure| closure.or1_token.span);
+            return Err(syn::Error::new(
+                at,
+                format!(
+                    "`.replacing` over a list takes two closures of an element: the condition an \
+                     element to replace satisfies, then what replaces it, an element of the same \
+                     list, as in {REPLACING}"
+                ),
+            ));
+        }
+    } else {
+        let wanted = if name == "sum" { 2 } else { 1 };
+        let what = if name == "sum" {
+            "the total so far and an element"
+        } else {
+            "an element"
+        };
+        if first.inputs.len() != wanted || arguments.len() != wanted {
+            return Err(syn::Error::new(
+                first.or1_token.span,
+                format!(
+                    "`.{name}` over a list takes {}a closure of {what}: {forms}",
+                    if name == "sum" { "the start and " } else { "" }
+                ),
+            ));
+        }
     }
-    for input in &closure.inputs {
+    for input in closures.iter().flat_map(|closure| closure.inputs.iter()) {
         let typed = matches!(input, syn::Pat::Type(typed) if matches!(typed.pat.as_ref(), syn::Pat::Ident(_)));
         if !typed {
             return Err(syn::Error::new_spanned(
@@ -627,7 +666,7 @@ fn closure_over_a_list(name: &Ident, group: &proc_macro2::Group) -> syn::Result<
                 format!(
                     "a closure over a list names the type of what it binds, as a `forall` does: \
                      the block writes it as code and as a formula, and the formula is told the \
-                     type here. Write {OVER_A_LIST}"
+                     type here. Write {forms}"
                 ),
             ));
         }

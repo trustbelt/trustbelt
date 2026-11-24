@@ -3580,6 +3580,74 @@ pub static MISTAKES: &[Mistake] = &[
         taught: Taught::Yes,
     },
     Mistake {
+        name: "command: a closure that takes an element off a list names no type",
+        example: Example::Grammar,
+        edits: &[Edit {
+            file: GRAMMAR,
+            old: "rack.tools.without(|held: Tool| held.id == command.tool)",
+            new: "rack.tools.without(|held| held.id == command.tool)",
+        }],
+        gate: Gate::Rules,
+        at: (
+            GRAMMAR,
+            "",
+            "rack.tools.without(|held| held.id == command.tool)",
+        ),
+        by: "unparsed",
+        taught: Taught::Yes,
+    },
+    Mistake {
+        name: "command: a closure that takes an element off a list binds two",
+        example: Example::Grammar,
+        edits: &[Edit {
+            file: GRAMMAR,
+            old: "rack.tools.without(|held: Tool| held.id == command.tool)",
+            new: "rack.tools.without(|held: Tool, rate: Money| held.id == command.tool)",
+        }],
+        gate: Gate::Rules,
+        at: (
+            GRAMMAR,
+            "",
+            "rack.tools.without(|held: Tool, rate: Money| held.id == command.tool)",
+        ),
+        by: "unparsed",
+        taught: Taught::Yes,
+    },
+    Mistake {
+        name: "command: a replacement in a list without what replaces an element",
+        example: Example::Grammar,
+        edits: &[Edit {
+            file: GRAMMAR,
+            old: "rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })",
+            new: "rack.tools.replacing(|held: Tool| held.id == command.tool)",
+        }],
+        gate: Gate::Rules,
+        at: (
+            GRAMMAR,
+            "",
+            "rack.tools.replacing(|held: Tool| held.id == command.tool)",
+        ),
+        by: "unparsed",
+        taught: Taught::Yes,
+    },
+    Mistake {
+        name: "command: what replaces an element of a list names no type",
+        example: Example::Grammar,
+        edits: &[Edit {
+            file: GRAMMAR,
+            old: "|held: Tool| Tool { id: held.id, rate: command.rate }",
+            new: "|held| Tool { id: held.id, rate: command.rate }",
+        }],
+        gate: Gate::Rules,
+        at: (
+            GRAMMAR,
+            "",
+            "|held| Tool { id: held.id, rate: command.rate }",
+        ),
+        by: "unparsed",
+        taught: Taught::Yes,
+    },
+    Mistake {
         name: "command: a field holds a value and no block (2)",
         example: Example::Shop,
         edits: &[Edit {

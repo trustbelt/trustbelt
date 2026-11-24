@@ -1984,7 +1984,16 @@ fn value_table(values: &[super::model::Value]) -> Vec<String> {
                 format!("a list of {}, at most {most}", code(element)),
                 code("EMPTY"),
                 [
-                    "with", "count", "is_empty", "is_full", "has", "all", "any", "sum",
+                    "with",
+                    "count",
+                    "is_empty",
+                    "is_full",
+                    "has",
+                    "all",
+                    "any",
+                    "sum",
+                    "without",
+                    "replacing",
                 ]
                 .iter()
                 .map(|operation| code(operation))

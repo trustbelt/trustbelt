@@ -26,9 +26,11 @@
 //! at most 10);`) wraps the frame's `trustbelt_domain::list::List` of a value of the domain, with
 //! the most it holds, at most the frame's `CAPACITY`; its operations are the frame's, written
 //! for it with its bound, each a formula and code proved equal in the frame: `EMPTY`, `with`,
-//! `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any` and `sum`. Each reads the list
-//! through its bound, so that `count` is never more than the bound, also of a list that arrives
-//! longer from an application that made it by hand.
+//! `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without` and
+//! `replacing`. Each reads the list through its bound, so that `count` is never more than the
+//! bound, also of a list that arrives longer from an application that made it by hand. A list has
+//! no places a domain names: `without` takes an element off and `replacing` puts another in its
+//! place by a condition, as `all` and `any` read one.
 //!
 //! Inside an operation, `self` and every parameter of the type stand for the number they hold.
 //! The operation is written once and becomes a formula, counting in mathematical integers, and
@@ -205,7 +207,7 @@ fn value(input: ParseStream<'_>) -> syn::Result<Value> {
                 input,
                 &name,
                 "a list",
-                "its operations are the frame's, written for it with its bound: `EMPTY`, `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any` and `sum`",
+                "its operations are the frame's, written for it with its bound: `EMPTY`, `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without` and `replacing`",
             )?;
             return Ok(Value::List {
                 docs,
@@ -1068,6 +1070,57 @@ fn list(docs: &[Attribute], name: &Ident, element: &Type, most: &LitInt) -> Toke
                     out == self.spec_sum(start, added),
             {
                 self.0.sum(start, add, Ghost(added), #bound)
+            }
+
+            /// The list without every element that satisfies the condition, the others in the
+            /// order they were.
+            pub open spec fn spec_without(self, holds: spec_fn(#element) -> bool) -> #name {
+                #name(self.0.spec_without(holds, #bound))
+            }
+
+            /// The list without every element that satisfies the condition: `test` as code,
+            /// `holds` as a formula.
+            pub fn without<F: Fn(#element) -> bool>(
+                self,
+                test: F,
+                Ghost(holds): ::vstd::prelude::Ghost<spec_fn(#element) -> bool>,
+            ) -> (out: #name)
+                requires
+                    forall|element: #element| #[trigger] test.requires((element,)),
+                    forall|element: #element, found: bool|
+                        test.ensures((element,), found) #implies found == holds(element),
+                ensures
+                    out == self.spec_without(holds),
+            {
+                #name(self.0.without(test, Ghost(holds), #bound))
+            }
+
+            /// The list with every element that satisfies the condition replaced by what `by`
+            /// gives of it, the others as they were, in the same order.
+            pub open spec fn spec_replacing(self, holds: spec_fn(#element) -> bool, by: spec_fn(#element) -> #element) -> #name {
+                #name(self.0.spec_replacing(holds, by, #bound))
+            }
+
+            /// The list with every element that satisfies the condition replaced: `test` and
+            /// `make` as code, `holds` and `by` as formulas.
+            pub fn replacing<F: Fn(#element) -> bool, G: Fn(#element) -> #element>(
+                self,
+                test: F,
+                Ghost(holds): ::vstd::prelude::Ghost<spec_fn(#element) -> bool>,
+                make: G,
+                Ghost(by): ::vstd::prelude::Ghost<spec_fn(#element) -> #element>,
+            ) -> (out: #name)
+                requires
+                    forall|element: #element| #[trigger] test.requires((element,)),
+                    forall|element: #element, found: bool|
+                        test.ensures((element,), found) #implies found == holds(element),
+                    forall|element: #element| #[trigger] make.requires((element,)),
+                    forall|element: #element, made: #element|
+                        make.ensures((element,), made) #implies made == by(element),
+                ensures
+                    out == self.spec_replacing(holds, by),
+            {
+                #name(self.0.replacing(test, Ghost(holds), make, Ghost(by), #bound))
             }
         }
     }

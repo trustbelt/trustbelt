@@ -1,6 +1,6 @@
 # Hire
 
-*The hire shop: its members, their bookings, the payment of each collected booking, and its tills.*
+*The hire shop: its members, their bookings, the payment of each collected booking, its tills and its racks of tools.*
 
 Generated from the blocks of `grammar-domain` by `trustbelt document`; do not edit. Text in code type is the author's, as written.
 
@@ -17,11 +17,13 @@ flowchart TB
     s_Booking["Booking"]
     s_Payment["Payment"]
     s_Till["Till"]
+    s_Rack["Rack"]
     out_Hire(["Outside the hire"])
     c_Customer -->|"Ask<br/>Accept"| s_Booking
     c_Staff -->|"Join"| s_Member
     c_Staff -->|"Review<br/>Collect"| s_Booking
     c_Staff -->|"Open"| s_Till
+    c_Staff -->|"Stock<br/>Withdraw<br/>Reprice"| s_Rack
     c_System -->|"Expire"| s_Booking
     c_System -->|"Settle"| s_Till
     s_Booking ==>|"Take"| s_Payment
@@ -35,7 +37,7 @@ A solid arrow is a command an actor sends; a thick one, a command carried out at
 | Actor | Carries who it is | What it is | Sends |
 |---|---|---|---|
 | Customer | `MemberId` | A member of the hire shop, asking for a tool and accepting its price: the member they are signed in as. | Ask, Accept |
-| Staff | nothing | The hire shop's staff: they join members, review bookings and record collections. | Join, Review, Collect, Open |
+| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice |
 | System | nothing | The shop's own system: the clock, and what it put off. | Expire, Settle |
 
 An actor that carries who it is stands for one person or system, which a permit names: `sent by Customer(command.member)` of Ask.
@@ -48,6 +50,7 @@ What the hire holds:
 | `bookings` | Booking | `BookingId` |
 | `payments` | Payment | `BookingId` |
 | `tills` | Till | `TillId` |
+| `racks` | Rack | `RackId` |
 
 What the hire asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
@@ -73,6 +76,7 @@ Each aggregate has a file of its own: its diagram and its states, each command t
 - [Booking](DOMAIN/booking.md): A booking of a tool: requested, reviewed, accepted and collected, or expired. Every state past the first holds the member, though an expired booking does not need them: a state may hold more than its own decisions read, so that an invariant can still be said of it.
 - [Payment](DOMAIN/payment.md): What was paid for one collected booking.
 - [Till](DOMAIN/till.md): A till: what it has taken. Staff open it, and every collection settles into it later.
+- [Rack](DOMAIN/rack.md): A rack of the tools the shop hires out, each at its rate, which is never over the most a tool is hired for.
 
 ## The invariants of the bounded context
 
@@ -95,6 +99,9 @@ How each external command is proved to keep the invariants: in one step, where i
 | Expire | in one step |
 | Open | in one step |
 | Settle | in one step |
+| Stock | in one step |
+| Withdraw | in one step |
+| Reprice | in one step |
 
 ## The helper formulas
 
@@ -149,3 +156,7 @@ Every number and text of the domain has a type of its own (`value_objects!`).
 | `CardUse` | Fact: whether a card is already held by a member. | one of: `Free`, `Taken` |  |  |
 | `Membership` | Fact: whether the one asking is a member. | one of: `Member`, `NotMember` |  |  |
 | `Verdict` | What a reviewer decides. | one of: `Quote`, `Refer` |  |  |
+| `RackId` | The number of a rack of tools. | a number, `u64` |  |  |
+| `ToolId` | The number of a tool. | a number, `u64` |  |  |
+| `Tool` | A tool on a rack, hired out at its rate. | a record: `id: ToolId`, `rate: Money` |  |  |
+| `Tools` | The tools on a rack. | a list of `Tool`, at most 8 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |

@@ -269,7 +269,7 @@ const VALUE_OBJECTS_FORMS: &[Form] = &[
         host: Host::Itself,
     },
     Form {
-        says: "A list of a value of the block, with the most it holds (1 to 32), in the order its elements were added. Its operations are the frame's: `EMPTY`, `with`, `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any` and `sum`; a condition or a sum is a closure that names the type it binds, `lines.all(|line: Line| line.quantity.at_least_one())`. In example data it is written with its elements, `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.",
+        says: "A list of a value of the block, with the most it holds (1 to 32), in the order its elements were added. Its operations are the frame's: `EMPTY`, `with`, `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without` and `replacing`; a condition, a sum or a replacement is a closure that names the type it binds, `lines.all(|line: Line| line.quantity.at_least_one())`. A list has no places to name: `without` takes elements off by a condition, and `replacing` puts what a second closure gives in the place of each element that satisfies one. In example data it is written with its elements, `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.",
         written: "/// The lines of an order.\nLines(List<Line>, at most 10);",
         host: Host::Itself,
     },
@@ -328,6 +328,11 @@ const COMMAND_FORMS: &[Form] = &[
         says: "A `match` in `decide` on a choice the command carries: an arm for each case, written with its path, and a case that carries values binds them as a pattern does (`Bureau::Scored { score }`). A value bound under the name of the field of the event it is given to is bound under another name, `Scored { score: found }` and then `score: found`: Clippy refuses `score: score`, and the block a field written alone.",
         written: "Scoring => match command.answer {\n    Bureau::Scored { score } =>\n        if score >= command.offer_from { OfferedForGoodScore { due: command.today.later_by(command.wait) } }\n        else if score >= command.refer_from { ReferredForMiddlingScore { due: command.today.later_by(command.wait) } }\n        else { DeclinedForPoorScore },\n    Bureau::NoRecord => ReferredForNoRecord { due: command.today.later_by(command.wait) },\n},",
         host: Host::Quoted("example/lender/domain/src/application/record_score.rs"),
+    },
+    Form {
+        says: "A list taken from by a condition, in a decision's event: a list has no places to name, so `without` gives it without every element its closure holds of, the others in their order, and `replacing` with each such element replaced by what a second closure gives of it, the others as they were (`rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`). Each closure names the type it binds. The frame proves each operation's code equal to its formula, and that the list holds no more than it did and that what every element satisfied, every element of the list without some still satisfies, so an invariant over every element holds across it.",
+        written: "decide {\n    Rack(rack) =>\n        if rack.tools.any(|held: Tool| held.id == command.tool) { Withdrawn { tools: rack.tools.without(|held: Tool| held.id == command.tool) } }\n        else { nothing },\n}",
+        host: Host::Quoted(GRAMMAR),
     },
     Form {
         says: "An event from several states: one arrow from each, and an example for each, which starts from that state.",

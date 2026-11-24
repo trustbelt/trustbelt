@@ -50,8 +50,17 @@ const EVERY_VALUE: [&str; 20] = [
 ];
 
 /// The operations the frame gives every list, as a list of the block writes them.
-const LIST: [&str; 8] = [
-    "with", "count", "is_empty", "is_full", "has", "all", "any", "sum",
+const LIST: [&str; 10] = [
+    "with",
+    "without",
+    "replacing",
+    "count",
+    "is_empty",
+    "is_full",
+    "has",
+    "all",
+    "any",
+    "sum",
 ];
 
 /// A name of a method of Rust's integers an operation of a number may share: inside an
@@ -482,7 +491,13 @@ impl<'a> Reader<'_, 'a> {
                         .iter()
                         .find(|o| o.name == call.method)
                         .map_or(Known::Unknown, |o| self.values.of(&o.gives)),
-                    Some(Value::List { .. }) if call.method == "with" => Known::Value(value),
+                    Some(Value::List { .. })
+                        if call.method == "with"
+                            || call.method == "without"
+                            || call.method == "replacing" =>
+                    {
+                        Known::Value(value)
+                    }
                     Some(Value::List { .. }) if call.method == "sum" => call
                         .args
                         .first()
@@ -773,8 +788,11 @@ fn missing(values: &Values<'_>, value: &Value, method: &str, receiver: &str) -> 
                  a list has no operation `{method}`: a list is asked `is_empty()`, `is_full()`, \
                  `has({one})`, `all(|{one}: {element}| ..)`, `any(|{one}: {element}| ..)`, \
                  `sum(start, |total: .., {one}: {element}| ..)` and `count()` (a measure), and \
-                 grows with `with({one})` from `{name}::EMPTY`; nothing else looks into one, no \
-                 element at a place, no first or last: ask what the decision needs with one of \
+                 grows with `with({one})` from `{name}::EMPTY`, loses elements with \
+                 `without(|{one}: {element}| ..)` and has them replaced with \
+                 `replacing(|{one}: {element}| .., |{one}: {element}| ..)`; nothing else looks \
+                 into one, no element at a place, no first or last: ask what the decision needs \
+                 with one of \
                  these, as in `{receiver}.all(|{one}: {element}| ..)`"
             ))
         }
