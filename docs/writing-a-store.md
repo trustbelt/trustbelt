@@ -38,7 +38,10 @@ stored now can do so. Nothing obliges you to use it.
 Every reply is kept under the frame's `store::CommandId`, the same type for every bounded
 context: `Sent(u128)`, a number an actor chose (a UUID fits), or `Answer(u64)`, the answer to the
 request at a place of the outbox. Key the replies by both parts, so that `Sent(1)` and `Answer(1)`
-are two commands.
+are two commands. `answer` reads the request at its place through `request`, and carries the
+command out only where it answers that request (`NotAnAnswer` otherwise, with nothing written): a
+store that gave another request at a place would let the wrong command through under the answer's
+identifier, which is why `request` never changes a request already in the outbox.
 
 Every unit of work your `open` hands out ends in exactly one call: `commit`, `reject`, or
 `abandon` when the attempt writes nothing (the command's facts turned out untrue). The frame states

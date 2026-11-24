@@ -5,8 +5,8 @@ use crate::coverage::{
     ANSWERED, ANSWERED_AGAIN, Coverage, DELIVERED, DELIVERED_BEYOND, REJECTED, REPEATED,
     REPLY_STORED_BETWEEN, REUSED, SENT_AGAIN, SENT_BY_ANOTHER_ACTOR, TAKEN_BETWEEN,
     TAKEN_FROM_ANOTHER_ACTOR, TURNED_AWAY_CONFLICT, TURNED_AWAY_NO_REQUEST,
-    TURNED_AWAY_NOT_PERMITTED, TURNED_AWAY_RESERVED, TURNED_AWAY_TAKEN, TURNED_AWAY_UNTRUE,
-    UNTRUE_ON_A_REPEAT, carried,
+    TURNED_AWAY_NOT_AN_ANSWER, TURNED_AWAY_NOT_PERMITTED, TURNED_AWAY_RESERVED, TURNED_AWAY_TAKEN,
+    TURNED_AWAY_UNTRUE, UNTRUE_ON_A_REPEAT, carried,
 };
 use crate::model::{Call, Model};
 use crate::operation::{Alongside, Generation, Operation, OperationOf, Trouble};
@@ -105,6 +105,8 @@ enum Doing {
     OtherActor,
     Reserved,
     Answer,
+    /// A delivered request answered with a command drawn as an actor's.
+    Misanswer,
 }
 
 /// Under which identifier the command in between is carried out.
@@ -166,6 +168,8 @@ struct Log<M: Model> {
     used: Vec<(Under, CallOf<M>)>,
     /// Every delivered request that has answers: its place and its answers.
     answerable: Vec<(u64, Vec<CallOf<M>>)>,
+    /// The place of every delivered request.
+    delivered: Vec<u64>,
     /// The number of the next identifier an actor gives.
     next: u64,
 }
@@ -175,6 +179,7 @@ impl<M: Model> Log<M> {
         Log {
             used: Vec::new(),
             answerable: Vec::new(),
+            delivered: Vec::new(),
             next: 0,
         }
     }
@@ -294,6 +299,18 @@ impl<M: Model> Log<M> {
                 }
             }
             Operation::AnswerBeyond { past, call } => Step::AnswerBeyond { past, call },
+            Operation::Misanswer { pick, call } => {
+                match self.delivered.get(pick % self.delivered.len().max(1)) {
+                    Some(&place) => Step::Execute {
+                        doing: Doing::Misanswer,
+                        under: Under::Answer(place),
+                        call,
+                        conflicts: 0,
+                        between: None,
+                    },
+                    None => Step::Idle("no request was delivered"),
+                }
+            }
         }
     }
 }
@@ -449,6 +466,7 @@ fn expect(holds: bool, why: impl FnOnce() -> String) -> Result<(), String> {
 /// zero in every model), so a reply stored for the identifier is always read by a later attempt.
 fn oracle<M: Model>(
     step: &StepOf<M>,
+    answers: Option<bool>,
     before: Option<KeptOf<M>>,
     after: Option<KeptOf<M>>,
     did: &DidOf<M>,
@@ -463,14 +481,14 @@ fn oracle<M: Model>(
     let Some(outcome) = did.answer else {
         return Ok(());
     };
-    let (under, call) = match *step {
+    let (doing, under, call) = match *step {
         Step::Execute {
-            doing: _,
+            doing,
             under,
             call,
             conflicts: _,
             between: _,
-        } => (under, call),
+        } => (doing, under, call),
         Step::AnswerBeyond { past: _, call: _ } => {
             return expect(outcome == Err(Unavailable::NoRequest), || {
                 format!("an answer to a place past the outbox was answered {outcome:?}")
@@ -488,6 +506,27 @@ fn oracle<M: Model>(
                 )
             },
         );
+    }
+    if let Under::Answer(place) = under {
+        if doing == Doing::Answer {
+            expect(answers == Some(true), || {
+                format!(
+                    "the model's answer {call:?} to the request at {place} does not answer it: \
+                     `Model::answers` gives only commands its `answered by` names"
+                )
+            })?;
+        }
+        if answers == Some(false) {
+            return expect(
+                outcome == Err(Unavailable::NotAnAnswer) && after == before,
+                || {
+                    format!(
+                        "a command that does not answer the request at {place} was answered \
+                         {outcome:?}, and what was kept went from {before:?} to {after:?}"
+                    )
+                },
+            );
+        }
     }
     if let Some(earlier) = &before {
         expect(after.as_ref() == Some(earlier), || {
@@ -510,7 +549,8 @@ fn oracle<M: Model>(
             | Unavailable::Conflict
             | Unavailable::IdentifierTaken
             | Unavailable::ReservedForAnswers
-            | Unavailable::NoRequest,
+            | Unavailable::NoRequest
+            | Unavailable::NotAnAnswer,
         )
         | Ok(Reply::Rejected(_) | Reply::Done | Reply::Waiting(_)) => {}
     }
@@ -554,6 +594,7 @@ fn tally_failure<M: Model>(coverage: &mut Coverage, answer: &Answer<M>, attempts
         Err(Unavailable::IdentifierTaken) => coverage.saw(TURNED_AWAY_TAKEN),
         Err(Unavailable::ReservedForAnswers) => coverage.saw(TURNED_AWAY_RESERVED),
         Err(Unavailable::NoRequest) => coverage.saw(TURNED_AWAY_NO_REQUEST),
+        Err(Unavailable::NotAnAnswer) => coverage.saw(TURNED_AWAY_NOT_AN_ANSWER),
     }
     if attempts > 1 {
         coverage.saw(REPEATED);
@@ -634,11 +675,22 @@ fn learn<M: Model>(
                 Doing::Reuse => coverage.saw(REUSED),
                 Doing::OtherActor => coverage.saw(SENT_BY_ANOTHER_ACTOR),
                 Doing::Reserved => {}
+                // A command that answers the request, carried out for the first time, is used as
+                // an answer is; any other changed nothing.
+                Doing::Misanswer => {
+                    let first = !log.used.iter().any(|(used, _)| *used == under);
+                    if first && after.is_some() {
+                        log.used.push((under, call));
+                        coverage.saw(ANSWERED);
+                        tally_reply::<M>(coverage, &call.routed, answer);
+                    }
+                }
             }
         }
         Step::Deliver => {
             if let Some((place, answers)) = delivered {
                 coverage.saw(DELIVERED);
+                log.delivered.push(place);
                 if !answers.is_empty() {
                     log.answerable.push((place, answers));
                 }
@@ -651,6 +703,34 @@ fn learn<M: Model>(
             }
         }
         Step::Idle(_) => {}
+    }
+}
+
+/// For a command carried out as the answer to the request at a place, whether it answers that
+/// request; `None` for any other step, and where no request stands at the place.
+fn answering<M: Model, S>(store: &mut S, step: &StepOf<M>) -> Option<bool>
+where
+    S: Inspect<Working = M::Working>,
+{
+    match *step {
+        Step::Execute {
+            doing: _,
+            under: Under::Answer(place),
+            call,
+            conflicts: _,
+            between: _,
+        } => port::answers_at(store, place, &call.routed),
+        Step::Execute {
+            doing: _,
+            under: Under::Command(_),
+            call: _,
+            conflicts: _,
+            between: _,
+        }
+        | Step::Deliver
+        | Step::DeliverBeyond(_)
+        | Step::AnswerBeyond { past: _, call: _ }
+        | Step::Idle(_) => None,
     }
 }
 
@@ -696,10 +776,11 @@ where
         let step = log.resolve(operation);
         let id = touched::<M>(&step);
         let before = id.and_then(|id| kept::<M, _>(&mut reference, id));
+        let answers = answering::<M, _>(&mut reference, &step);
         let (did, delivered) = perform::<M, _>(&mut reference, &step);
         let (other_did, _) = perform::<M, _>(&mut tested, &step);
         let after = id.and_then(|id| kept::<M, _>(&mut reference, id));
-        oracle::<M>(&step, before, after, &did).map_err(|wrong| {
+        oracle::<M>(&step, answers, before, after, &did).map_err(|wrong| {
             format!("at operation {index}, {step:?}: the reference broke the contract: {wrong}")
         })?;
         learn(&mut log, coverage, &step, &did, delivered, &after);

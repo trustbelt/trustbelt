@@ -334,6 +334,16 @@ pub struct Named {
     pub carries: Vec<String>,
 }
 
+/// A request: what the context asks of the outside, the types it carries, and the external
+/// commands that may answer it, none where its row says `answered by nothing`.
+#[derive(Debug, Clone)]
+pub struct Request {
+    pub name: String,
+    pub doc: String,
+    pub carries: Vec<String>,
+    pub answered_by: Vec<String>,
+}
+
 /// One actor who may send an external command, with the value it must carry as written
 /// (`command.buyer`), for an actor that carries who it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -477,7 +487,7 @@ pub struct BoundedContext {
     pub tables: Vec<Table>,
     pub actors: Vec<Named>,
     pub commands: Vec<Routed>,
-    pub requests: Vec<Named>,
+    pub requests: Vec<Request>,
     pub waiting: Vec<Wait>,
     pub idle: Vec<Idle>,
     pub policies: Vec<Policies>,
@@ -1468,12 +1478,17 @@ fn command_of(command: &crate::command::Command, at: &str) -> Command {
     }
 }
 
-fn named(list: &[(Vec<Attribute>, proc_macro2::Ident, Vec<syn::Type>)]) -> Vec<Named> {
+fn requests(list: &[crate::bounded_context::Request]) -> Vec<Request> {
     list.iter()
-        .map(|(docs, name, types)| Named {
-            name: name.to_string(),
-            doc: doc(docs).unwrap_or_default(),
-            carries: types.iter().map(code).collect(),
+        .map(|request| Request {
+            name: request.name.to_string(),
+            doc: doc(&request.docs).unwrap_or_default(),
+            carries: request.types.iter().map(code).collect(),
+            answered_by: request
+                .answered_by
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
         })
         .collect()
 }
@@ -1544,7 +1559,7 @@ fn context_of(context: &crate::bounded_context::BoundedContext, at: &str) -> Bou
                 }),
             })
             .collect(),
-        requests: named(&context.requests),
+        requests: requests(&context.requests),
         waiting: context
             .waiting
             .iter()

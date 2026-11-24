@@ -45,9 +45,9 @@ bounded_context! {
 
     requests {
         /// Pay the principal out to the borrower's bank account.
-        PayOut(LoanId, Paise),
+        PayOut(LoanId, Paise), answered by nothing;
         /// Tell the borrower of a loan.
-        TellBorrower(LoanId, Notice),
+        TellBorrower(LoanId, Notice), answered by nothing;
     }
 
     waiting {

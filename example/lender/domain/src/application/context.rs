@@ -80,15 +80,15 @@ bounded_context! {
 
     requests {
         /// Ask the KYC provider to check the applicant's documents.
-        AskKyc(ApplicationId),
+        AskKyc(ApplicationId), answered by RecordKyc;
         /// Ask the credit bureau for the applicant's score.
-        AskBureau(ApplicationId),
+        AskBureau(ApplicationId), answered by RecordScore;
         /// Put the application in an underwriter's queue.
-        AskUnderwriter(ApplicationId),
+        AskUnderwriter(ApplicationId), answered by Decide;
         /// Wake the application on this day, to expire it if it still waits.
-        WakeOn(ApplicationId, Day),
+        WakeOn(ApplicationId, Day), answered by Expire;
         /// Tell the applicant of an application.
-        TellApplicant(ApplicationId, Notice),
+        TellApplicant(ApplicationId, Notice), answered by AcceptOffer;
     }
 
     // What an application waits for in each state that waits, and what brings the answer: the

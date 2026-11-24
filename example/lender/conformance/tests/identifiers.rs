@@ -1,14 +1,14 @@
 //! What a store keeps with each reply and how identifiers are held apart: an identifier reused
 //! for another command or by another actor, the identifiers kept for answers, the answer to a
-//! delivered request carried out through `answer` and delivered twice, and `deliver` with any
-//! place.
+//! delivered request carried out through `answer` and delivered twice, a command that does not
+//! answer the request at its place, and `deliver` with any place.
 
 use lender_conformance::{LenderModel, WAIT, applying, pan, reference};
 use lender_domain::application::record_kyc::RecordKyc;
 use lender_domain::context::{Actor, Awaited, External, LenderWorking, Rejection, Request};
 use lender_domain::facts::{Kyc, PanUse};
 use lender_domain::person::Register;
-use lender_domain::value_objects::{ApplicationId, Day, PersonId};
+use lender_domain::value_objects::{ApplicationId, Day, Notice, PersonId};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port::{self, Inspect};
 use trustbelt_domain::memory::Memory;
@@ -253,6 +253,33 @@ fn another_answer_to_a_request_already_answered_is_taken() {
         answer(&mut store, ASK_KYC, kyc(Kyc::Mismatch)),
         Err(Unavailable::IdentifierTaken)
     );
+}
+
+/// The request at place 0 tells the applicant, and only `AcceptOffer` answers it: the KYC
+/// provider's answer there is refused, changes nothing, and is still carried out at its own place.
+#[test]
+fn a_command_that_does_not_answer_the_request_at_a_place_is_refused() {
+    let mut store = applied();
+    assert_eq!(
+        port::outbox(&mut store)[0],
+        format!(
+            "{:?}",
+            Request::TellApplicant(APPLICATION, Notice::ApplicationReceived)
+        )
+    );
+    let happened = journal(&store);
+    assert_eq!(
+        answer(&mut store, 0, kyc(Kyc::Verified)),
+        Err(Unavailable::NotAnAnswer)
+    );
+    assert_eq!(journal(&store), happened, "nothing happened");
+    assert_eq!(
+        port::replied(&mut store, CommandId::Answer(0)).map(|kept| kept.reply),
+        None,
+        "and nothing was kept under the answer's identifier"
+    );
+    let real = answer(&mut store, ASK_KYC, kyc(Kyc::Verified));
+    assert!(matches!(real, Ok(Reply::Waiting(_))), "{real:?}");
 }
 
 #[test]

@@ -7047,7 +7047,7 @@ bounded_context! {
 
     requests {
         /// Tell the agent of the ticket.
-        TellAgent(TicketId),
+        TellAgent(TicketId), answered by nothing;
     }
 
     waiting {
@@ -7243,7 +7243,7 @@ bounded_context! {
 
     requests {
         /// Tell the agent of the ticket.
-        TellAgent(TicketId),
+        TellAgent(TicketId), answered by nothing;
     }
 
     waiting {
@@ -7317,7 +7317,7 @@ bounded_context! {
 
     requests {
         /// Tell the agent of the ticket.
-        TellAgent(TicketId),
+        TellAgent(TicketId), answered by nothing;
     }
 
     waiting: none,

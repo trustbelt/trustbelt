@@ -105,7 +105,7 @@ bounded_context! {
 
     requests {
         /// Say that the item is placed.
-        TellPlaced(ItemId),
+        TellPlaced(ItemId), answered by nothing;
     }
 
     waiting: none,
@@ -401,6 +401,11 @@ const CONTEXT_FORMS: &[Form] = &[
         says: "A fact that reads an aggregate alone, under no key: by its name, as an invariant reads it.",
         written: "/// Whether the book has room for the repayment's entry, as the command says: the fact\n/// reads the book, on the two sides the entry posts to.\nexternal Repay(id) on loans, sent by Borrower(command.by),\n    facts: (command.room == BookRoom::HasRoom)\n        == (book.cash.debit.can_add(command.amount) && book.receivable.credit.can_add(command.amount)),\n    proved by lemma_repaying_keeps_the_invariants,\n    shown by a_repayment_posts_to_the_book_in_the_same_command;",
         host: Host::Quoted("example/lender/domain/src/loan/context.rs"),
+    },
+    Form {
+        says: "What the context asks of the outside: each request with a doc comment and the types it carries, then `answered by` and the external commands that may answer it, joined by `|`, or `nothing` where nothing comes back. It is a decision, so it is always written. An answer comes back through `store::answer` under the place of its request, and a command the request does not name there is refused (`NotAnAnswer`); the tie is by the kind of command, not by its key. A name there is an external command of the context, each once, and a row of `waiting` is asked only by a request something answers.",
+        written: "requests {\n    /// Ask for a payment of the order.\n    AskPayment(OrderId), answered by RecordPayment;\n    /// Ship the paid order's parcel, of so many items, to its address.\n    Ship(OrderId, Address, Quantity), answered by nothing;\n    /// Say that the order is closed, unpaid.\n    TellClosed(OrderId), answered by nothing;\n}",
+        host: Host::Quoted(SHOP),
     },
     Form {
         says: "What a state waits for, in the shape of `policies`: a group for each aggregate a table holds by key, with its key, and in it a row for every state but the initial and the terminal ones, the state on the left, then what an actor is told while the aggregate stands in it, each value it carries over the key and the state with its type, and the requests that bring the answer, or `nothing` where the state waits for nothing (the actor is told `Done`, and no request is owed); states that wait for nothing share a row, joined by `|`. A timer is a request to the clock. The initial state and the terminal ones have no row, since nothing is awaited before an aggregate stands or after it ends; `waiting: none` is written only where no aggregate has another state. The policy of every event that leaves an aggregate in a state that waits must send the row's requests.",

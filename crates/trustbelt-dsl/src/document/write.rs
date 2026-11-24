@@ -600,18 +600,31 @@ impl<'a> Writer<'a> {
             ));
         } else {
             self.line(&format!(
-                "What the {} asks of the outside (`requests`):",
+                "What the {} asks of the outside, and the external commands that answer each \
+                 (`requests`). An answer is carried out under the place of its request, and a \
+                 command that does not answer the request there is refused.",
                 self.context_words()
             ));
             self.blank();
-            self.line("| Request | What it asks | Carries |");
-            self.line("|---|---|---|");
+            self.line("| Request | What it asks | Carries | Answered by |");
+            self.line("|---|---|---|---|");
             for request in &context.requests {
+                let answered_by = if request.answered_by.is_empty() {
+                    "nothing".to_string()
+                } else {
+                    request
+                        .answered_by
+                        .iter()
+                        .map(|a| words(a))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
                 self.line(&format!(
-                    "| {} | {} | {} |",
+                    "| {} | {} | {} | {} |",
                     words(&request.name),
                     cell(&request.doc),
-                    carries(&request.carries)
+                    carries(&request.carries),
+                    answered_by
                 ));
             }
         }

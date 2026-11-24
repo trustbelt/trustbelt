@@ -459,6 +459,18 @@ where
     answer(store, place, actor, routed, tries)
 }
 
+/// Whether the command answers the request at `place` (`BoundedContext::answers`, through
+/// `Working::answering`); `None` where no request stands there. Read through `request`.
+pub fn answers_at<S: Store>(
+    store: &mut S,
+    place: u64,
+    routed: &ExternalOf<S::Working>,
+) -> Option<bool> {
+    store
+        .request(place)
+        .map(|request| S::Working::answering(request, routed))
+}
+
 /// Carries a command out under `under`: `execute` or `answer`.
 pub fn carry_out<S: Store>(
     store: &mut S,

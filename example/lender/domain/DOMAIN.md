@@ -53,17 +53,17 @@ What the lender holds:
 
 `loans`: A loan is stored under the identifier of the application it was opened from. The list is bookkeeping for the invariants, not an aggregate of the bounded context: it gives the loans an order to add them up in.
 
-What the lender asks of the outside (`requests`):
+What the lender asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
-| Request | What it asks | Carries |
-|---|---|---|
-| Ask kyc | Ask the KYC provider to check the applicant's documents. | `ApplicationId` |
-| Ask bureau | Ask the credit bureau for the applicant's score. | `ApplicationId` |
-| Ask underwriter | Put the application in an underwriter's queue. | `ApplicationId` |
-| Wake on | Wake the application on this day, to expire it if it still waits. | `ApplicationId`, `Day` |
-| Tell applicant | Tell the applicant of an application. | `ApplicationId`, `Notice` |
-| Pay out | Pay the principal out to the borrower's bank account. | `LoanId`, `Paise` |
-| Tell borrower | Tell the borrower of a loan. | `LoanId`, `Notice` |
+| Request | What it asks | Carries | Answered by |
+|---|---|---|---|
+| Ask kyc | Ask the KYC provider to check the applicant's documents. | `ApplicationId` | Record kyc |
+| Ask bureau | Ask the credit bureau for the applicant's score. | `ApplicationId` | Record score |
+| Ask underwriter | Put the application in an underwriter's queue. | `ApplicationId` | Decide |
+| Wake on | Wake the application on this day, to expire it if it still waits. | `ApplicationId`, `Day` | Expire |
+| Tell applicant | Tell the applicant of an application. | `ApplicationId`, `Notice` | Accept offer |
+| Pay out | Pay the principal out to the borrower's bank account. | `LoanId`, `Paise` | nothing |
+| Tell borrower | Tell the borrower of a loan. | `LoanId`, `Notice` | nothing |
 
 What each state waits for, and the requests that bring the answer (`waiting`). The actor of a command is told what the aggregate it was sent to then waits for, and every event that leaves an aggregate in such a state sends the requests of its row. Every state but the initial and the terminal ones is named here, with what it waits for or with nothing; an initial or a terminal state waits for nothing.
 

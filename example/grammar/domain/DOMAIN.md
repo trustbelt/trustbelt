@@ -49,13 +49,13 @@ What the hire holds:
 | `payments` | Payment | `BookingId` |
 | `tills` | Till | `TillId` |
 
-What the hire asks of the outside (`requests`):
+What the hire asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
-| Request | What it asks | Carries |
-|---|---|---|
-| Wake on | Wake the booking on this day, to expire it if it still waits. | `BookingId`, `Day` |
-| Hand over | Hand the tool over to the member. | `BookingId` |
-| Tell expired | Tell the member the booking expired. | `BookingId` |
+| Request | What it asks | Carries | Answered by |
+|---|---|---|---|
+| Wake on | Wake the booking on this day, to expire it if it still waits. | `BookingId`, `Day` | Expire |
+| Hand over | Hand the tool over to the member. | `BookingId` | nothing |
+| Tell expired | Tell the member the booking expired. | `BookingId` | nothing |
 
 What each state waits for, and the requests that bring the answer (`waiting`). The actor of a command is told what the aggregate it was sent to then waits for, and every event that leaves an aggregate in such a state sends the requests of its row. Every state but the initial and the terminal ones is named here, with what it waits for or with nothing; an initial or a terminal state waits for nothing.
 

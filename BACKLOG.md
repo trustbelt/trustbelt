@@ -59,13 +59,16 @@ half as often as at Dafny, and nobody has checked that a cheap agent can write t
      actor the order of the checks matters (the lender's `AcceptOffer` says "no open offer"
      before "not the applicant") and so does the data an error carries. Proposed with the entry
      block;
-   - which command answers which request, stated nowhere: `store::answer` takes any external
-     command a permitted actor sends, so the delivery loop could carry out the wrong command
-     under an answer's identifier. Since the frame cannot tell a request still open from one
-     answered, `waiting_is_asked_for` asks every event into a state that waits to send the
-     request again (so the tool hire's quoted booking cannot be named in `waiting`). Between two
-     contexts (`example/pair`) the tie is said in doc comments alone. The call-out block is to
-     state it;
+   - what answers a request, beyond its kind: each request says which external commands answer
+     it (`answered by`) and `store::answer` refuses any other (`NotAnAnswer`), but nothing ties an
+     answer to its request's key, so `RecordPayment(8)` is carried out as the answer to
+     `AskPayment(7)`. The frame still cannot tell a request still open from one answered, so
+     `waiting_is_asked_for` asks every event into a state that waits to send the request again
+     (so the tool hire's quoted booking cannot be named in `waiting`); with `answers` in the
+     frame, an event of a command that does not answer the request could be let off, which is a
+     change of a frame obligation: the maintainers decide. Which system carries a request out,
+     and so who sends its answer (that billing's `Charge` carries ordering's `AskCharge`), the
+     call-out block is to state;
    - how stored values outlive a change of an aggregate's type, and where personal data lives:
      proposed as required fields of the record block;
    - who sent a command and when, for an audit trail: the journal names neither. Proposed: who

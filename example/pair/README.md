@@ -6,8 +6,8 @@ Read [`example/shop/domain`](../shop/domain/src/lib.rs) first; these use the sam
 | Crate | Package | What it is |
 |---|---|---|
 | `values` | `pair-values` | a crate of shared values: `value_objects!` alone (a customer, an order's number, a sum of money) and a helper formula over them; its document lists them ([DOMAIN.md](values/DOMAIN.md)) |
-| `ordering` | `ordering-domain` | a customer places an order; ordering asks billing to charge it (`outside AskCharge`), and billing's answer arrives as ordering's external command `RecordCharge` |
-| `billing` | `billing-domain` | ordering's request arrives as billing's external command `Charge`; billing charges up to a limit, and answers with a request of its own (`TellCharged`, `TellDeclined`) |
+| `ordering` | `ordering-domain` | a customer places an order; ordering asks billing to charge it (`outside AskCharge`), and billing's answer arrives as ordering's external command `RecordCharge`, which the request names (`AskCharge(..), answered by RecordCharge;`) |
+| `billing` | `billing-domain` | ordering's request arrives as billing's external command `Charge`; billing charges up to a limit, and answers with a request of its own (`TellCharged`, `TellDeclined`), which nothing in billing answers (`answered by nothing`) |
 
 What it shows: the one link between two contexts is a crate of shared values; each context uses
 its values as its own (in example data, `CustomerId(1)`, and its helper `within_limit`, printed

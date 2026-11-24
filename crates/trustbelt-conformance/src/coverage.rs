@@ -12,6 +12,7 @@ pub const ALWAYS: &[&str] = &[
     TURNED_AWAY_TAKEN,
     TURNED_AWAY_RESERVED,
     TURNED_AWAY_NO_REQUEST,
+    TURNED_AWAY_NOT_AN_ANSWER,
     REPEATED,
     UNTRUE_ON_A_REPEAT,
     DELIVERED,
@@ -41,6 +42,8 @@ pub const TURNED_AWAY_TAKEN: &str = "turned away: identifier taken";
 pub const TURNED_AWAY_RESERVED: &str = "turned away: reserved for answers";
 /// `answer` answered `Unavailable::NoRequest`.
 pub const TURNED_AWAY_NO_REQUEST: &str = "turned away: no request";
+/// `answer` answered `Unavailable::NotAnAnswer`: the command does not answer the request.
+pub const TURNED_AWAY_NOT_AN_ANSWER: &str = "turned away: not an answer";
 /// A command was carried out again after a write failed: `open` was called more than once.
 pub const REPEATED: &str = "repeated after a conflict";
 /// The facts were true at the first try and untrue at a repeat.

@@ -89,6 +89,12 @@ pub trait Working: Sized {
             permitted == <Self::Context as BoundedContext>::permitted(actor, routed),
     ;
 
+    /// Whether this external command answers this request.
+    fn answering(request: &RequestOf<Self>, routed: &ExternalOf<Self>) -> (answers: bool)
+        ensures
+            answers == <Self::Context as BoundedContext>::answers(*request, *routed),
+    ;
+
     /// What the actor of an external command still waits for, in the context this unit of work
     /// now sees.
     fn awaiting(&self, routed: &ExternalOf<Self>) -> (waiting: Option<

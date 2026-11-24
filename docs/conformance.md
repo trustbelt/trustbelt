@@ -12,7 +12,7 @@ that a failed write is followed by another attempt.
 | Part | What it is |
 |---|---|
 | `run::run` | draws sequences of operations (`proptest-state-machine`, reproducible from a seed, shrunk on failure), runs each on a fresh store under test and a fresh `Memory`, and compares after every operation |
-| the oracle in `run` | holds the reference to what the contract makes of each answer, since both stores share `execute`: a reserved identifier is refused, a kept reply is given to its own actor and command and `IdentifierTaken` answered to anyone else, a reply stored by another writer between attempts is answered and never `Conflict`, an answer past the outbox is `NoRequest`, and every unit of work ends |
+| the oracle in `run` | holds the reference to what the contract makes of each answer, since both stores share `execute`: a reserved identifier is refused, a kept reply is given to its own actor and command and `IdentifierTaken` answered to anyone else, a reply stored by another writer between attempts is answered and never `Conflict`, an answer past the outbox is `NoRequest`, a command that does not answer the request at its place is `NotAnAnswer` and changes nothing, an answer the model draws answers its request, and every unit of work ends |
 | `port::Misbehaving` | wraps any store: fails the next writes with a conflict, or carries another command out between the opening of a unit of work and its write, under an identifier of its own or the same one, then fails the write as a store that checks what was read would; counts attempts, writes, and the units of work it hands out and how each ends |
 | `port::Dropping` | a planted fault: silently drops one write (an aggregate, an event, a request, a reply); the run must catch each |
 | `coverage::Coverage` | what a run made happen; `check` fails if an external command, a rejection, a failure, a repeat, a delivery, an answer or any of the operations below never had its effect, unless the model excuses it with a reason. A rejection is counted once, whatever its reason: every reply to one is `Rejection::NotCarriedOut`, so a store cannot tell one reason from another, and the model does not find the reason again; each error of a command has its example, proved, in its `command!` |
@@ -20,8 +20,9 @@ that a failed write is followed by another attempt.
 The operations: a command under a new identifier, as wide as a UUID; an identifier used before sent
 again with the same command and actor, with another command, or with the same command by another
 actor; an actor sending under the identifier of an answer; delivering the first pending request, and
-a place past the end of the outbox; answering a delivered request through `answer`, and a place that
-holds no request. The identifier sent again may be an answer's, so an answer delivered twice is in
+a place past the end of the outbox; answering a delivered request through `answer` with an answer
+the model draws, with a command drawn as an actor's (which `answer` refuses where it does not answer
+the request), and at a place that holds no request. The identifier sent again may be an answer's, so an answer delivered twice is in
 the run. Actors without the permit and untrue facts come from the domain's generator. Both stores
 are wrapped in `Misbehaving` and armed alike, so every run also goes through the repeat after a
 conflict, and through a reply for the same identifier stored by another writer between two attempts.
@@ -44,7 +45,7 @@ store with `abandon`; `Dropping` passes everything on but the one write it drops
    (the journal and the commands put off, in order).
 2. Take the domain's model (`Model`), written once beside the domain, as `example/shop/conformance`
    does: how aggregates are compared, how commands are drawn, the actors, the answers to each
-   request, and the names of the kinds of commands. `example/lender/conformance` is the model of a
+   request (each a command its `answered by` names), and the names of the kinds of commands. `example/lender/conformance` is the model of a
    larger domain.
 3. In a test, give `run` a function that makes a fresh store holding what `Model::reference`
    holds, and fail on its `Err`. From `example/shop/conformance/tests/conformance.rs`, where the

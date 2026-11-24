@@ -15,7 +15,7 @@ the document generated from it (`DOMAIN.md`); what they read is what Verus prove
 | `value_objects!` | every number and text a domain holds, each a type with a name |
 | `aggregate!` | an aggregate: its states, what each holds, its invariant, and which states follow which |
 | `command!` | a command: its events (arrows between states), its errors, the decision, an example of each |
-| `bounded_context!` | the tables, the actors and who sends what, the policy of each event, what each state waits for, the invariants across aggregates, and how each command is proved |
+| `bounded_context!` | the tables, the actors and who sends what, what it asks of the outside and which commands answer each request, the policy of each event, what each state waits for, the invariants across aggregates, and how each command is proved |
 | `scenario!` | one command carried out in a stated context, and all that comes of it, proved |
 
 `trustbelt explain <block>` prints every form of a block (`value_objects`, `aggregate`, `command`,
@@ -66,9 +66,8 @@ A plain `cargo build` that passes proves nothing: it erases specifications and p
 - **Never weaken a statement to make a proof pass.** A statement is what a block says: the
   invariants of states and the values they refuse (`invariant`, `refuses`), `handles`, `initial`,
   `terminal`, `steps left`, `may become`; the `events`, `errors`, `decide` and `examples` of a
-  command; `sent by`, `facts`, `waiting`, `policies`, the invariants of the context and the
-  contexts they refuse; a
-  `scenario!`; and a helper formula (`spec fn`) a block calls. Changing one to get past an error,
+  command; `sent by`, `facts`, `answered by`, `waiting`, `policies`, the invariants of the
+  context and the contexts they refuse; a `scenario!`; and a helper formula (`spec fn`) a block calls. Changing one to get past an error,
   making an invariant `true`, deleting an example or a scenario, or rejecting a command where it
   would break an invariant is the failure the framework exists to prevent.
 - **A contradiction is a result.** If the feature asked for breaks an invariant or another
@@ -76,10 +75,10 @@ A plain `cargo build` that passes proves nothing: it erases specifications and p
   Changing the statement is a person's decision, never yours.
 - **Nothing by default, and nothing twice.** Every field and row that holds a decision is
   written, in its order, also when it is nothing (`errors: none`, `waiting: none`, `invariants:
-  none`, `facts: none`, `Paid | Closed => nothing`). What follows from another line, or what
-  Verus proves either way, is not written, and the block refuses it with what to do (`steps left`
-  after `terminal: none`, a row of a terminal state, `later: []`, `rest: as before`). No `_` arm
-  over a state or a value of the domain, no `Default`.
+  none`, `facts: none`, `answered by nothing`, `Paid | Closed => nothing`). What follows from
+  another line, or what Verus proves either way, is not written, and the block refuses it with
+  what to do (`steps left` after `terminal: none`, a row of a terminal state, `later: []`, `rest:
+  as before`). No `_` arm over a state or a value of the domain, no `Default`.
 - **No bare number, `bool` or text.** Each is a type of `value_objects!` (`Quantity(u16)`, a choice
   `Payment { Succeeded, Failed }`, `Address(Text);`); write a constant (`Quantity::NONE`), an
   operation (`quantity.at_least_one()`) or a comparison of two values of one number
