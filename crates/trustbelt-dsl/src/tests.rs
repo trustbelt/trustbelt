@@ -6713,6 +6713,10 @@ fn value_objects_writes_a_text_and_a_list_with_the_frames_operations() {
             "{ self.0.all(test, Ghost(holds), 10usize) }",
             "pub open spec fn spec_sum<A>(self, start: A, add: spec_fn(A, Line) -> A) -> A { self.0.spec_sum(start, add, 10usize) }",
             "{ self.0.sum(start, add, Ghost(added), 10usize) }",
+            "pub open spec fn spec_without(self, holds: spec_fn(Line) -> bool) -> Lines { Lines(self.0.spec_without(holds, 10usize)) }",
+            "{ Lines(self.0.without(test, Ghost(holds), 10usize)) }",
+            "pub open spec fn spec_replacing(self, holds: spec_fn(Line) -> bool, by: spec_fn(Line) -> Line) -> Lines { Lines(self.0.spec_replacing(holds, by, 10usize)) }",
+            "{ Lines(self.0.replacing(test, Ghost(holds), make, Ghost(by), 10usize)) }",
         ],
     );
     // A measure is a formula only, and a list is no key.
@@ -6913,6 +6917,60 @@ fn a_condition_and_a_sum_over_a_list_are_written_as_a_formula_and_as_code() {
     );
 }
 
+/// A list without the elements that satisfy a condition, and a list with them replaced, are
+/// written once: as a formula, and as code with each closure written as code that ensures its
+/// formula, and the formula again beside it; what replaces an element gives an element.
+#[test]
+fn a_list_without_some_elements_or_with_them_replaced_is_written_as_a_formula_and_as_code() {
+    let code = crate::formula::code(&tokens(
+        "order.lines.without(|line: Line| line.quantity.at_least_one())",
+    ));
+    holds(
+        &code.to_string().replace(' ', ""),
+        &[
+            "order.lines.without(|line: Line| -> (found: bool) ensures found == (line.quantity.spec_at_least_one()), { line.quantity.at_least_one() }, Ghost(|line: Line| line.quantity.spec_at_least_one()))",
+        ],
+    );
+    let written = "order.lines.replacing(|line: Line| line.item == command.item, |line: Line| Line { item: line.item, quantity: line.quantity.plus(command.quantity) })";
+    holds(
+        &crate::formula::code(&tokens(written))
+            .to_string()
+            .replace(' ', ""),
+        &[
+            "order.lines.replacing(|line: Line| -> (found: bool) ensures found == (line.item == command.item), { line.item == command.item }, Ghost(|line: Line| line.item == command.item), |line: Line| -> (found: Line) ensures found == (Line { item: line.item, quantity: line.quantity.spec_plus(command.quantity) }), { Line { item: line.item, quantity: line.quantity.plus(command.quantity) } }, Ghost(|line: Line| Line { item: line.item, quantity: line.quantity.spec_plus(command.quantity) }))",
+        ],
+    );
+    holds(
+        &crate::formula::formula(&tokens(written))
+            .to_string()
+            .replace(' ', ""),
+        &[
+            "order.lines.spec_replacing(|line: Line| line.item == command.item, |line: Line| Line { item: line.item, quantity: line.quantity.spec_plus(command.quantity) })",
+        ],
+    );
+}
+
+/// A command that takes elements off a list or replaces them proves that each event lands with
+/// the frame's lemmas of those operations, which carry an invariant over every element; a command
+/// that does neither is proved as before.
+#[test]
+fn a_command_that_changes_a_list_proves_its_events_land_with_the_lemmas_of_a_list() {
+    let lemmas = "broadcastuse::trustbelt_domain::list::group_list;";
+    let plain = becomes(crate::expand_command, COMMAND);
+    assert!(!plain.contains(lemmas), "{plain}");
+    for written in [
+        "order.lines.without(|line: Line| line.quantity.at_least_one()).is_empty()",
+        "order.lines.replacing(|line: Line| line.quantity.at_least_one(), |line: Line| line).is_empty()",
+    ] {
+        let text = COMMAND.replace(
+            "order.attempts.more_than_one()",
+            &format!("order.attempts.more_than_one() && {written}"),
+        );
+        let out = becomes(crate::expand_command, &text);
+        holds_in(&out, "prooffnevent_lands(", &[lemmas]);
+    }
+}
+
 /// Example data writes a text with its content and a list with its elements, which a formula
 /// holds as the frame's text of those bytes and as the empty list with each element added.
 #[test]
@@ -7015,6 +7073,47 @@ fn a_closure_over_a_list_that_names_no_type_is_refused() {
         &refused(crate::expand_aggregate, &text),
         &["`.sum` over a list takes the start and a closure of the total so far and an element"],
     );
+    // `without` takes one closure of an element, which names its type; `replacing` takes two,
+    // the condition and what replaces an element, each of one element that names its type.
+    for (written, said) in [
+        (
+            "lines.without(|line| line.quantity.at_least_one()).is_empty()",
+            &[
+                "a closure over a list names the type of what it binds",
+                "`lines.without(|line: Line| line.item == command.item)`",
+            ][..],
+        ),
+        (
+            "lines.without(|total: Quantity, line: Line| line.quantity.at_least_one()).is_empty()",
+            &[
+                "`.without` over a list takes a closure of an element: `lines.without(|line: Line| line.item == command.item)`",
+            ][..],
+        ),
+        (
+            "lines.replacing(|line: Line| line.quantity.at_least_one()).is_empty()",
+            &[
+                "`.replacing` over a list takes two closures of an element: the condition an element to replace satisfies, then what replaces it",
+                "`rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`",
+            ][..],
+        ),
+        (
+            "lines.replacing(|line: Line| line.quantity.at_least_one(), Line::NONE).is_empty()",
+            &["`.replacing` over a list takes two closures of an element"][..],
+        ),
+        (
+            "lines.replacing(|line: Line| line.quantity.at_least_one(), |line| line).is_empty()",
+            &[
+                "a closure over a list names the type of what it binds",
+                "`rack.tools.replacing(|held: Tool| held.id == command.tool,",
+            ][..],
+        ),
+    ] {
+        let text = AGGREGATE.replace(
+            "invariant attempts.at_least_one()",
+            &format!("invariant attempts.at_least_one() && {written}"),
+        );
+        says(&refused(crate::expand_aggregate, &text), said);
+    }
     // In a bounded context, a table walked by a fact is a bare name and names no type.
     let tables = vec![proc_macro2::Ident::new(
         "members",

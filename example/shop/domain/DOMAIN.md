@@ -85,7 +85,7 @@ Every number and text of the domain has a type of its own (`value_objects!`).
 | `ItemId` | The number of an item the shop sells. | a number, `u64` |  |  |
 | `Quantity` | How many of an item. | a number, `u16` | `NONE = 0`<br/>`MOST = 65535` (The most a quantity holds.) | `fn at_least_one(self) -> bool { self >= 1 }`<br/>`fn plus(self, other: Quantity) -> Quantity { if other <= MOST - self { self + other } else { MOST } }` (The two together, or the most a quantity holds.) |
 | `Line` | One line of an order: an item, and how many of it. | a record: `item: ItemId`, `quantity: Quantity` |  |  |
-| `Lines` | The lines of an order. | a list of `Line`, at most 10 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum` |
+| `Lines` | The lines of an order. | a list of `Line`, at most 10 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |
 | `Address` | Where the parcel goes. Stored and compared, never looked into. | a text, stored and compared and never looked into |  |  |
 | `Attempts` | How many attempts to pay are left. | a number, `u8` | `THREE = 3`<br/>`TWO = 2`<br/>`ONE = 1`<br/>`NONE = 0` | `fn at_least_one(self) -> bool { self >= ONE }`<br/>`fn more_than_one(self) -> bool { self > ONE }`<br/>`fn count(self) -> nat { self }`<br/>`fn one_fewer(self) -> Attempts { if self > NONE { self - ONE } else { self } }` |
 | `Payment` | What the payment provider answered. | one of: `Succeeded`, `Failed` |  |  |

@@ -160,6 +160,9 @@ pub(crate) struct Command {
     /// Whether the block writes a text with its content in its example data: then its proofs of
     /// example data use the frame's lemmas that tell two texts apart.
     pub(crate) writes_text: bool,
+    /// Whether the block takes elements off a list or replaces them (`without`, `replacing`):
+    /// then its proof that each event lands uses the frame's lemmas of those operations.
+    pub(crate) changes_a_list: bool,
     pub(crate) fields: Vec<(Vec<Attribute>, Ident, Type)>,
     /// The fields declared `from facts`: a claim about the context that the application reads
     /// from it and the row of the command in `bounded_context!` holds true after `facts:`.
@@ -183,6 +186,7 @@ const HEAD_EXAMPLE: &str = "RecordPayment { payment: Payment } changes Order;";
 impl Parse for Command {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let writes_text = crate::formula::writes_a_text(&input.fork().parse::<TokenStream>()?);
+        let changes_a_list = crate::formula::changes_a_list(&input.fork().parse::<TokenStream>()?);
         let docs = docs(input)?;
         let head = Place::new("command", "in the head of the block", HEAD_EXAMPLE);
         let begin = input.cursor();
@@ -402,6 +406,7 @@ impl Parse for Command {
         block.end(input)?;
         Ok(Command {
             writes_text,
+            changes_a_list,
             docs,
             name,
             fields,
@@ -1420,6 +1425,7 @@ pub fn expand(command: Command) -> syn::Result<TokenStream> {
         }
     }
     let apart = crate::formula::texts_told_apart(command.writes_text);
+    let lists = crate::formula::lists_changed(command.changes_a_list);
     let gives_errors = if command.no_error {
         quote! {}
     } else {
@@ -1611,6 +1617,7 @@ pub fn expand(command: Command) -> syn::Result<TokenStream> {
                 }
 
                 proof fn event_lands(#the_aggregate: #aggregate, command: #name, event: #event_type) {
+                    #lists
                     match event { #(#lands)* }
                 }
 
