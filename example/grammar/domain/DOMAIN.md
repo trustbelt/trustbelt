@@ -65,8 +65,9 @@ What each state waits for, and the requests that bring the answer (`waiting`). T
 | While | Waits for | What it means | Carries | Asked by |
 |---|---|---|---|---|
 | the booking `Booking(id)` is Requested (`booking`) | Review `Review(id)` | A requested booking waits for a reviewer until its due day. Staff review it unasked; what is asked is the clock, to wake the booking on that day. | `BookingId` | Wake on `WakeOn(id, booking.due)` |
+| the booking `Booking(id)` is Quoted (`booking`) | Accept `Accept(id)` | A quoted booking waits for the member to accept the price until the same due day, and the clock asked when the booking was requested still wakes it on that day: the review that quotes does not answer that request, so it sends nothing. | `BookingId` | Wake on `WakeOn(id, booking.due)` |
 | the member `Member(id)` is Joined or Rewarded | nothing |  |  |  |
-| the booking `Booking(id)` is Quoted, Referred or Accepted | nothing |  |  |  |
+| the booking `Booking(id)` is Referred or Accepted | nothing |  |  |  |
 
 ## The aggregates
 

@@ -409,7 +409,8 @@ writes `waiting: none`. A state waits for one thing, which is what the actor is 
 each state once; one that waits for one of two things (an answer, or its due day) is one row asked
 by both requests. The tool hire's requested booking waits for a reviewer whom nobody asks, and the
 row is asked by the clock alone (`asked by WakeOn(id, booking.due)`): what the row promises is
-that the booking does not wait for ever, not that a reviewer was asked. It becomes two things:
+that the booking does not wait for ever, not that a reviewer was asked; its quoted booking waits
+for the member to accept, asked by the clock on the same day. It becomes two things:
 
 - **`awaited`**, what the actor of an external command is told once the command is carried out:
   what the aggregate it was sent to then waits for (`Reply::Waiting(Payment(OrderId(7)))`), or
@@ -418,18 +419,25 @@ that the booking does not wait for ever, not that a reviewer was asked. It becom
 - **`asked_for`**, for each event, the requests the row of the state its aggregate is left in names,
   and with it the frame's obligation `Chained::waiting_is_asked_for`: whenever a step leaves an
   aggregate in a state the table names, the policy of that event sends each of those requests,
-  among whatever else it issues. The block proves it with no proof by hand, and asserts it at each
-  row of `policies`: drop `outside AskPayment(id)` from the shop's
-  `RecordPayment::FailedWithAttemptsLeft` and Verus refuses it at that row, saying which state waits
-  and what it is asked by. So a process that waits for something nobody asked for does not verify.
+  among whatever else it issues, unless the aggregate already waited for the same request before
+  the step (the same request with the same arguments, read in the context before the step) and the
+  command of the step does not answer it (`answered by`; an internal command answers nothing). The
+  block proves it with no proof by hand, and asserts it at each row of `policies`: drop `outside
+  AskPayment(id)` from the shop's `RecordPayment::FailedWithAttemptsLeft` and Verus refuses it at
+  that row, saying which state waits, what it is asked by, and when nothing need be sent. So a
+  process that waits for something nobody asked for does not verify.
 
-Every event counts, also one that leaves the aggregate waiting for what it waited for before. A
-failed payment leaves the order `Open`, waiting for `Payment(id)` as before; its event is the
-answer to the payment asked for, so another must be asked, and a reading that held only an event
-that changes what is awaited would let that request be dropped and the order wait for ever. The
-frame knows which kinds of command answer which request (`answers`), but not whether a request is
-still open or answered, so it cannot tell such an event from one that leaves the earlier request
-still open; an event into a state that waits asks again.
+A request sent when the aggregate entered a state that waits is still open until a command that
+answers it is carried out. The event of any other command leaves it open, so nothing needs to be
+asked again: the tool hire's review that quotes a price leaves the booking waiting for the clock on
+the same due day as the requested booking did, `WakeOn(id, booking.due)`, and its row,
+`Review::Quoted => nothing;`, sends nothing. The event of a command that answers closes the
+request, so a state that still waits asks again: a failed payment leaves the order `Open`, waiting
+for `Payment(id)` as before, and since `RecordPayment` answers `AskPayment`, its row sends
+`AskPayment(id)` again. A command that creates its aggregate finds nothing under the key before
+its step, where `asked_for` gives no request, so its event sends every request its state is asked
+by. A row that sends a request again where it need not is accepted: sending again is the author's
+choice.
 
 What the table does not cover is a request no state waits for. The lender's pay-out (`PayOut`,
 sent when an accepted offer opens its loan) is not awaited by any state: the loan is outstanding
@@ -671,7 +679,7 @@ store, what the store must do.
 | `decider::Creates`, `decider::Changes` | `command!`, for a command that `creates` its aggregate or `changes` one | nothing: a command is created in a table (`created_in`, decided on the aggregate's initial value) only if it implements `Creates`, and handled in one or alone (`handled_in`, `handled_alone`) only if it implements `Changes` |
 | `table::Key` | `value_objects!` for each number, record and text; the frame for its own `store::CommandId` | `same_key` is equality |
 | `context::BoundedContext` | `bounded_context!` | the commands, the domain events, requests, rejections, actors, `permitted`, `answers`, `awaited`, `asked_for`, `truthful`, `external_kind`, `initial`, `step`, `applied`, `reaction`, `weight`, `steady` and `sound` |
-| `context::Chained` | `bounded_context!` | every step keeps the bounded context steady; every step is the context before it with its one event applied, or as it was where nothing happened, and nothing else changed (`step_is_what_happened`); a command put off carries no fact; a command issued at once weighs less than the command that led to it; the policy of every event that leaves an aggregate in a state that waits sends what `asked_for` names (`waiting_is_asked_for`) |
+| `context::Chained` | `bounded_context!` | every step keeps the bounded context steady; every step is the context before it with its one event applied, or as it was where nothing happened, and nothing else changed (`step_is_what_happened`); a command put off carries no fact; a command issued at once weighs less than the command that led to it; the policy of every event that leaves an aggregate in a state that waits sends what `asked_for` names, but a request the aggregate already waited for before a step whose command does not answer it (`waiting_is_asked_for`) |
 | `context::Sound` | `bounded_context!` | a context is sound exactly where it is steady and `keeps` each invariant of `Invariant`; the `unsound_example` of each invariant is steady and does not `keep` it, or (`NoInvariant`) every steady context is sound; the initial bounded context is sound; `command_keeps_sound`: every external command, carried out whole, leaves a sound context sound, and nothing after its own step rejects it; `example_is_carried` for each kind of external command, in a context its example's history reaches from the initial one |
 | `context::Commands` | `bounded_context!`, for `External` | that the context it names has these external commands: a bound the compiler checks |
 | `context::Meets` | `bounded_context!`, for each external command, with the key of its table, or `()` on an aggregate alone | `step` rejects the command where `meets` gives no aggregate, and otherwise exactly where the decision on the aggregate it gives rejects it (`step_decides_on_what_it_meets`) |

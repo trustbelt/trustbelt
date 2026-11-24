@@ -62,11 +62,7 @@ half as often as at Dafny, and nobody has checked that a cheap agent can write t
    - what answers a request, beyond its kind: each request says which external commands answer
      it (`answered by`) and `store::answer` refuses any other (`NotAnAnswer`), but nothing ties an
      answer to its request's key, so `RecordPayment(8)` is carried out as the answer to
-     `AskPayment(7)`. The frame still cannot tell a request still open from one answered, so
-     `waiting_is_asked_for` asks every event into a state that waits to send the request again
-     (so the tool hire's quoted booking cannot be named in `waiting`); with `answers` in the
-     frame, an event of a command that does not answer the request could be let off, which is a
-     change of a frame obligation: the maintainers decide. Which system carries a request out,
+     `AskPayment(7)`. Which system carries a request out,
      and so who sends its answer (that billing's `Charge` carries ordering's `AskCharge`), the
      call-out block is to state;
    - how stored values outlive a change of an aggregate's type, and where personal data lives:
@@ -210,6 +206,11 @@ The store, for whoever writes or runs one:
   rule `known`), but that is read before the compiler: the frame takes `awaited` (what an actor
   is told) and `asked_for` (what an event must send) as two functions the block writes from the
   one table, and no obligation ties one to the other.
+- **The message of a row of `policies` that does not send what `waiting` asks lists every
+  waiting state of the aggregate.** The block does not know which state the event leaves, so the
+  lender's `RecordKyc::AskedAgain` is told of `AwaitingKyc`, `Scoring`, `AwaitingDecision` and
+  `Offered`, joined as "`..`, `..`, `..` ; `..`" (`waiting_not_asked` in `bounded_context.rs`).
+  Naming the state of the event's arrows, and joining the rows with `;` alone, would close it.
 - **A list of every actor, one with a value, is not refused as naming every actor.** `sent by
   Buyer(command.by) | PaymentProvider` in a context of those two actors lets every actor send the
   command, and is not refused with the advice to write `sent by anyone`, as a list of every actor

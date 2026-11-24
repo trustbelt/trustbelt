@@ -178,7 +178,7 @@ Every event lowers the steps left, the most events still to come, and none is le
 
 One tree for each external command sent to a booking: who sends it, what its decision can give, and what the policy of each event issues, to the end of the chain.
 
-The actor of each is told what the booking then waits for where it is Requested (`waiting`), and done where it is in any other state.
+The actor of each is told what the booking then waits for where it is Requested or Quoted (`waiting`), and done where it is in any other state.
 
 ### When the customer sends Ask
 
@@ -304,7 +304,7 @@ Each story is a `scenario!` that sends a command to a booking: one command, sent
 
 ### A reviewer quotes a price
 
-*A reviewer quotes a price; the arrow takes it from the event.* The example of Review that the context names (`shown by`).
+*A reviewer quotes a price; the arrow takes it from the event. The booking now waits for the member to accept, and nothing is sent: the clock asked when it was requested still wakes it on the same due day.* The example of Review that the context names (`shown by`).
 
 - Given: where the story "[A member asks and a review is awaited](#a-member-asks-and-a-review-is-awaited)" ends (`after a_member_asks_and_a_review_is_awaited`)
 - When: Staff sends `Review(BookingId(1)) { verdict: Verdict::Quote, price: Money(5) }`
@@ -312,7 +312,7 @@ Each story is a `scenario!` that sends a command to a booking: one command, sent
 - Events, in order: `Booking(BookingId(1)): Review::Quoted { price: Money(5) }`
 - Requests to the outside: nothing
 - Put off: nothing
-- The actor is told: `Done`
+- The actor is told: `Waiting(Accept(BookingId(1)))`
 
 ### The member accepts the price
 

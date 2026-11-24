@@ -1931,6 +1931,19 @@ pub static MISTAKES: &[Mistake] = &[
         taught: Taught::Yes,
     },
     Mistake {
+        name: "context: a command that answers the request leaves its aggregate waiting and does not ask again",
+        example: Example::Lender,
+        edits: &[Edit {
+            file: LENDER_APPLICATIONS,
+            old: "                outside TellApplicant(id, Notice::SendKycAgain),\n                outside AskKyc(id),\n",
+            new: "                outside TellApplicant(id, Notice::SendKycAgain),\n",
+        }],
+        gate: Gate::Verify(7),
+        at: (LENDER_APPLICATIONS, "", "RecordKyc::AskedAgain { due } =>"),
+        by: "error",
+        taught: Taught::Yes,
+    },
+    Mistake {
         name: "context: an invariant without a refused value",
         example: Example::Shop,
         edits: &[Edit {
