@@ -2,9 +2,9 @@
 $ trustbelt explain
 ? 2
 error: the following required arguments were not provided:
-  <RULE|BLOCK>
+  <RULE|BLOCK|PAGE>
 
-Usage: trustbelt explain <RULE|BLOCK>
+Usage: trustbelt explain <RULE|BLOCK|PAGE>
 
 For more information, try '--help'.
 

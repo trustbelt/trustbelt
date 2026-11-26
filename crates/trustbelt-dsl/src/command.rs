@@ -1071,7 +1071,8 @@ pub fn expand(command: Command) -> syn::Result<TokenStream> {
                 &format!(
                     "the event `{event}` from `{from}` does not lead to `{to}`, as its arrow says; \
                      the block writes what the event does from the arrow, so the fault is the \
-                     block's, not the text's: report it"
+                     block's, not the text's: report it at {}/issues",
+                    env!("CARGO_PKG_REPOSITORY")
                 ),
                 &quote_spanned! {at=>
                     Self::along(

@@ -1,16 +1,16 @@
 ```
 $ trustbelt explain --help
-Print one rule with a case it accepts and a case it rejects, or every form of a block.
+Print one rule with a case it accepts and a case it rejects, every form of a block, or a page of the skill.
 
-For a block (`value_objects`, `aggregate`, `command`, `bounded_context`, `part` for a part of a bounded context, `scenario`): what it is for, the block whole as `trustbelt new` writes it, each of its fields in order with what it decides and how it is written, and every other form of it, each one the block's own macro expands.
+For a block (`value_objects`, `aggregate`, `command`, `bounded_context`, `part` for a part of a bounded context, `scenario`): what it is for, the block whole as `trustbelt new` writes it, each of its fields in order with what it decides and how it is written, and every other form of it, each one the block's own macro expands. A page of the skill, as `trustbelt skill --write` writes it: `proofs`, writing a proof by hand; `failures`, where Verus refuses a domain and what to do; `changes`, the forms each release renamed, removed or added, and what to write now.
 
-Usage: trustbelt explain <RULE|BLOCK>
+Usage: trustbelt explain <RULE|BLOCK|PAGE>
 
 Arguments:
-  <RULE|BLOCK>
-          The rule, as `trustbelt rules` names it, or the block. Example: wildcards, aggregate
+  <RULE|BLOCK|PAGE>
+          The rule, as `trustbelt rules` names it, the block, or the page. Example: wildcards, aggregate, failures
           
-          [possible values: unparsed, unverified, blocks, taken, conditions, escapes, hidden, wildcards, literals, inside, named, reached, known, parts, unstated, manifest, declared, plain, application, patches, provenance, macros, value_objects, aggregate, command, bounded_context, part, scenario]
+          [possible values: unparsed, unverified, blocks, taken, conditions, escapes, hidden, wildcards, literals, inside, named, reached, known, parts, unstated, manifest, declared, plain, application, patches, provenance, macros, value_objects, aggregate, command, bounded_context, part, scenario, proofs, failures, changes]
 
 Options:
   -h, --help

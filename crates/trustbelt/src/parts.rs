@@ -200,11 +200,12 @@ impl Gathering {
         let defect = format!(
             "in what `bounded_context!` {} ({}:{}) became, gathered with its parts, which Verus \
              is given: {message}. Your text here does not hold it: this is a defect of the \
-             macro, not of your text; report it, with what `trustbelt expand` prints for the \
-             block",
+             macro, not of your text; report it at {}/issues, with what `trustbelt expand` \
+             prints for the block",
             self.context,
             declaring.path.display(),
-            declaring.first
+            declaring.first,
+            env!("CARGO_PKG_REPOSITORY")
         );
         match self.place(line) {
             Some((piece, at)) if by_author(piece) => (
@@ -365,6 +366,10 @@ mod tests {
         let (path, line, message) = gathering.told("escapes", 1, "`assume`");
         assert_eq!((path, line), (PathBuf::from("src/lib.rs"), 3));
         assert!(message.contains("defect of the macro"), "{message}");
+        assert!(
+            message.contains("report it at https://github.com/trustbelt/trustbelt/issues"),
+            "{message}"
+        );
     }
 
     /// A part named in `parts` that no file holds leaves the context ungathered; two parts of

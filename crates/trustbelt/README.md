@@ -2,8 +2,13 @@
 
 TrustBelt is a framework for business applications in Rust whose domain is proved with
 [Verus](https://github.com/verus-lang/verus). This crate is its command-line tool: it installs the
-pinned Verus, writes a new domain crate, and runs the gates that prove one. The documentation is
-in the repository, <https://github.com/trustbelt/trustbelt>: start with `docs/start.md`.
+pinned Verus, writes a new domain crate, and runs the gates that prove one.
+
+The guides come with it, and need nothing else: `trustbelt skill --write` writes into your
+repository the skill an agent follows to write a domain (its page, every form of every block, a
+complete domain to read first, writing a proof, what to do where Verus refuses a domain, and what
+each release changed), and `trustbelt explain` prints each block's forms, each rule and each page.
+The repository, <https://github.com/trustbelt/trustbelt>, holds the design and the examples.
 
 ## Install
 
@@ -51,6 +56,7 @@ prints them when they are missing. Then:
 ```sh
 trustbelt setup       # the pinned Verus into ~/.trustbelt, checked by sha256, and the toolchain
 trustbelt new desk    # desk/domain, the crate desk-domain, on the frame from crates.io
+trustbelt skill --write   # skills/trustbelt-domain: the skill an agent follows to write a domain
 trustbelt check       # the six gates: format, the rules, Clippy, the document, the tests, Verus
 ```
 
@@ -71,6 +77,8 @@ the rule `provenance` reads it.
 | `trustbelt rules` | every rule, and what it holds |
 | `trustbelt explain <rule>` | one rule: what it holds in full, why, and a case it accepts and one it rejects |
 | `trustbelt explain <block>` | every form of a block, each one its macro expands |
+| `trustbelt explain proofs\|failures\|changes` | a page of the skill: writing a proof by hand, where Verus refuses a domain and what to do, what each release changed and what to write now |
+| `trustbelt skill [--write [<dir>]]` | the skill an agent follows to write a domain: its page printed, or its directory written (`skills/trustbelt-domain` unless named), each file named; write it again after installing another release |
 | `trustbelt new <name>` | a new domain crate that passes every gate as written: on the frame and its macros from crates.io at the tool's version, or by path in a checkout of the TrustBelt repository |
 
 `trustbelt <command> --help` says more of each. `check`, `verify`, `expand` and `document` refuse

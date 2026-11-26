@@ -10191,6 +10191,11 @@ aggregate! {
         let (line, message) = placed.told("wildcards", 3, "`_` matches every case");
         assert_eq!(line, 3);
         assert!(message.contains("this is a defect of the macro, not of your text"));
+        // A defect is reported where the workspace's manifest says the repository is.
+        assert!(
+            message.contains("report it at https://github.com/trustbelt/trustbelt/issues"),
+            "{message}"
+        );
         let (line, message) = placed.told("escapes", 3, "`assume` makes Verus trust");
         assert_eq!(line, 3);
         assert!(

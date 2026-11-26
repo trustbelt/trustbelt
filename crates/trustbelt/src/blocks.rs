@@ -428,7 +428,9 @@ impl Placed<'_> {
                 format!(
                     "in what `{name}!` (line {first}) became, which Verus is given: {message}. \
                      Your text here does not hold it: this is a defect of the macro, not of \
-                     your text; report it, with what `trustbelt expand` prints for the block"
+                     your text; report it at {}/issues, with what `trustbelt expand` prints \
+                     for the block",
+                    env!("CARGO_PKG_REPOSITORY")
                 ),
             )
         }

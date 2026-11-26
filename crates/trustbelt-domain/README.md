@@ -13,7 +13,8 @@ each at an exact version; `trustbelt new <name>` writes that manifest. An applic
 written by hand, depends on it, on `vstd` and on the domain crates it connects to the world. Its
 proofs hold only when Verus checks them: run `trustbelt check`, from the crate `trustbelt`.
 
-The documentation is in the repository, <https://github.com/trustbelt/trustbelt>: start with
-`docs/start.md`.
+The guides come with the tool: `trustbelt skill --write` writes the skill an agent follows to
+write a domain into your repository, and `trustbelt explain <block>` prints every form of a block.
+The repository, <https://github.com/trustbelt/trustbelt>, holds the design and the examples.
 
 Licensed under the Apache License, Version 2.0: `LICENSE`, `NOTICE`.

@@ -4,6 +4,8 @@ TrustBelt is a framework for business applications in Rust whose domain is prove
 
 The pins of Verus and Rust are read from `[workspace.metadata.trustbelt.verus]` of the workspace's root Cargo.toml. `check`, `verify`, `expand` and `document` refuse a workspace whose frame's macros are not the ones this tool was built with (the rule `macros`): what they read would not be what the compiler builds.
 
+The guides come with the tool: `trustbelt skill --write` writes the skill an agent follows to write a domain into the repository, and `trustbelt explain` prints each block's forms, each rule, writing a proof (`proofs`), what to do where Verus refuses a domain (`failures`) and what each release changed (`changes`).
+
 Usage: trustbelt <COMMAND>
 
 Commands:
@@ -12,10 +14,11 @@ Commands:
   fmt       Format the workspace: the imports of each domain crate, cargo fmt outside `verus!`, verusfmt inside it in each proved crate
   check     Run the six gates of a finished change in order, stopping at the first that fails: format, rules, clippy, document, test, verify
   rules     Print every rule: its name, the kinds of crate it holds for, and what it holds
-  explain   Print one rule with a case it accepts and a case it rejects, or every form of a block
+  explain   Print one rule with a case it accepts and a case it rejects, every form of a block, or a page of the skill
   expand    Print what the blocks of a domain crate become, as formatted Rust: what Verus is given
   document  Print the document generated from the blocks of a domain crate: Markdown with Mermaid diagrams of each aggregate, of what happens when each command is sent, and of the whole bounded context
   new       Write a new domain crate that passes every gate as written: `<name>-domain`, in `<name>/domain` under the current directory
+  skill     Print the skill an agent follows to write a domain, or write its directory into the repository
   help      Print this message or the help of the given subcommand(s)
 
 Options:

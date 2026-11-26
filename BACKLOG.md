@@ -119,7 +119,9 @@ hand, is 100 verified, and most of its lines are what a block would write: item 
    [docs/release.md](docs/release.md). Left: `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0 are
    still there as placeholders that say no licence is granted (whether to yank them, the
    maintainers decide); the repository is private, so the links on the crates' pages lead
-   nowhere until it is opened; a tool built from a checkout refuses the macros of crates.io, and
+   nowhere until it is opened, and neither does the address where an author reports a fault of a
+   block, its issues (the messages of a defect of a block, `docs/failures.md`, "A fault of a
+   block"): open it, or name another address in `repository` (the maintainers decide); a tool built from a checkout refuses the macros of crates.io, and
    the release refuses those of a checkout (the rule `macros` holds `trustbelt-dsl`'s manifest
    byte for byte, and cargo rewrites it when it packages), so a contributor cannot try a change
    of the tool on a workspace of their own; no test holds the rehearsal, which packages and
@@ -381,6 +383,12 @@ The store, for whoever writes or runs one:
   nothing ties it to what a store journals (`store::carried_out`). Needed before a store that
   keeps only the events.
 
+- **The guides of a store's author are only in the repository.** The tool carries the skill of a
+  domain's author (`trustbelt skill`); `docs/conformance.md` and `docs/writing-a-store.md`, which
+  the author of a store or an adapter reads, come with no crate, and the README of
+  `trustbelt-conformance` sends them to the repository. Ship them with the crate that needs them
+  (`trustbelt-conformance`, or `trustbelt explain`) once a store is built for real (item 1).
+
 ## Low: everything else
 
 - **`requests: none` does not verify.** The block writes `enum Request {}`, which Verus refuses at
@@ -446,7 +454,9 @@ The store, for whoever writes or runs one:
   the three `lemma_quiet_or_rejected_*`, `lemma_every_external_kind_is_carried`): each is either
   a theorem stated for a reader, which a document should then name, or goes. And the messages
   that teach the words of an earlier grammar (`rank`, `transitions`, `broken`, `identifiers`,
-  `proofs`), with their tests: nobody outside this repository wrote that grammar.
+  `proofs`), with their tests: those words were gone before 0.1.0, and a release owes a renamed
+  word one release of recognition (`docs/release.md`, "What a release owes its users"), so no
+  release owes these; they go.
 - **`sent_alike` is written, not checked.** `command!` writes `FieldsFromFacts::sent_alike`, the
   fields a reading of the facts (`work::ReadsFacts`) gives back as they came, from the fields it
   declares without `from facts`; the rule `unstated`, which holds what the frame assumes of the
