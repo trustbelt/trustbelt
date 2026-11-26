@@ -129,6 +129,7 @@ anything says it is carried out.
 | `lemma_carried_joined`, then `reveal_with_fuel(linked, ..)` or `lemma_link` for a fixed stretch | a command whose row has an `each`: fixed things and things for each element of a list, in stretches | the whole command is its step, then the links of the first stretch, then those of the second on the chain the first leaves; cut a row of more stretches again with `lemma_linked_joined` | the reaction is the stretches joined (`first + second`), which Verus sees from the block's formula with `=~=` |
 | `lemma_linked_each`, then `lemma_linked_each_keeps` | a stretch for each element of a list: `elements.map_values(item)`, the elements (`lines.spec_elements()`) and what is issued for each, a closure | the stretch is `linked_each`, the fold of the links over the elements, a command at once with its whole chain, whatever it leads to; `lemma_linked_each_keeps` carries what holds of the chain after the first `at` elements to all of them, with none rejected (`lemma_linked_each_keeps_where_carried` where one may be) | nothing; the keeps lemma, what holds before the first element, and that the link of the element at `at` keeps it |
 | `lemma_each_command_follows`, then `lemma_fanned_keeps` | a row that issues a command at once for each element of a list and nothing else, whose commands lead to nothing at once | the whole command is its step, then `fanned`, the fold of the steps of those commands; `lemma_fanned_keeps` over the context alone | the reaction is `each_now(elements, each)`, each command of weight 0 |
+| `lemma_walk_through`, with `group_walk` | a chain of a scenario's concrete values, of any shape, walked depth first for a number of links (`walked_for`): what `scenario!` does for a chain neither a line nor the things one event issues, and a proof of a scenario's ending by hand does for each part of a chain too long for that walk | the chain carried out is what the walk gives, and where nothing is left after the links, the chain the walk reached; `reveal_with_fuel(walked_for, links + 1)` lets Verus read each link for the values it has | nothing |
 
 Leave the invariants to the lemma's own `ensures`, as the examples do: where a step breaks one,
 Verus says so there, and `trustbelt verify --explain` names it (`paid_orders_are_packed(done.context)
@@ -267,6 +268,66 @@ open stays open; two lines with room each alone in one account do not both fit).
 fact, the first part, the context the chain leaves if it is carried out, is proved with
 `lemma_linked_each_keeps_where_carried`, and the second does not verify.
 
+<a id="a-scenario-proved-by-hand"></a>**A scenario proved by hand.** A scenario whose chain no walk of
+`scenario!` takes names a lemma after its ending (`proved by`), and the lemma ensures one
+statement: carrying the command out in `given` gives the ending, as the block writes it in
+`ended()`. The tool hire's voucher of five postings and a fee is a chain of nine events, past the
+seven the walk depth first takes: its proof splits the chain at the voucher's event, whose row
+issues the writing and the fee, and walks each part depth first on its own, the writing with each
+posting in twelve links and the fee in four, then joins them. Nothing in it is about the business.
+
+```rust
+proof fn lemma_a_voucher_of_five_postings_and_a_fee()
+    ensures
+        carried(
+            a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::given(),
+            Routed::External(a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::command()),
+        ) == Ok::<Carried<Hire>, Rejection>(
+            a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::ended(),
+        ),
+{
+    hide(<Hire as BoundedContext>::step);
+    broadcast use group_context, group_walk;
+
+    let given = a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::given();
+    let routed = Routed::<External, Internal>::External(
+        a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::command(),
+    );
+    let ended = a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::ended();
+    lemma_carried_reacts::<Hire>(given, routed);
+    let first = given.step(routed)->Ok_0;
+    let thens = Hire::reaction(first.1->Some_0);
+    // The writing, with each posting.
+    let write = Routed::<External, Internal>::Internal(Internal::Write(VoucherId(3), Write));
+    lemma_walk_through::<Hire>(first.0, write, 12);
+    reveal_with_fuel(walked_for, 13);
+    assert(carried(first.0, write) is Ok);
+    lemma_link::<Hire>(begun(first), thens, 0);
+    let written = linked_at(begun(first), thens, 0);
+    // The fee, charged and posted.
+    let charge = Routed::<External, Internal>::Internal(
+        Internal::Charge(Charge { amount: Money(1) }),
+    );
+    lemma_walk_through::<Hire>(written.context, charge, 4);
+    reveal_with_fuel(walked_for, 5);
+    assert(carried(written.context, charge) is Ok);
+    lemma_link::<Hire>(written, thens, 1);
+    let done = carried(given, routed)->Ok_0;
+    assert(done.happened =~= ended.happened);
+    assert(done.outbox =~= ended.outbox);
+    assert(done.later =~= ended.later);
+    // The context, table by table: the voucher written, and the day book.
+    assert(done.context.vouchers =~= ended.context.vouchers);
+    assert(done.context.same_fields(ended.context));
+    assert(done.context == ended.context);
+}
+```
+
+A part of seven events or fewer is walked so; a chain split where a row issues several things
+takes `lemma_link` for each, and one split where a command issues one command first and alone
+takes `lemma_one_command_follows`. The lists of the ending are compared with `=~=`, and the
+context table by table, as the block does.
+
 **A proof by hand in a large context.** `lender.step(routed)` is read with every arm of `step`,
 one for each command of the context, and so a proof by hand grows with the context: in a context
 of a hundred commands it takes a few seconds. Where it grows too large, write first
@@ -279,8 +340,9 @@ of a hundred commands it takes a few seconds. Where it grows too large, write fi
 so that it reads the arms of the commands of its chain alone, as every proof the block writes
 does: `step` hidden, and the context's `group_context` used, whose lemmas give the arm of each
 command where its command is the one (`lemma_step_accept_offer` gives `lender.step(routed)` for
-`routed` an `AcceptOffer`); `trustbelt fmt` writes the import of `group_context`. None of the
-examples needs it.
+`routed` an `AcceptOffer`); `trustbelt fmt` writes the import of `group_context`. The tool
+hire's context, of nine tables and twenty-five commands, took its proofs of the collection and of
+the voucher raised past the solver's limit: they, and the proof of the fees billed, write it.
 
 **Where a proof stands.** In `verus!`, beside the block whose row names it after `proved by`: in a context in
 parts, in the file of that part (the lender's `application/context.rs` and `loan/context.rs`),

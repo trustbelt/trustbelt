@@ -661,7 +661,7 @@ Nothing is by default: a field left out is refused with its name, what it decide
       shown by a_repayment_posts_to_the_book_in_the_same_command;
   ```
 
-- A fact that reads a table by key for each element of a list the command carries: the frame's `all` or `any` of a field of the command, `command.members.all(|member: MemberId| ..)`, its element's type written, whose closure reads a table by key alone, no walk of a whole table and no other list that reads one. The store answers it as a question of the context's port, as a walk of a whole table, and may read every element's aggregate in one query (`accredit_all_members(command)`). A command whose event issues a command for each element (`now each`) carries this fact so that none of those commands is rejected. From `example/grammar/domain/src/lib.rs`:
+- A fact that reads a table by key for each element of a list the command carries: the frame's `all` or `any` of a field of the command, `command.members.all(|member: MemberId| ..)`, its element's type written, whose closure reads a table by key alone, no walk of a whole table and no other list that reads one. The store answers it as a question of the context's port, as a walk of a whole table, and may read every element's aggregate in one query (`accredit_all_members(command)`). A command whose event issues a command for each element (`each`) carries this fact so that none of those commands is rejected. From `example/grammar/domain/src/lib.rs`:
 
   ```rust
   /// Whether each member of the group joined, as the command says: the fact reads each by
@@ -947,6 +947,8 @@ scenario! {
   ```rust
   reply:   Done,
   ```
+
+- **`proved by`**: the lemma written by hand that proves the ending, written only where no walk of the block takes the chain: it ensures `carried(<scenario>::given(), Routed::External(<scenario>::command())) == Ok(<scenario>::ended())`, and the block asserts each part of the ending from it, at the part's line.
 
 Nothing is by default: a field left out is refused with its name, what it decides and an example, a field whose words above name `none` writes `<field>: none,` where it holds nothing, and one whose words say it is written only in some case is written in that case alone. What follows from another line is not written, and is refused with what to do where it is.
 

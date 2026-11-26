@@ -20,6 +20,8 @@ flowchart TB
     s_Rack["Rack"]
     s_Course["Course"]
     s_Bay["Bay"]
+    s_Voucher["Voucher"]
+    s_Daybook["Daybook"]
     out_Hire(["Outside the hire"])
     c_Customer -->|"Ask<br/>Accept"| s_Booking
     c_Staff -->|"Join"| s_Member
@@ -28,6 +30,8 @@ flowchart TB
     c_Staff -->|"Stock<br/>Withdraw<br/>Reprice"| s_Rack
     c_Staff -->|"Enrol<br/>Hold<br/>Accredit"| s_Course
     c_Staff -->|"Rent<br/>Narrow<br/>Vacate"| s_Bay
+    c_Staff -->|"Raise"| s_Voucher
+    c_Staff -->|"Bill"| s_Daybook
     c_System -->|"Expire"| s_Booking
     c_System -->|"Settle"| s_Till
     s_Booking ==>|"Take"| s_Payment
@@ -36,6 +40,9 @@ flowchart TB
     s_Booking -.->|"later: Settle"| s_Till
     s_Course ==>|"for each: Certify"| s_Member
     s_Course -.->|"Print certificates"| out_Hire
+    s_Voucher ==>|"Write"| s_Voucher
+    s_Voucher ==>|"Charge<br/>for each: Post"| s_Daybook
+    s_Daybook ==>|"Post<br/>for each: Charge"| s_Daybook
 ```
 
 A solid arrow is a command an actor sends; a thick one, a command carried out at once in the same unit of work ("attempted" where its rejection leaves no trace and the rest goes on); a dotted one, a request to the outside or a command put off ("later").
@@ -43,7 +50,7 @@ A solid arrow is a command an actor sends; a thick one, a command carried out at
 | Actor | Carries who it is | What it is | Sends |
 |---|---|---|---|
 | Customer | `MemberId` | A member of the hire shop, asking for a tool and accepting its price: the member they are signed in as. | Ask, Accept |
-| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice, Enrol, Hold, Accredit, Rent, Narrow, Vacate |
+| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice, Enrol, Hold, Accredit, Rent, Narrow, Vacate, Raise, Bill |
 | System | nothing | The shop's own system: the clock, and what it put off. | Expire, Settle |
 
 An actor that carries who it is stands for one person or system, which a permit names: `sent by Customer(command.member)` of Ask.
@@ -59,6 +66,8 @@ What the hire holds:
 | `racks` | Rack | `RackId` |
 | `course` | Course | none: an aggregate alone |
 | `bays` | Bay | `BayId` |
+| `vouchers` | Voucher | `VoucherId` |
+| `daybook` | Daybook | none: an aggregate alone |
 
 What the hire asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
@@ -78,6 +87,7 @@ What each state waits for, and the requests that bring the answer (`waiting`). T
 | the member `Member(id)` is Joined or Rewarded | nothing |  |  |  |
 | the booking `Booking(id)` is Referred or Accepted | nothing |  |  |  |
 | the bay `Bay(id)` is Rented | nothing |  |  |  |
+| the voucher `Voucher(id)` is Raised | nothing |  |  |  |
 
 ## The aggregates
 
@@ -90,6 +100,8 @@ Each aggregate has a file of its own: its diagram and its states, each command t
 - [Rack](DOMAIN/rack.md): A rack of the tools the shop hires out, each at its rate, which is never over the most a tool is hired for.
 - [Course](DOMAIN/course.md): The safety course some tools need: members enrol on it, and once it is held each of them is certified.
 - [Bay](DOMAIN/bay.md): A bay of the yard, rented to keep tools in: as wide and deep as the yard allows, made narrower, never wider, until it is vacated.
+- [Voucher](DOMAIN/voucher.md): A voucher staff raise for the day book: its postings, and a fee where there is one.
+- [Daybook](DOMAIN/daybook.md): The shop's day book: everything it has posted, and of that, what it has charged in fees.
 
 ## The invariants of the bounded context
 
@@ -122,6 +134,8 @@ How each external command is proved to keep the invariants: in one step, where i
 | Rent | in one step |
 | Narrow | in one step |
 | Vacate | in one step |
+| Raise | by hand, in `lemma_raising_a_voucher_keeps_the_invariants` |
+| Bill | by hand, in `lemma_billing_keeps_the_invariants` |
 
 ## The helper formulas
 
@@ -220,3 +234,7 @@ Every number and text of the domain has a type of its own (`value_objects!`).
 | `Attendees` | The members on the safety course, in the order they enrolled. | a list of `MemberId`, at most 8 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |
 | `BayId` | The number of a bay of the yard. | a number, `u64` |  |  |
 | `Metres` | A length, in metres. | a number, `u32` | `NONE = 0`<br/>`LONGEST = 100` (The longest side of a bay, the side of the yard.) | `fn at_least_one(self) -> bool { self >= 1 }`<br/>`fn area(self, other: Metres) -> nat { self * other }` (The area of a bay this wide and `other` deep, in square metres.)<br/>`fn shorter_of(self, other: Metres) -> Metres { if other < self { other } else { self } }` (The shorter of the two.) |
+| `VoucherId` | The number of a voucher. | a number, `u64` |  |  |
+| `Posting` | One line of a voucher: what the hire of a tool brought in, for the day book. | a record: `tool: ToolId`, `amount: Money` |  |  |
+| `Postings` | The lines of a voucher, in order. | a list of `Posting`, at most 8 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |
+| `Fees` | The fees of the day, in the order they were taken. | a list of `Money`, at most 8 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |

@@ -428,7 +428,7 @@ const CONTEXT_FORMS: &[Form] = &[
         host: Host::Quoted("example/lender/domain/src/loan/context.rs"),
     },
     Form {
-        says: "A fact that reads a table by key for each element of a list the command carries: the frame's `all` or `any` of a field of the command, `command.members.all(|member: MemberId| ..)`, its element's type written, whose closure reads a table by key alone, no walk of a whole table and no other list that reads one. The store answers it as a question of the context's port, as a walk of a whole table, and may read every element's aggregate in one query (`accredit_all_members(command)`). A command whose event issues a command for each element (`now each`) carries this fact so that none of those commands is rejected.",
+        says: "A fact that reads a table by key for each element of a list the command carries: the frame's `all` or `any` of a field of the command, `command.members.all(|member: MemberId| ..)`, its element's type written, whose closure reads a table by key alone, no walk of a whole table and no other list that reads one. The store answers it as a question of the context's port, as a walk of a whole table, and may read every element's aggregate in one query (`accredit_all_members(command)`). A command whose event issues a command for each element (`each`) carries this fact so that none of those commands is rejected.",
         written: "/// Whether each member of the group joined, as the command says: the fact reads each by\n/// their key.\nexternal Accredit on course, sent by Staff,\n    facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member) {\n        Some(Joined) | Some(Rewarded) => true,\n        Some(NotJoined) | None => false,\n    }),\n    proved by lemma_accrediting_keeps_the_invariants,\n    shown by a_group_trained_elsewhere_is_accredited;",
         host: Host::Quoted(GRAMMAR),
     },
@@ -853,12 +853,14 @@ mod tests {
             let keys: Vec<&str> = reference.fields.iter().map(|f| f.key).collect();
             let mut last = 0;
             for key in &keys {
-                // A part writes only the fields it holds something in, and a scenario `later`
-                // only where its chain puts a command off.
+                // A part writes only the fields it holds something in, a scenario `later` only
+                // where its chain puts a command off, and `proved by` only where no walk of the
+                // block takes its chain.
                 let Some(text) = field_text(&reference.example, key, &keys, reference.indent)
                 else {
                     assert!(
-                        name == "part" || (name == "scenario" && *key == "later"),
+                        name == "part"
+                            || (name == "scenario" && (*key == "later" || *key == "proved by")),
                         "`{key}` is not written in the example of `{name}`"
                     );
                     continue;

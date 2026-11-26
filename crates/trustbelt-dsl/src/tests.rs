@@ -3620,9 +3620,16 @@ fn scenario_walks_a_line_or_each_thing_issued_with_the_frames_lemmas() {
             // Each part reads the arm of `step` of the commands of its chain alone.
             "pub proof fn events_holds() ensures",
             "{ hide(<Shop as ::trustbelt_domain::context::BoundedContext>::step); broadcast use group_context; let context_0 = a_paid_order::given();",
-            "pub proof fn events_holds_one_by_one() requires (DomainEvent::Order(OrderId(7), OrderEvent::RecordPayment(RecordPaymentEvent::Paid))).issued_one_by_one() > 0,",
+            "pub proof fn events_holds_one_by_one() requires ((DomainEvent::Order(OrderId(7), OrderEvent::RecordPayment(RecordPaymentEvent::Paid))).issued_one_by_one() > 0 && !(DomainEvent::Parcel(OrderId(7), ParcelEvent::Pack(PackEvent::Packed))).issues_at_once()),",
             "::trustbelt_domain::context::lemma_link::<Shop>(chain_0, thens, 0);",
-            "if (DomainEvent::Order(OrderId(7), OrderEvent::RecordPayment(RecordPaymentEvent::Paid))).issued_one_by_one() > 0 { a_paid_order::events_holds_one_by_one(); }",
+            // Which walk the chain takes, read from the events `events:` writes: the things the
+            // first event issues, a line, or depth first, each in a lemma of its own.
+            "if ((DomainEvent::Order(OrderId(7), OrderEvent::RecordPayment(RecordPaymentEvent::Paid))).issued_one_by_one() > 0 && !(DomainEvent::Parcel(OrderId(7), ParcelEvent::Pack(PackEvent::Packed))).issues_at_once()) { a_paid_order::events_holds_one_by_one(); } else if (true && (DomainEvent::Order(OrderId(7), OrderEvent::RecordPayment(RecordPaymentEvent::Paid))).issued_one_by_one() == 0 && (DomainEvent::Parcel(OrderId(7), ParcelEvent::Pack(PackEvent::Packed))).issued_one_by_one() == 0) { a_paid_order::events_holds_in_line(); } else { a_paid_order::events_holds_depth_first(); }",
+            "pub proof fn events_holds_depth_first() requires (!((DomainEvent::Order(OrderId(7), OrderEvent::RecordPayment(RecordPaymentEvent::Paid))).issued_one_by_one() > 0",
+            "::trustbelt_domain::context::lemma_walk_begins::<Shop>(a_paid_order::given(), ::trustbelt_domain::context::Routed::External(a_paid_order::command()));",
+            "::trustbelt_domain::context::lemma_walk_on::<Shop>(walk_6);",
+            "a_paid_order::walk_ends();",
+            "pub proof fn walk_ends() requires (!",
         ],
     );
     assert!(
@@ -3630,6 +3637,109 @@ fn scenario_walks_a_line_or_each_thing_issued_with_the_frames_lemmas() {
         "no chain is unfolded with fuel"
     );
     assert!(!out.contains("rlimit"), "no part is given more resources");
+}
+
+/// A chain of another shape than a line or the things one event issues is walked depth first, in
+/// lemmas the parts call where the events `events:` writes say so; past the depth the walk reaches
+/// it is told too long at the scenario's name, with what to do, and not walked.
+#[test]
+fn scenario_walks_another_shape_depth_first_and_tells_one_too_long() {
+    let events = |n: usize| {
+        (0..n)
+            .map(|_| "Parcel(OrderId(7)): Pack::Packed")
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let long = SCENARIO.replace(
+        "events:   [Order(OrderId(7)): RecordPayment::Paid, Parcel(OrderId(7)): Pack::Packed],",
+        &format!(
+            "events:   [Order(OrderId(7)): RecordPayment::Paid, {}],",
+            events(crate::scenario::DEPTH_FIRST_EVENTS)
+        ),
+    );
+    let out = becomes(crate::expand_scenario, &long);
+    holds(
+        &out,
+        &[
+            "pub proof fn walk_ends() ensures !(!",
+            "} else { a_paid_order::walk_ends(); }",
+        ],
+    );
+    holds(
+        &told(crate::expand_scenario, &long),
+        &[
+            "the chain of `RecordPayment` is too long for the walk of its shape",
+            "is walked depth first as far as 7 events, and `events:` lists 8",
+            "or prove the ending by hand and name the lemma after the ending, `proved by lemma_..,`",
+        ],
+    );
+    assert!(
+        !out.contains("events_holds_depth_first"),
+        "a chain past the depth is not walked depth first"
+    );
+    holds(
+        &becomes(crate::expand_scenario, SCENARIO),
+        &["pub proof fn walk_ends() requires (!"],
+    );
+    holds(
+        &told(crate::expand_scenario, SCENARIO),
+        &[
+            "the chain of `RecordPayment` is too long for the walk of its shape: it is neither a line nor the things its first event issues",
+        ],
+    );
+}
+
+/// A scenario names the lemma written by hand that proves its ending: the block states the ending
+/// as one value, asserts each part from the lemma at the part's line, and walks nothing.
+#[test]
+fn scenario_proved_by_a_lemma_asserts_each_part_from_it() {
+    let proved = SCENARIO.replace(
+        "reply:    Done,",
+        "reply:    Done,\n        proved by lemma_a_paid_order,",
+    );
+    let out = becomes(crate::expand_scenario, &proved);
+    holds(
+        &out,
+        &[
+            "pub open spec fn ended() -> ::trustbelt_domain::context::Carried<Shop> { ::trustbelt_domain::context::Carried { context: a_paid_order::then(), happened: seq![DomainEvent::Order(OrderId(7), OrderEvent::RecordPayment(RecordPaymentEvent::Paid)), DomainEvent::Parcel(OrderId(7), ParcelEvent::Pack(PackEvent::Packed))], outbox: seq![Request::Ship(OrderId(7))], later: seq![], } }",
+        ],
+    );
+    for part in ["then", "events", "outside", "later"] {
+        holds_in(
+            &out,
+            &format!("pub proof fn {part}_holds()"),
+            &["super::lemma_a_paid_order();"],
+        );
+    }
+    for walked in [
+        "walk_ends",
+        "_one_by_one",
+        "_in_line",
+        "_depth_first",
+        "lemma_link",
+    ] {
+        assert!(
+            !out.contains(walked),
+            "a scenario proved by hand walks nothing: {walked}"
+        );
+    }
+    says(
+        &refused(
+            crate::expand_scenario,
+            &SCENARIO.replace(
+                "reply:    Done,",
+                "reply:    Done,\n        proved lemma_a_paid_order,",
+            ),
+        ),
+        &["a lemma that proves the ending is named after `proved by`"],
+    );
+    says(
+        &refused(
+            crate::expand_scenario,
+            &SCENARIO.replace("reply:    Done,", "reply:    Done,\n        proved by,"),
+        ),
+        &["the lemma written by hand that proves the ending, after `proved by`"],
+    );
 }
 
 /// The shapes the examples do not have and an author writes: a rejection among the things the
@@ -6142,7 +6252,7 @@ fn scenario_writes_each_part_of_its_ending_in_the_lemma_it_belongs_to() {
         let forms: &[&str] = if part == "reply" {
             &[""]
         } else {
-            &["", "_one_by_one"]
+            &["", "_one_by_one", "_in_line", "_depth_first"]
         };
         for form in forms {
             holds_in(
@@ -6152,8 +6262,8 @@ fn scenario_writes_each_part_of_its_ending_in_the_lemma_it_belongs_to() {
             );
         }
     }
-    // The tables of `then`, each compared with the context the command ends in.
-    for form in ["", "_one_by_one"] {
+    // The tables of `then`, each compared with the context the command ends in, in each walk.
+    for form in ["_one_by_one", "_in_line", "_depth_first"] {
         holds_in(
             &out,
             &format!("pub proof fn then_holds{form}()"),

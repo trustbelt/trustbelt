@@ -5259,11 +5259,15 @@ fn named_proofs(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
                 .iter()
                 .find(|(named, _)| named == lemma)
                 .map_or("the command", |(_, routed)| routed.as_str());
-            findings.push(Finding {
-                rule: "named",
-                path: path.to_path_buf(),
-                line: *line,
-                message: format!(
+            let message = match &text.scenario {
+                Some(scenario) => format!(
+                    "`proved by` names `{lemma}`, which is no `proof fn` written by hand in this \
+                     crate; write it inside `verus! {{ .. }}` beside the blocks, `proof fn \
+                     {lemma}()`, that ensures `carried({scenario}::given(), \
+                     Routed::External({scenario}::command())) == Ok({scenario}::ended())`, as \
+                     the tool hire's `lemma_a_voucher_of_five_postings_and_a_fee` does"
+                ),
+                None => format!(
                     "`proved by` names `{lemma}`, which is no `proof fn` written by hand in this \
                      crate; write it inside `verus! {{ .. }}` beside the blocks, `proof fn \
                      {lemma}(context: {context}, id: <the key of {routed}>, command: {routed})`, \
@@ -5271,6 +5275,12 @@ fn named_proofs(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
                      keeps it sound, as the shop's \
                      `lemma_recording_a_payment_keeps_the_invariants` does"
                 ),
+            };
+            findings.push(Finding {
+                rule: "named",
+                path: path.to_path_buf(),
+                line: *line,
+                message,
             });
         }
         for (line, lemma) in &text.arguments {

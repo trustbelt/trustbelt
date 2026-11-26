@@ -545,6 +545,9 @@ pub enum Ending {
         sent: Vec<String>,
         later: Vec<String>,
         reply: String,
+        /// The lemma written by hand that proves the ending, where the scenario names one
+        /// (`proved by`).
+        proved_by: Option<String>,
     },
     /// `rejected: Command::Error`, with the error's fields as written inside its braces (`owed:
     /// Paise(5)`, or empty for an error that carries nothing), or `rejected: NotCarriedOut`
@@ -1836,6 +1839,7 @@ fn scenario_of(scenario: &crate::scenario::Scenario) -> Scenario {
                 })
                 .collect(),
             reply: code(&carried.written[3]),
+            proved_by: carried.proved_by.as_ref().map(ToString::to_string),
         },
         Written::Rejected(_, error) => {
             Ending::Rejected(error.as_ref().map(|(command, error, fields)| {

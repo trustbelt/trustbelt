@@ -808,21 +808,59 @@ does.
 | `then` | the context `given` with its rows put in, compared table by table at each table's line and field by field at `then`; and a lemma that each row, field beside `..before`, list and aggregate alone differs from `given` (`then_names_what_changed`) |
 | a context supposed | that every aggregate keeps the invariant of its state and each list holds the keys of its table once, each at its own line; after a scenario, that its ending is reached and so steady |
 | `rejected:` | the chain walked as far as a rejection a level in; with `NotCarriedOut`, a lemma at that word that the command's own decision does not reject it |
+| `proved by` | `ended()`, the ending as one value, and each part asserted from the lemma named, no walk |
 
-A chain is walked in one of two shapes: a line, each event followed at once by one command,
-written first and alone in its row; or a first event that issues several things, none of whose
-commands leads on at once. A first event whose row has an `each` is the second shape where the
-commands it issues lead to nothing at once, walked a link for each element and each fixed thing,
-which the scenario writes out in its data, so that its length is known: the tool hire's
+**Three walks.** The block reads which walk a chain takes from the events `events:` writes, as the
+policy of each says (each event's `issued_one_by_one` and `issues_at_once`, which
+`bounded_context!` writes), and walks each part of the ending in a lemma of that walk:
+
+| The chain | The walk | As far as |
+|---|---|---|
+| a line: each event issues at once one command, written first and alone in its row, or nothing | `lemma_one_command_follows`, level by level | 20 events |
+| the things a first event issues, none of whose commands leads on at once; an `each` among them, beside fixed things or alone | `lemma_link`, a link for each thing and for each element | the things the ending counts |
+| any other shape: a fan after a line, a fan whose commands lead on, a row of two commands at once that each lead on | depth first, in the order the events happen, one thing issued at a time (`lemma_walk_begins`, then `lemma_walk_on` for each link) | 7 events |
+
+A list a row issues something for each element of (`each`) is written out in the scenario's data,
+so that its length is known: the tool hire's
 `the_course_is_held_and_each_member_on_it_certified` shows each member certified under their own
-key and the certificates printed, and
+key and the certificates printed,
 `a_member_on_the_course_twice_and_rewarded_before_is_left_as_they_are` a member on it twice whose
-certification decides nothing. A true scenario of another shape fails at its line, `then:`
-sometimes as a resource limit: write the command carried out at once first in its row, as the
-examples do (`now Post { .. }, outside PayOut(..)`), which makes the chain a line. A fan after a
-line (a command whose event issues one command at once, whose event issues an `each`) and a fan
-whose commands lead on are such shapes: their rows are proved by hand, and no scenario shows them
-yet ([BACKLOG.md](../BACKLOG.md)).
+certification decides nothing, `a_voucher_is_raised_written_and_each_posting_posted` a fan after a
+line (the voucher raised issues `now Write(id)`, whose event issues `each postings, |posting:
+Posting| now Post { .. }`), `the_fees_of_the_day_are_billed_each_charged_and_posted` a fan whose
+commands lead on (each fee charged posts it at once), and
+`a_voucher_with_a_fee_is_written_posted_and_its_fee_charged` a row of two commands at once that
+each lead on. The 7 events are measured: a walk of 7 events proves at under 4% of the solver's
+limit in each lemma, and Z3 follows the links of 8 no further, far within that limit. A chain
+neither of the first two walks takes, of more events than that, is told at the scenario's name
+(`` the chain of `Raise` is too long for the walk of its shape ``), with what to do: fewer
+elements in the scenario's data, the command that leads on first and alone in its row, which
+makes the chain a line, or `proved by`.
+
+**`proved by`.** Where no walk takes a true scenario, its author proves the ending by hand and
+names the lemma after the ending, the last field, written only there:
+
+```text
+        reply:   Done,
+        proved by lemma_a_voucher_of_five_postings_and_a_fee,
+```
+
+The lemma has one statement for every scenario: carrying the command out in `given` gives the
+ending, written by the block as one value, `ended()`:
+
+```text
+proof fn lemma_a_voucher_of_five_postings_and_a_fee()
+    ensures
+        carried(<scenario>::given(), Routed::External(<scenario>::command()))
+            == Ok::<Carried<Hire>, Rejection>(<scenario>::ended()),
+```
+
+The block walks nothing and asserts each part of the ending from the lemma, at the part's line,
+so the ending stays a statement of the block and Verus still proves it; a lemma that proves
+something else fails at the part it does not give. The rule `named` holds the lemma to exist,
+and the document names it under the story (`The ending is proved by hand, in ..`). How
+to write it short, splitting the chain and walking each part with the frame's lemmas, is in
+[Writing a proof](proofs.md#a-scenario-proved-by-hand).
 
 **What Verus proves.** The ending, part by part, and that a context reached is reached.
 

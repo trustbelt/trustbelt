@@ -5892,6 +5892,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     let mut put_off_fns = Vec::new();
     let mut put_off_arms = Vec::new();
     let mut several_arms = Vec::new();
+    let mut at_once_arms = Vec::new();
     for group in &context.policies {
         let Some(held) = context
             .tables
@@ -6079,6 +6080,8 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 },
             };
             several_arms.push(quote_spanned! {event.span()=> #any => #one_by_one });
+            let leads_on = eaches > 0 || at_once > 0;
+            at_once_arms.push(quote_spanned! {event.span()=> #any => #leads_on });
             group_reacts.push(quote_spanned! {event.span()=>
                 #aggregate_event::#command(#event_type::#event #pattern) => #code
             });
@@ -7278,6 +7281,15 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 /// that is not there.
                 pub open spec fn issued_one_by_one(self) -> ::vstd::prelude::nat {
                     match self { #(#several_arms,)* }
+                }
+
+                /// Whether the policy of this event issues anything at once: a command, an
+                /// attempt, or a command for each element of a list. It states nothing and no
+                /// proof rests on it: with `issued_one_by_one`, read of each event a scenario's
+                /// `events:` writes, it tells the scenario which walk of the chain to take, a line,
+                /// the things one event issues, or depth first.
+                pub open spec fn issues_at_once(self) -> bool {
+                    match self { #(#at_once_arms,)* }
                 }
             }
 

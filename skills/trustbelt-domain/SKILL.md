@@ -138,7 +138,7 @@ table says instead, tell your person which limit the business met, and go on.
 | a context that asks nothing outside | `requests: none` does not verify | one request that no row sends |
 | a fact that the elements of a list fit one aggregate together (two lines to one account) | a fact over each element speaks of the context before the command, each element alone | a question written by hand that adds the elements up (`trustbelt explain bounded_context`), and a proof by hand that carries the sum |
 | an `each` inside an `each` in a row of `policies` | refused at the inner `each` | the event carries the inner elements in a list of their own |
-| a scenario of a chain of any shape | `scenario!` walks a chain whose command carried out at once stands first in its row | write that command first in its row ([failures.md](failures.md), `rejected:` and `events:`) |
+| a scenario of a long chain | a line is walked as far as 20 events, a chain of another shape depth first as far as 7; a `rejected:` scenario only a level in | the command at once first in its row, which makes a line; fewer elements in the scenario's data; or the ending proved by hand, `proved by lemma_..,` ([proofs.md](proofs.md)) |
 | a very large context | a hundred commands pass every gate; some hundreds meet the solver's limit | two contexts that share a crate of values |
 
 ## When to stop and ask

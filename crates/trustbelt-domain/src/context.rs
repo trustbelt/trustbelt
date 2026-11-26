@@ -5,9 +5,7 @@ use crate::aggregate::Aggregate;
 #[cfg(verus_only)]
 use crate::decider::{AggregateEventOf, Changes, Creates, lemma_handled, rejected_by};
 use crate::decider::{Decider, NoFieldFromFacts};
-use crate::policy::Deferral;
-#[cfg(verus_only)]
-use crate::policy::Then;
+use crate::policy::{Deferral, Then};
 #[cfg(verus_only)]
 use crate::table::Happens;
 use vstd::prelude::*;
@@ -1765,6 +1763,751 @@ pub proof fn lemma_quiet_or_rejected_later<B: BoundedContext>(context: B, routed
         },
 {
     lemma_quiet_or_rejected::<B>(context, routed);
+}
+
+/// What is left of a chain carried out depth first, once some of its links are: for each command
+/// begun whose event issued things not all carried out yet, those things from a place on, the
+/// innermost first. The things of an attempted command's event hold the chain as it stood before
+/// the attempt, which the chain goes back to where something inside the attempt is rejected.
+pub ghost enum Pending<B: BoundedContext> {
+    /// Nothing is left: the chain is carried out.
+    Nothing,
+    /// The things of `thens` from `at` on, then what is left `below`. `before` is the chain as it
+    /// stood before the attempt whose event issued `thens`; `None` where the command that gave the
+    /// event was carried out at once, or is the one that starts the chain.
+    Left {
+        thens: Seq<Then<B::Internal, B::External, B::Request>>,
+        at: int,
+        before: Option<Carried<B>>,
+        below: Box<Pending<B>>,
+    },
+}
+
+/// The chain `so_far` with what is left carried out: the things of each part left, innermost
+/// first, each on the chain the one before it left. A rejection inside an attempt goes back to the
+/// chain before the attempt and goes on below it; any other rejection rejects the chain. Closed:
+/// `lemma_walked_once` says what it is, one link at a time.
+pub closed spec fn resumed<B: BoundedContext>(so_far: Carried<B>, left: Pending<B>) -> Result<
+    Carried<B>,
+    B::Rejection,
+>
+    decreases left,
+{
+    match left {
+        Pending::Nothing => Ok(so_far),
+        Pending::Left { thens, at, before, below } => match linked_from(so_far, thens, at) {
+            Ok(next) => resumed(next, *below),
+            Err(rejection) => match before {
+                Some(back) => resumed(back, *below),
+                None => unwound(rejection, *below),
+            },
+        },
+    }
+}
+
+/// A rejection carried down what is left: to the first attempt below, whose chain before it goes
+/// on, or out of the chain where there is none.
+pub closed spec fn unwound<B: BoundedContext>(rejection: B::Rejection, left: Pending<B>) -> Result<
+    Carried<B>,
+    B::Rejection,
+>
+    decreases left,
+{
+    match left {
+        Pending::Nothing => Err(rejection),
+        Pending::Left { before, below, .. } => match before {
+            Some(back) => resumed(back, *below),
+            None => unwound(rejection, *below),
+        },
+    }
+}
+
+/// Where a rejection carried down what is left goes on: the chain before the first attempt below,
+/// with what is left below that attempt; or the rejection, where no attempt is below.
+pub open spec fn unwinding<B: BoundedContext>(rejection: B::Rejection, left: Pending<B>) -> Result<
+    (Carried<B>, Pending<B>),
+    B::Rejection,
+>
+    decreases left,
+{
+    match left {
+        Pending::Nothing => Err(rejection),
+        Pending::Left { before, below, .. } => match before {
+            Some(back) => Ok((back, *below)),
+            None => unwinding(rejection, *below),
+        },
+    }
+}
+
+/// The first link of a chain walked depth first: the step of the command that starts it, with
+/// the things its event issues left.
+pub open spec fn walk_begun<B: BoundedContext>(context: B, routed: RoutedOf<B>) -> Result<
+    (Carried<B>, Pending<B>),
+    B::Rejection,
+> {
+    walk_begun_with::<B>(context.step(routed))
+}
+
+/// The first link of a chain walked depth first, from what the step of its command gave. Closed,
+/// and read by `group_walk` for a step that gave something, so that Verus reads no step that is not
+/// there.
+pub closed spec fn walk_begun_with<B: BoundedContext>(
+    stepped: Result<(B, Option<B::DomainEvent>), B::Rejection>,
+) -> Result<(Carried<B>, Pending<B>), B::Rejection> {
+    match stepped {
+        Err(rejection) => Err(rejection),
+        Ok((after, None)) => Ok((begun::<B>((after, None)), Pending::Nothing)),
+        Ok((after, Some(event))) => Ok(
+            (
+                begun::<B>((after, Some(event))),
+                Pending::Left {
+                    thens: B::reaction(event),
+                    at: 0,
+                    before: None,
+                    below: Box::new(Pending::Nothing),
+                },
+            ),
+        ),
+    }
+}
+
+/// One link of a chain walked depth first: the next thing left, carried out on the chain so far.
+/// A request is sent and a command put off; a command at once, or attempted, takes its one step,
+/// and the things its event issues are left before the rest; a part left with nothing in it is
+/// done. A command at once that is rejected rejects the chain, or goes back to the chain before
+/// the attempt it stands in; an attempt whose step is rejected leaves no trace.
+pub open spec fn walked_once<B: BoundedContext>(so_far: Carried<B>, left: Pending<B>) -> Result<
+    (Carried<B>, Pending<B>),
+    B::Rejection,
+> {
+    match left {
+        Pending::Nothing => Ok((so_far, Pending::Nothing)),
+        Pending::Left { thens, at, before, below } => walked_at(so_far, thens, at, before, *below),
+    }
+}
+
+/// One link of a chain walked depth first, where something is left: the thing of `thens` at
+/// `at`, carried out on the chain so far, or the part done where nothing of it is left.
+pub open spec fn walked_at<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    at: int,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+) -> Result<(Carried<B>, Pending<B>), B::Rejection> {
+    if at < 0 || at >= thens.len() {
+        Ok((so_far, below))
+    } else {
+        walked_then(
+            so_far,
+            thens[at],
+            Pending::Left { thens, at: at + 1, before, below: Box::new(below) },
+            before,
+            below,
+        )
+    }
+}
+
+/// One thing issued, carried out on the chain so far, with `rest` left after it: a request sent,
+/// a command put off, or a command at once or attempted, which takes its one step. Closed, and
+/// read by `group_walk` for each kind of thing, so that Verus reads no thing that is not there.
+pub closed spec fn walked_then<B: BoundedContext>(
+    so_far: Carried<B>,
+    then: Then<B::Internal, B::External, B::Request>,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+) -> Result<(Carried<B>, Pending<B>), B::Rejection> {
+    match then {
+        Then::Outside(request) => Ok(
+            (Carried { outbox: so_far.outbox.push(request), ..so_far }, rest),
+        ),
+        Then::Later(routed, why) => Ok(
+            (Carried { later: so_far.later.push((routed, why)), ..so_far }, rest),
+        ),
+        Then::Now(routed) => walked_stepped(
+            so_far,
+            false,
+            so_far.context.step(Routed::Internal(routed)),
+            rest,
+            before,
+            below,
+        ),
+        Then::Attempt(routed) => walked_stepped(
+            so_far,
+            true,
+            so_far.context.step(Routed::Internal(routed)),
+            rest,
+            before,
+            below,
+        ),
+    }
+}
+
+/// A command at once, or attempted, from what its one step gave, with `rest` left after it, and
+/// the things its event issues before `rest`. A command at once that is rejected rejects the
+/// chain, or goes back to the chain before the attempt it stands in (`before`, with what is left
+/// `below` it); an attempt whose step is rejected leaves no trace. Closed, and read by
+/// `group_walk` for a step that gave something.
+pub closed spec fn walked_stepped<B: BoundedContext>(
+    so_far: Carried<B>,
+    attempted: bool,
+    stepped: Result<(B, Option<B::DomainEvent>), B::Rejection>,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+) -> Result<(Carried<B>, Pending<B>), B::Rejection> {
+    match stepped {
+        Err(rejection) => if attempted {
+            Ok((so_far, rest))
+        } else {
+            match before {
+                Some(back) => Ok((back, below)),
+                None => unwinding(rejection, below),
+            }
+        },
+        Ok((after, None)) => Ok((Carried { context: after, ..so_far }, rest)),
+        Ok((after, Some(event))) => Ok(
+            (
+                Carried { context: after, happened: so_far.happened.push(event), ..so_far },
+                Pending::Left {
+                    thens: B::reaction(event),
+                    at: 0,
+                    before: if attempted {
+                        Some(so_far)
+                    } else {
+                        None
+                    },
+                    below: Box::new(rest),
+                },
+            ),
+        ),
+    }
+}
+
+/// A chain walked one link further: the next link of the chain so far, or the rejection the walk
+/// met before. Closed, and read by `group_walk` for a walk that is rejected, ended, or has
+/// something left.
+pub closed spec fn walked_on<B: BoundedContext>(
+    walk: Result<(Carried<B>, Pending<B>), B::Rejection>,
+) -> Result<(Carried<B>, Pending<B>), B::Rejection> {
+    match walk {
+        Err(rejection) => Err(rejection),
+        Ok((so_far, left)) => walked_once(so_far, left),
+    }
+}
+
+/// A walk begun on a step that is rejected is rejected.
+pub broadcast proof fn lemma_walk_begun_rejected<B: BoundedContext>(rejection: B::Rejection)
+    ensures
+        #[trigger] walk_begun_with::<B>(Err(rejection)) == Err::<
+            (Carried<B>, Pending<B>),
+            B::Rejection,
+        >(rejection),
+{
+}
+
+/// A walk begun on a step that gives no event has nothing left.
+pub broadcast proof fn lemma_walk_begun_quiet<B: BoundedContext>(after: B)
+    ensures
+        #[trigger] walk_begun_with::<B>(Ok((after, None))) == Ok::<
+            (Carried<B>, Pending<B>),
+            B::Rejection,
+        >((begun::<B>((after, None)), Pending::Nothing)),
+{
+}
+
+/// A walk begun on a step that gives an event has the things that event issues left.
+pub broadcast proof fn lemma_walk_begun_happened<B: BoundedContext>(after: B, event: B::DomainEvent)
+    ensures
+        #[trigger] walk_begun_with::<B>(Ok((after, Some(event)))) == Ok::<
+            (Carried<B>, Pending<B>),
+            B::Rejection,
+        >(
+            (
+                begun::<B>((after, Some(event))),
+                Pending::Left {
+                    thens: B::reaction(event),
+                    at: 0,
+                    before: None,
+                    below: Box::new(Pending::Nothing),
+                },
+            ),
+        ),
+{
+}
+
+/// A walk rejected stays rejected.
+pub broadcast proof fn lemma_walked_on_rejected<B: BoundedContext>(rejection: B::Rejection)
+    ensures
+        #[trigger] walked_on::<B>(Err(rejection)) == Err::<(Carried<B>, Pending<B>), B::Rejection>(
+            rejection,
+        ),
+{
+}
+
+/// A walk with nothing left stays where it is.
+pub broadcast proof fn lemma_walked_on_ended<B: BoundedContext>(so_far: Carried<B>)
+    ensures
+        #[trigger] walked_on::<B>(Ok((so_far, Pending::Nothing))) == Ok::<
+            (Carried<B>, Pending<B>),
+            B::Rejection,
+        >((so_far, Pending::Nothing)),
+{
+}
+
+/// A walk with something left takes its next link.
+pub broadcast proof fn lemma_walked_on_left<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    at: int,
+    before: Option<Carried<B>>,
+    below: Box<Pending<B>>,
+)
+    ensures
+        #[trigger] walked_on::<B>(Ok((so_far, Pending::Left { thens, at, before, below })))
+            == walked_at(so_far, thens, at, before, *below),
+{
+}
+
+/// A request is sent.
+pub broadcast proof fn lemma_walked_then_outside<B: BoundedContext>(
+    so_far: Carried<B>,
+    request: B::Request,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+)
+    ensures
+        #[trigger] walked_then(so_far, Then::Outside(request), rest, before, below) == Ok::<
+            (Carried<B>, Pending<B>),
+            B::Rejection,
+        >((Carried { outbox: so_far.outbox.push(request), ..so_far }, rest)),
+{
+}
+
+/// A command is put off.
+pub broadcast proof fn lemma_walked_then_later<B: BoundedContext>(
+    so_far: Carried<B>,
+    routed: B::External,
+    why: Deferral,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+)
+    ensures
+        #[trigger] walked_then(so_far, Then::Later(routed, why), rest, before, below) == Ok::<
+            (Carried<B>, Pending<B>),
+            B::Rejection,
+        >((Carried { later: so_far.later.push((routed, why)), ..so_far }, rest)),
+{
+}
+
+/// A command at once takes its one step.
+pub broadcast proof fn lemma_walked_then_now<B: BoundedContext>(
+    so_far: Carried<B>,
+    routed: B::Internal,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+)
+    ensures
+        #[trigger] walked_then(so_far, Then::Now(routed), rest, before, below) == walked_stepped(
+            so_far,
+            false,
+            so_far.context.step(Routed::Internal(routed)),
+            rest,
+            before,
+            below,
+        ),
+{
+}
+
+/// A command attempted takes its one step.
+pub broadcast proof fn lemma_walked_then_attempt<B: BoundedContext>(
+    so_far: Carried<B>,
+    routed: B::Internal,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+)
+    ensures
+        #[trigger] walked_then(so_far, Then::Attempt(routed), rest, before, below)
+            == walked_stepped(
+            so_far,
+            true,
+            so_far.context.step(Routed::Internal(routed)),
+            rest,
+            before,
+            below,
+        ),
+{
+}
+
+/// A command whose step is rejected: an attempt leaves no trace; a command at once goes back to
+/// the chain before the attempt it stands in, or rejects the chain.
+pub broadcast proof fn lemma_walked_stepped_rejected<B: BoundedContext>(
+    so_far: Carried<B>,
+    attempted: bool,
+    rejection: B::Rejection,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+)
+    ensures
+        #[trigger] walked_stepped(so_far, attempted, Err(rejection), rest, before, below)
+            == if attempted {
+            Ok::<(Carried<B>, Pending<B>), B::Rejection>((so_far, rest))
+        } else {
+            match before {
+                Some(back) => Ok((back, below)),
+                None => unwinding(rejection, below),
+            }
+        },
+{
+}
+
+/// A command whose step gives no event changes the context alone.
+pub broadcast proof fn lemma_walked_stepped_quiet<B: BoundedContext>(
+    so_far: Carried<B>,
+    attempted: bool,
+    after: B,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+)
+    ensures
+        #[trigger] walked_stepped(so_far, attempted, Ok((after, None)), rest, before, below)
+            == Ok::<(Carried<B>, Pending<B>), B::Rejection>(
+            (Carried { context: after, ..so_far }, rest),
+        ),
+{
+}
+
+/// A command whose step gives an event: the event happened, and the things it issues are left
+/// before the rest.
+pub broadcast proof fn lemma_walked_stepped_happened<B: BoundedContext>(
+    so_far: Carried<B>,
+    attempted: bool,
+    after: B,
+    event: B::DomainEvent,
+    rest: Pending<B>,
+    before: Option<Carried<B>>,
+    below: Pending<B>,
+)
+    ensures
+        #[trigger] walked_stepped(so_far, attempted, Ok((after, Some(event))), rest, before, below)
+            == Ok::<(Carried<B>, Pending<B>), B::Rejection>(
+            (
+                Carried { context: after, happened: so_far.happened.push(event), ..so_far },
+                Pending::Left {
+                    thens: B::reaction(event),
+                    at: 0,
+                    before: if attempted {
+                        Some(so_far)
+                    } else {
+                        None
+                    },
+                    below: Box::new(rest),
+                },
+            ),
+        ),
+{
+}
+
+/// What a chain walked depth first gives, link by link, read for the values a link has: a step
+/// that gave something, a thing issued of its kind, a walk rejected, ended or with something left.
+/// A scenario uses it, so that Verus reads each link of the chain that is there and none that is
+/// not.
+pub broadcast group group_walk {
+    lemma_walk_begun_rejected,
+    lemma_walk_begun_quiet,
+    lemma_walk_begun_happened,
+    lemma_walked_on_rejected,
+    lemma_walked_on_ended,
+    lemma_walked_on_left,
+    lemma_walked_then_outside,
+    lemma_walked_then_later,
+    lemma_walked_then_now,
+    lemma_walked_then_attempt,
+    lemma_walked_stepped_rejected,
+    lemma_walked_stepped_quiet,
+    lemma_walked_stepped_happened,
+}
+
+/// What a chain walked so far gives: the chain so far with what is left carried out, or the
+/// rejection the walk met.
+pub open spec fn walk_gives<B: BoundedContext>(
+    walk: Result<(Carried<B>, Pending<B>), B::Rejection>,
+) -> Result<Carried<B>, B::Rejection> {
+    match walk {
+        Err(rejection) => Err(rejection),
+        Ok((so_far, left)) => resumed(so_far, left),
+    }
+}
+
+/// A chain walked depth first begins with the step of the command that starts it: the chain
+/// carried out is what that walk gives.
+pub proof fn lemma_walk_begins<B: Chained>(context: B, routed: RoutedOf<B>)
+    ensures
+        carried(context, routed) == walk_gives(walk_begun(context, routed)),
+{
+    lemma_walk_begun::<B>(context, routed);
+}
+
+/// A chain walked one link further gives what it gave; where nothing is left, it gives the chain
+/// so far. With `lemma_walk_begins`, then this lemma for each link (`walked_on` of the walk
+/// before), and `group_walk` to read each link, a scenario walks a chain of any shape, the things
+/// of each event in order, depth first, as `carried` carries it out, and needs no guard: the
+/// shape is read from the policies of the events the walk meets, on the scenario's values.
+pub proof fn lemma_walk_on<B: Chained>(walk: Result<(Carried<B>, Pending<B>), B::Rejection>)
+    ensures
+        walk_gives(walk) == walk_gives(walked_on(walk)),
+        walk matches Ok(reached) ==> (reached.1 is Nothing ==> walk_gives(walk) == Ok::<
+            Carried<B>,
+            B::Rejection,
+        >(reached.0)),
+{
+    if let Ok((so_far, left)) = walk {
+        lemma_walked_once::<B>(so_far, left);
+    }
+}
+
+/// A chain walked depth first for `links` links: `walked_on` taken `links` times, from `walk`.
+pub open spec fn walked_for<B: BoundedContext>(
+    walk: Result<(Carried<B>, Pending<B>), B::Rejection>,
+    links: nat,
+) -> Result<(Carried<B>, Pending<B>), B::Rejection>
+    decreases links,
+{
+    if links == 0 {
+        walk
+    } else {
+        walked_on(walked_for(walk, (links - 1) as nat))
+    }
+}
+
+/// A chain walked depth first for `links` links at once, for a proof by hand: the chain carried
+/// out is what that walk gives, and where nothing is left after it, the chain the walk reached.
+/// With `reveal_with_fuel(walked_for, links + 1)` and `group_walk`, Verus reads each link for the
+/// values it has, as `scenario!` does. A chain longer than such a walk proves is split first, at a
+/// command of it (`lemma_one_command_follows`, `lemma_link`), and each part walked so: the walk
+/// of a scenario's ending by hand (`proved by` of `scenario!`).
+pub proof fn lemma_walk_through<B: Chained>(context: B, routed: RoutedOf<B>, links: nat)
+    ensures
+        carried(context, routed) == walk_gives(walked_for(walk_begun(context, routed), links)),
+        walked_for(walk_begun(context, routed), links) matches Ok(reached) ==> (reached.1 is Nothing
+            ==> carried(context, routed) == Ok::<Carried<B>, B::Rejection>(reached.0)),
+    decreases links,
+{
+    if links == 0 {
+        lemma_walk_begins::<B>(context, routed);
+    } else {
+        lemma_walk_through::<B>(context, routed, (links - 1) as nat);
+        lemma_walk_on::<B>(walked_for(walk_begun(context, routed), (links - 1) as nat));
+    }
+    lemma_walk_on::<B>(walked_for(walk_begun(context, routed), links));
+}
+
+/// The first step of a chain walked depth first: the chain is that step with the things its event
+/// issues left.
+proof fn lemma_walk_begun<B: Chained>(context: B, routed: RoutedOf<B>)
+    ensures
+        carried(context, routed) == match walk_begun(context, routed) {
+            Err(rejection) => Err::<Carried<B>, B::Rejection>(rejection),
+            Ok((so_far, left)) => resumed(so_far, left),
+        },
+{
+    lemma_carried_reacts::<B>(context, routed);
+    if let Ok((after, Some(event))) = context.step(routed) {
+        let start = begun::<B>((after, Some(event)));
+        let thens = B::reaction(event);
+        let left = Pending::<B>::Left {
+            thens,
+            at: 0,
+            before: None,
+            below: Box::new(Pending::Nothing),
+        };
+        assert(resumed(start, left) == match linked_from(start, thens, 0) {
+            Ok(next) => resumed(next, Pending::<B>::Nothing),
+            Err(rejection) => unwound(rejection, Pending::<B>::Nothing),
+        });
+    }
+}
+
+/// A rejection carried down what is left goes on where `unwinding` says.
+proof fn lemma_unwinding<B: BoundedContext>(rejection: B::Rejection, left: Pending<B>)
+    ensures
+        unwound(rejection, left) == match unwinding(rejection, left) {
+            Err(why) => Err::<Carried<B>, B::Rejection>(why),
+            Ok((so_far, rest)) => resumed(so_far, rest),
+        },
+    decreases left,
+{
+    if let Pending::Left { before, below, .. } = left {
+        if before is None {
+            lemma_unwinding::<B>(rejection, *below);
+        }
+    }
+}
+
+/// The links of `thens` from `at` on, on a chain joined to an earlier one, are the links on the
+/// later chain alone, joined to the earlier: a link reads only the context of the chain so far.
+proof fn lemma_linked_from_joined<B: BoundedContext>(
+    earlier: Carried<B>,
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    at: int,
+)
+    ensures
+        linked_from(joined(earlier, so_far), thens, at) == match linked_from(so_far, thens, at) {
+            Err(rejection) => Err::<Carried<B>, B::Rejection>(rejection),
+            Ok(after) => Ok(joined(earlier, after)),
+        },
+    decreases thens.len() - at,
+{
+    if 0 <= at < thens.len() {
+        let whole = joined(earlier, so_far);
+        lemma_link::<B>(whole, thens, at);
+        lemma_link::<B>(so_far, thens, at);
+        match thens[at] {
+            Then::Now(routed) => {
+                if let Ok(inner) = carried(so_far.context, Routed::Internal(routed)) {
+                    lemma_joined_joined::<B>(earlier, so_far, inner);
+                    lemma_linked_from_joined::<B>(earlier, joined(so_far, inner), thens, at + 1);
+                }
+            },
+            Then::Attempt(routed) => {
+                match carried(so_far.context, Routed::Internal(routed)) {
+                    Ok(inner) => {
+                        lemma_joined_joined::<B>(earlier, so_far, inner);
+                        lemma_linked_from_joined::<B>(
+                            earlier,
+                            joined(so_far, inner),
+                            thens,
+                            at + 1,
+                        );
+                    },
+                    Err(_) => {
+                        lemma_linked_from_joined::<B>(earlier, so_far, thens, at + 1);
+                    },
+                }
+            },
+            Then::Outside(request) => {
+                let next = Carried { outbox: so_far.outbox + seq![request], ..so_far };
+                assert(Carried { outbox: whole.outbox + seq![request], ..whole } == joined(
+                    earlier,
+                    next,
+                )) by {
+                    assert(whole.outbox + seq![request] =~= earlier.outbox + next.outbox);
+                }
+                lemma_linked_from_joined::<B>(earlier, next, thens, at + 1);
+            },
+            Then::Later(routed, why) => {
+                let next = Carried { later: so_far.later + seq![(routed, why)], ..so_far };
+                assert(Carried { later: whole.later + seq![(routed, why)], ..whole } == joined(
+                    earlier,
+                    next,
+                )) by {
+                    assert(whole.later + seq![(routed, why)] =~= earlier.later + next.later);
+                }
+                lemma_linked_from_joined::<B>(earlier, next, thens, at + 1);
+            },
+        }
+    } else {
+        reveal_with_fuel(linked_from, 1);
+    }
+}
+
+/// Joining is associative.
+proof fn lemma_joined_joined<B: BoundedContext>(a: Carried<B>, b: Carried<B>, c: Carried<B>)
+    ensures
+        joined(joined(a, b), c) == joined(a, joined(b, c)),
+{
+    assert(joined(joined(a, b), c).happened =~= joined(a, joined(b, c)).happened);
+    assert(joined(joined(a, b), c).outbox =~= joined(a, joined(b, c)).outbox);
+    assert(joined(joined(a, b), c).later =~= joined(a, joined(b, c)).later);
+}
+
+/// One link of a chain walked depth first: the chain so far with what is left carried out is the
+/// chain after the next link with what that leaves, or the rejection the link meets.
+pub proof fn lemma_walked_once<B: Chained>(so_far: Carried<B>, left: Pending<B>)
+    ensures
+        resumed(so_far, left) == match walked_once(so_far, left) {
+            Err(rejection) => Err::<Carried<B>, B::Rejection>(rejection),
+            Ok((next, rest)) => resumed(next, rest),
+        },
+{
+    if let Pending::Left { thens, at, before, below } = left {
+        if 0 <= at < thens.len() {
+            let rest = Pending::<B>::Left { thens, at: at + 1, before, below };
+            lemma_link::<B>(so_far, thens, at);
+            // What is left after this part, once the part rejects: the same for the link that
+            // rejects and for any later one.
+            match thens[at] {
+                Then::Now(routed) | Then::Attempt(routed) => {
+                    let routed = Routed::<B::External, B::Internal>::Internal(routed);
+                    lemma_carried_reacts::<B>(so_far.context, routed);
+                    match so_far.context.step(routed) {
+                        Err(rejection) => {
+                            if before is None {
+                                lemma_unwinding::<B>(rejection, *below);
+                            }
+                        },
+                        Ok((after, None)) => {
+                            let inner = begun::<B>((after, None));
+                            assert(joined(so_far, inner) == Carried { context: after, ..so_far })
+                                by {
+                                assert(joined(so_far, inner).happened =~= so_far.happened);
+                                assert(joined(so_far, inner).outbox =~= so_far.outbox);
+                                assert(joined(so_far, inner).later =~= so_far.later);
+                            }
+                        },
+                        Ok((after, Some(event))) => {
+                            let start = begun::<B>((after, Some(event)));
+                            let next = joined(so_far, start);
+                            assert(next == Carried {
+                                context: after,
+                                happened: so_far.happened.push(event),
+                                ..so_far
+                            }) by {
+                                assert(next.happened =~= so_far.happened.push(event));
+                                assert(next.outbox =~= so_far.outbox);
+                                assert(next.later =~= so_far.later);
+                            }
+                            let reaction = B::reaction(event);
+                            lemma_linked_from_joined::<B>(so_far, start, reaction, 0);
+                            let deeper = Pending::<B>::Left {
+                                thens: reaction,
+                                at: 0,
+                                before: if thens[at] is Attempt {
+                                    Some(so_far)
+                                } else {
+                                    None
+                                },
+                                below: Box::new(rest),
+                            };
+                            assert(resumed(next, deeper) == match linked_from(next, reaction, 0) {
+                                Ok(after_all) => resumed(after_all, rest),
+                                Err(rejection) => match deeper->before {
+                                    Some(back) => resumed(back, rest),
+                                    None => unwound(rejection, rest),
+                                },
+                            });
+                        },
+                    }
+                },
+                Then::Outside(request) => {
+                    assert(so_far.outbox.push(request) =~= so_far.outbox + seq![request]);
+                },
+                Then::Later(routed, why) => {
+                    assert(so_far.later.push((routed, why)) =~= so_far.later + seq![(routed, why)]);
+                },
+            }
+        } else {
+            reveal_with_fuel(linked_from, 1);
+        }
+    }
 }
 
 /// The invariants of a bounded context hold: the obligations a person cares about.

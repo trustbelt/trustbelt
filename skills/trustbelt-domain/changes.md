@@ -30,6 +30,15 @@ Added:
   outside PrintCertificates(attendees)` (`trustbelt explain bounded_context`). A command whose row
   has an `each` is proved by hand with `lemma_carried_joined`, `lemma_linked_each` and
   `lemma_linked_each_keeps` ([proofs.md](proofs.md)).
+- **`scenario!` walks a chain of any shape.** Beside the line and the things one event issues, a
+  chain of another shape (a fan after a line, a fan whose commands lead on, a row of two commands
+  at once that each lead on) is walked depth first, in the order its events happen, as far as 7
+  events. A longer one is told too long at the scenario's name (`` the chain of `Raise` is too
+  long for the walk of its shape ``), with what to write.
+- **A scenario takes `proved by <lemma>`**, after `reply:`, where no walk takes its chain: a lemma
+  by hand ensures `carried(<scenario>::given(), Routed::External(<scenario>::command())) ==
+  Ok(<scenario>::ended())`, and the block asserts each part of the ending from it
+  ([proofs.md](proofs.md), "A scenario proved by hand").
 - **The guides come with the tool.** `trustbelt skill` prints this skill and `trustbelt skill
   --write` writes its directory; `trustbelt explain proofs`, `failures` and `changes` print its
   pages.

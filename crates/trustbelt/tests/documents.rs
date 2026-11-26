@@ -436,7 +436,7 @@ fn the_skill_holds_its_sources_as_written() -> Result<()> {
 
 /// The sentences of the skill that still name the backlog, each being written again; once one
 /// is, delete it here.
-const PENDING: [&str; 1] = ["`then:` sometimes failing as a resource limit (`BACKLOG.md`)"];
+const PENDING: [&str; 0] = [];
 
 /// An author has the release alone: no checkout of this repository and no backlog. So no file
 /// of the skill names `BACKLOG.md`, a page of `docs/`, a path of `crates/` or a file above the

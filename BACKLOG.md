@@ -171,8 +171,9 @@ hand, is 100 verified, and most of its lines are what a block would write: item 
      lines to each account, added up, fit) is a sum over the lines of one account inside the
      closure, a nested walk of the list that no form takes yet, or a question written by hand
      (`spec_fits(accounts, command)`) whose proof by hand of the fan carries the sum per account;
-   - two entries under one payment in one unit of work prove by hand and have no scenario: the
-     walk of `scenario!` takes no row of two commands that each lead on (the Medium item below);
+   - two entries under one payment in one unit of work: the walk of `scenario!` now takes a row of
+     two commands that each lead on, depth first (the tool hire's voucher with a fee), as far as 7
+     events, and a longer chain is proved by hand (`proved by`); not tried on the probe itself;
    - nothing writes the ledger once for two bounded contexts, and nothing will: a part taken
      from another crate is decided against below. A second region writes its own ledger in its
      own context; what it shares with the first is a crate of values and formulas (money, totals,
@@ -210,25 +211,29 @@ Limits of what a domain can say:
   for a value written out. Of the cases tried, a sum over a list kept across `with` verified
   without one.
 
-- **`scenario!` walks two shapes of chain and no other**: a line, and a first event that issues
-  several things, none of whose commands leads on at once, a command for each element of a list
-  (`each`) among them. A true scenario of another shape fails at its line, and no proof by hand
-  stands in for it; a row of two commands at once that each lead on has no cure. A fan after a line
-  (`Issue` issues `now Write(id)`, whose event issues `each lines, ..`) fails at each part of
-  its ending (`` `Issue` is rejected, or carried out otherwise than `events:` says ``, and of
-  `then:` `` `accounts` is not what the command leaves in it ``): the line walk reads the fan's
-  command as one that leads to nothing at once; walking it needs the walk of what an event issues
-  one link at a time at the last level of a line. Measured again on 26 November (the maintainers
-  decide): a prototype, the branch `t3/scenario-guided-walk`, walks a chain of any shape depth
-  first, the order its `events:` give, and proves the scenario of two entries under one payment
-  (3.5% of the solver's limit) and the lender's acceptance written in the business's order (1.5%;
-  the walk of any shape of 22 November took twice the limit), each cheaper than today's walk
-  where both pass. It does not take what today's walk takes: it stops at about 9 events, where
-  Z3 follows its links no further (it fails at 2% of the limit, not on resources), and today's
-  walk proves a line of 20 events, and of 12 where each event sends a request against 4. An
-  author's own proof of a scenario's statement passes too (269 lines for the two entries, none of
-  it about the business). So: the new walk for the shapes today's walk refuses, beside it and not
-  in its place, unless the depth is cured.
+- **The walk depth first reaches 7 events.** `scenario!` walks a chain that is neither a line nor
+  the things one event issues depth first (`docs/domain.md`, "A scenario"), and Z3 follows its
+  links no further than 7 events in `example/grammar` (measured on 26 November: a walk of 8 fails
+  at `walk_ends` at about 3% of the solver's limit, not on resources), where the line walk takes 20.
+  Beyond it the author proves the ending by hand (`proved by`), splitting the chain and walking
+  each part (`lemma_walk_through`). Likely cause, not checked: the instances of `group_walk`
+  follow one another, so their generation grows with each link until Z3 stops instantiating; a
+  walk that states an intermediate value, or Z3's `qi.eager_threshold`, are the leads.
+- **A rejected scenario is not walked depth first.** `rejected:` walks a line of two or the things
+  the first event issues, since it writes no `events:` to choose a walk by: a rejection deeper in
+  a chain of another shape (the second of two entries under one payment, rejected) fails at the
+  scenario's name, and no `proved by` stands in for it, since `ended()` states a chain carried
+  out. Wanted: `proved by` for a rejected scenario, ensuring `carried(..) == Err(..)`.
+- **A proof by hand of a command grows with its context.** Adding the vouchers and the day book to
+  `example/grammar` (two tables, four commands) doubled the cost of
+  `lemma_collecting_keeps_the_invariants` (7.1M to 13.4M of the solver's 30M), which reads every
+  arm of `step`, and with the bays and the accreditation beside them it passed the limit, as did
+  the voucher's own proof: they now hide `step` and use `group_context` ("A proof by hand in a
+  large context", `docs/proofs.md`), which an author learns only from the solver's bare "resource
+  limit". The proof by hand of a command that keeps invariants it does not read could be one
+  lemma of the frame
+  (`lemma_raising_a_voucher_keeps_the_invariants` is 120 lines that only show the other tables
+  unchanged).
 - **A context of seventeen tables does not verify.** In a measurement, a generated context of a
   line of sixteen commands, each on a table of its own, failed in `<Context>Working::written`,
   which `bounded_context!` writes, on the solver's limit, whatever the scenario's walk. Not
@@ -238,13 +243,6 @@ Limits of what a domain can say:
   non-recursive variant"), as it does for a context without internal commands, which the block
   gives a unit `Internal` instead. No example writes `requests: none`, so no gate met it; found by
   the probe of a ledger.
-- **A fan whose commands lead on has no scenario.** A row may issue for each element a command
-  that leads on at once (a posting that posts on), and a proof by hand walks it
-  (`lemma_linked_each_keeps`, docs/proofs.md), but the walk of `scenario!` reads each command of a
-  fan as one that leads to nothing at once, so a true scenario of such a row fails at its ending,
-  and the rule `reached` asks one: the author meets a gate they cannot pass. Walking it needs the
-  walk of a link a level down for each element (the Medium item above); until then a fan whose
-  commands lead on is written only where the row stays out of `reached`, which none does.
 - **What a whole chain sends out is asked of one event.** `waiting_is_asked_for` speaks of the
   policy of one event, so a state that waits must be entered by the event that sends its request,
   as a fixed thing of its row: a request a row sends for each element of a list does not count,
