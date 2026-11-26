@@ -558,11 +558,34 @@ fn carried_fields(
 
 /// The names a value reads as values: each name that is not a field or a method (after `.`), a
 /// path (`Money::ZERO`), a constructor (`Money(5)`), a keyword of a condition (`if`, `else`,
-/// `match`), or `true` and `false`.
-fn names_read(tokens: &TokenStream) -> Vec<Ident> {
+/// `match`), or `true` and `false`. A name a closure binds (`held` in `rack.tools.without(|held:
+/// Tool| held.id == tool)`) is not read from outside it: the closure stands as an argument, first
+/// in its parentheses or after a `,`, and its names are not read in those parentheses.
+pub(crate) fn names_read(tokens: &TokenStream) -> Vec<Ident> {
     let trees: Vec<proc_macro2::TokenTree> = tokens.clone().into_iter().collect();
     let mut names = Vec::new();
+    let mut bound: Vec<Ident> = Vec::new();
+    let mut in_closure = false;
     for (at, tree) in trees.iter().enumerate() {
+        if let proc_macro2::TokenTree::Punct(bar) = tree
+            && bar.as_char() == '|'
+            && (in_closure
+                || (bar.spacing() == proc_macro2::Spacing::Alone
+                    && (at == 0
+                        || matches!(&trees[at - 1], proc_macro2::TokenTree::Punct(p) if p.as_char() == ','))))
+        {
+            in_closure = !in_closure;
+            continue;
+        }
+        if in_closure {
+            // A parameter of the closure, or its type: `held`, `: Tool`.
+            if let proc_macro2::TokenTree::Ident(name) = tree
+                && !matches!(trees.get(at.wrapping_sub(1)), Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == ':')
+            {
+                bound.push(name.clone());
+            }
+            continue;
+        }
         match tree {
             proc_macro2::TokenTree::Ident(name) => {
                 let punct_before = |c: char| {
@@ -589,6 +612,7 @@ fn names_read(tokens: &TokenStream) -> Vec<Ident> {
             proc_macro2::TokenTree::Punct(_) | proc_macro2::TokenTree::Literal(_) => {}
         }
     }
+    names.retain(|name| !bound.contains(name));
     names
 }
 

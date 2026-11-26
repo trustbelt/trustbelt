@@ -48,7 +48,7 @@ Examples (`examples`):
 
 | In state | Decided in this order | Event or error | Goes to | Policy |
 |---|---|---|---|---|
-| Rack (`rack`) | if `rack.tools.any(\|held: Tool\| held.id == command.tool)` | **Withdrawn**: The rack holds its other tools, in the order they were. It carries `tools: Tools`, given `rack.tools.without(\|held: Tool\| held.id == command.tool)`. | Rack, with `tools` | nothing |
+| Rack (`rack`) | if `rack.tools.any(\|held: Tool\| held.id == command.tool)` | **Withdrawn**: The tool is off the rack, and the other tools stay in the order they were: the event carries the tool taken off, and the arrow takes it off by a condition. It carries `tool: ToolId`, given `command.tool`. | Rack, with `tools: rack.tools.without(\|held: Tool\| held.id == tool)` | nothing |
 |  | otherwise | nothing happens | stays |  |
 
 Examples (`examples`):
@@ -59,7 +59,7 @@ Examples (`examples`):
 
 ### Reprice
 
-*Staff change the rate of a tool on its rack, by its number.* Sent by: Staff. It changes an aggregate of `racks` under the key `id: RackId`. Carries: `tool: ToolId`, `rate: Money`.
+*Staff change the rate of a tool on its rack, by its number. The decision reads the tool by its number with `first`: a tool not on the rack reads as one already at the new rate, so that, as a tool at its rate, nothing changes.* Sent by: Staff. It changes an aggregate of `racks` under the key `id: RackId`. Carries: `tool: ToolId`, `rate: Money`.
 
 | Error | What it means |
 |---|---|
@@ -68,8 +68,8 @@ Examples (`examples`):
 | In state | Decided in this order | Event or error | Goes to | Policy |
 |---|---|---|---|---|
 | Rack (`rack`) | if `command.rate > Money::LIMIT` | rejected: **Too dear** | stays |  |
-|  | else if `rack.tools.any(\|held: Tool\| held.id == command.tool)` | **Repriced**: The tool is at its new rate, and the other tools as they were, in the same order. It carries `tools: Tools`, given `rack.tools.replacing(\|held: Tool\| held.id == command.tool, \|held: Tool\| Tool { id: held.id, rate: command.rate })`. | Rack, with `tools` | nothing |
-|  | otherwise | nothing happens | stays |  |
+|  | else if `rack.tools.first(\|held: Tool\| held.id == command.tool, Tool { id: command.tool, rate: command.rate }).rate == command.rate` | nothing happens | stays |  |
+|  | otherwise | **Repriced**: The tool is at its new rate, and the other tools as they were, in the same order. It carries `tool: ToolId`, given `command.tool`; `rate: Money`, given `command.rate`. | Rack, with `tools: rack.tools.replacing(\|held: Tool\| held.id == tool, \|held: Tool\| Tool { id: held.id, rate })` | nothing |
 
 Examples (`examples`):
 
@@ -126,7 +126,7 @@ Also rejected when no rack stands under its key.
 
 ### When the staff sends Reprice
 
-*Staff change the rate of a tool on its rack, by its number.*
+*Staff change the rate of a tool on its rack, by its number. The decision reads the tool by its number with `first`: a tool not on the rack reads as one already at the new rate, so that, as a tool at its rate, nothing changes.*
 
 ```mermaid
 flowchart LR
@@ -164,7 +164,7 @@ Each story is a `scenario!` that sends a command to a rack: one command, sent in
 - Given: where the story "[A rack is stocked](#a-rack-is-stocked)" ends (`after a_rack_is_stocked`)
 - When: Staff sends `Withdraw(RackId(1)) { tool: ToolId(1) }`
 - Then, what changes, everything else as it was: `Hire { racks: { RackId(1) => Rack { tools: Tools([Tool { id: ToolId(2), rate: Money(7) }]) } } }`
-- Events, in order: `Rack(RackId(1)): Withdraw::Withdrawn { tools: Tools([Tool { id: ToolId(2), rate: Money(7) }]) }`
+- Events, in order: `Rack(RackId(1)): Withdraw::Withdrawn { tool: ToolId(1) }`
 - Requests to the outside: nothing
 - Put off: nothing
 - The actor is told: `Done`
@@ -176,7 +176,7 @@ Each story is a `scenario!` that sends a command to a rack: one command, sent in
 - Given: where the story "[A rack is stocked](#a-rack-is-stocked)" ends (`after a_rack_is_stocked`)
 - When: Staff sends `Reprice(RackId(1)) { tool: ToolId(1), rate: Money(6) }`
 - Then, what changes, everything else as it was: `Hire { racks: { RackId(1) => Rack { tools: Tools([Tool { id: ToolId(1), rate: Money(6) }, Tool { id: ToolId(2), rate: Money(7) }]) } } }`
-- Events, in order: `Rack(RackId(1)): Reprice::Repriced { tools: Tools([Tool { id: ToolId(1), rate: Money(6) }, Tool { id: ToolId(2), rate: Money(7) }]) }`
+- Events, in order: `Rack(RackId(1)): Reprice::Repriced { tool: ToolId(1), rate: Money(6) }`
 - Requests to the outside: nothing
 - Put off: nothing
 - The actor is told: `Done`

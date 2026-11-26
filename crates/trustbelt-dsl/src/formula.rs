@@ -29,7 +29,7 @@ pub fn twin(tokens: &TokenStream, mode: Mode) -> TokenStream {
 }
 
 /// The operations of a list that take a closure, which the code writes twice.
-const OVER_A_LIST: [&str; 5] = ["all", "any", "sum", "without", "replacing"];
+const OVER_A_LIST: [&str; 6] = ["all", "any", "sum", "without", "replacing", "first"];
 
 /// The text as code: as written, but for each condition, sum or replacement over a list,
 /// `.all(|line: Line| ..)`, `.any(..)`, `.without(..)`, `.sum(start, |total: Quantity, line: Line|
@@ -88,6 +88,11 @@ fn over_a_list(name: &Ident, group: &Group) -> Option<TokenStream> {
                 _ => None,
             })?;
             Some(quote_spanned! {name.span()=> #start, #add })
+        }
+        ("first", [syn::Expr::Closure(test), otherwise]) => {
+            let test = twice(name, test, |_| Some(quote_spanned! {name.span()=> bool }))?;
+            let otherwise = code(&otherwise.to_token_stream());
+            Some(quote_spanned! {name.span()=> #test, #otherwise })
         }
         ("replacing", [syn::Expr::Closure(test), syn::Expr::Closure(by)]) => {
             let test = twice(name, test, |_| Some(quote_spanned! {name.span()=> bool }))?;
@@ -267,7 +272,7 @@ pub(crate) fn changes_a_list(tokens: &TokenStream) -> bool {
     let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
     trees.iter().enumerate().any(|(at, tree)| match tree {
         TokenTree::Ident(name) => {
-            (name == "without" || name == "replacing")
+            (name == "without" || name == "replacing" || name == "first")
                 && at > 0
                 && matches!(&trees[at - 1], TokenTree::Punct(p) if p.as_char() == '.')
                 && matches!(trees.get(at + 1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis)

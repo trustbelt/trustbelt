@@ -187,12 +187,25 @@ fn value(input: ParseStream<'_>) -> syn::Result<Value> {
                 .map_err(|e| syn::Error::new(e.span(), &bound))?;
             let value: u64 = most.base10_parse()?;
             if value == 0 || value > LIST_CAPACITY || !most.suffix().is_empty() {
+                // More than the frame holds in place is a table, which holds any number.
+                let larger = if value > LIST_CAPACITY {
+                    format!(
+                        ". More elements than {LIST_CAPACITY} are a table of the bounded context, \
+                         one aggregate for each, keyed by their owner and a number: a schedule of \
+                         many instalments is `instalments: Instalment by InstalmentKey` with \
+                         `InstalmentKey {{ loan: LoanId, number: InstalmentNumber }}` in \
+                         `value_objects!`, and what a decision must know of them arrives as a fact"
+                    )
+                } else {
+                    String::new()
+                };
                 return Err(syn::Error::new(
                     most.span(),
                     format!(
                         "`{name}` holds at most `{most}`: a list holds at least one element and at \
                          most {LIST_CAPACITY}, the frame's `list::CAPACITY`, each held in place; \
-                         write a number from 1 to {LIST_CAPACITY} without a suffix, as in {form}"
+                         write a number from 1 to {LIST_CAPACITY} without a suffix, as in {form}\
+                         {larger}"
                     ),
                 ));
             }
@@ -956,6 +969,11 @@ fn list(docs: &[Attribute], name: &Ident, element: &Type, most: &LitInt) -> Toke
     let with = format!(
         " The list with `element` added at its end, or the list as it is once it holds {most}."
     );
+    let new = format!(
+        " The list of `elements`, first to last, or `None` when they are more than {most}: the \
+         application makes a list it receives with it, so that one longer than its bound is \
+         refused where it arrives and no element is lost."
+    );
     quote_spanned! {name.span()=>
         #(#docs)*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, ::vstd::prelude::StructuralEq)]
@@ -964,6 +982,22 @@ fn list(docs: &[Attribute], name: &Ident, element: &Type, most: &LitInt) -> Toke
         impl #name {
             /// The list that holds nothing.
             pub const EMPTY: #name = #name(#list::EMPTY);
+
+            #[doc = #new]
+            pub fn new(elements: &[#element]) -> (out: ::core::option::Option<#name>)
+                ensures
+                    match out {
+                        ::core::option::Option::Some(list) => elements@.len() <= #bound
+                            && list == #name(#list::spec_of(elements@, #bound))
+                            && list.spec_count() == elements@.len(),
+                        ::core::option::Option::None => elements@.len() > #bound,
+                    },
+            {
+                match #list::new(elements, #bound) {
+                    ::core::option::Option::Some(list) => ::core::option::Option::Some(#name(list)),
+                    ::core::option::Option::None => ::core::option::Option::None,
+                }
+            }
 
             #[doc = #with]
             pub open spec fn spec_with(self, element: #element) -> #name {
@@ -1069,6 +1103,29 @@ fn list(docs: &[Attribute], name: &Ident, element: &Type, most: &LitInt) -> Toke
                     out == self.spec_any(holds),
             {
                 self.0.any(test, Ghost(holds), #bound)
+            }
+
+            /// The first element that satisfies the condition, or `otherwise` where none does.
+            pub open spec fn spec_first(self, holds: spec_fn(#element) -> bool, otherwise: #element) -> #element {
+                self.0.spec_first(holds, otherwise, #bound)
+            }
+
+            /// The first element that satisfies the condition, or `otherwise` where none does:
+            /// `test` as code, `holds` as a formula.
+            pub fn first<F: Fn(#element) -> bool>(
+                self,
+                test: F,
+                Ghost(holds): ::vstd::prelude::Ghost<spec_fn(#element) -> bool>,
+                otherwise: #element,
+            ) -> (out: #element)
+                requires
+                    forall|element: #element| #[trigger] test.requires((element,)),
+                    forall|element: #element, found: bool|
+                        test.ensures((element,), found) #implies found == holds(element),
+                ensures
+                    out == self.spec_first(holds, otherwise),
+            {
+                self.0.first(test, Ghost(holds), otherwise, #bound)
             }
 
             /// The elements summed from `start`, first to last, each added by `add`.

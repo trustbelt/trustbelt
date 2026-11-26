@@ -558,8 +558,13 @@ const WITHOUT: &str = "`lines.without(|line: Line| line.item == command.item)`";
 const REPLACING: &str = "`rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| \
                          Tool { id: held.id, rate: command.rate })`";
 
+/// The form of `.first`, for the messages: the tool hire's, where a tool not on the rack is read
+/// as one already at the new rate.
+pub(crate) const FIRST: &str = "`rack.tools.first(|held: Tool| held.id == command.tool, Tool { id: \
+                                command.tool, rate: command.rate })`";
+
 /// The operations of a list that take a closure.
-const OVER_A_LIST_NAMES: [&str; 5] = ["all", "any", "sum", "without", "replacing"];
+const OVER_A_LIST_NAMES: [&str; 6] = ["all", "any", "sum", "without", "replacing", "first"];
 
 /// Refuses a closure given to `.all`, `.any`, `.sum`, `.without` or `.replacing` whose parameters
 /// do not each name their type, or that takes the wrong number of them, or a second closure
@@ -623,6 +628,7 @@ fn closure_over_a_list(name: &Ident, group: &proc_macro2::Group) -> syn::Result<
     let forms = match name.to_string().as_str() {
         "without" => WITHOUT,
         "replacing" => REPLACING,
+        "first" => FIRST,
         _ => OVER_A_LIST,
     };
     if name == "replacing" {
@@ -638,6 +644,19 @@ fn closure_over_a_list(name: &Ident, group: &proc_macro2::Group) -> syn::Result<
                     "`.replacing` over a list takes two closures of an element: the condition an \
                      element to replace satisfies, then what replaces it, an element of the same \
                      list, as in {REPLACING}"
+                ),
+            ));
+        }
+    } else if name == "first" {
+        let closure_first = matches!(arguments.first(), Some(syn::Expr::Closure(_)));
+        if !closure_first || arguments.len() != 2 || closures.len() != 1 || first.inputs.len() != 1
+        {
+            return Err(syn::Error::new(
+                first.or1_token.span,
+                format!(
+                    "`.first` over a list takes a closure of an element, the condition the element \
+                     read satisfies, then the element it gives where none does: nothing is given \
+                     by default, so the decision writes it, as in {FIRST}"
                 ),
             ));
         }
@@ -1062,11 +1081,15 @@ pub fn declare(bare: &Written, kind: Bare, camel: &str) -> String {
         Bare::Map => "A domain holds no map: a table of the bounded context holds aggregates by \
                       their key (`orders: Order by OrderId`), and a value that pairs a few keys \
                       with values is a list of records, `Prices(List<Price>, at most 10);` with \
-                      `Price { item: ItemId, amount: Money }`"
+                      `Price { item: ItemId, amount: Money }`, read by its key with `first` \
+                      (`prices.first(|price: Price| price.item == command.item, Price { item: \
+                      command.item, amount: Money::ZERO })`), changed with `replacing` and taken \
+                      off with `without`"
             .to_string(),
         Bare::Set => "A domain holds no set: a list of the block, `Items(List<ItemId>, at most \
                       10);`, holds its elements in the order they were added, and `has` says \
-                      whether it holds one, which a decision that adds one asks first"
+                      whether it holds one, which a decision that adds one asks first, so that \
+                      no element is held twice; `without` takes one off"
             .to_string(),
         Bare::Time => format!(
             "A domain reads no clock: the time arrives as a value the command carries, a number \

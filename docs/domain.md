@@ -137,7 +137,7 @@ collection, `()`), at the type, with what to declare in its place:
 | what it is | text a domain stores, copies and compares for equality, and never looks into: no length, no characters, no joining | at most the number it states of a value of the domain, in the order they were added: every operation reads a list through that bound, so `count` is never more |
 | what it becomes | `pub struct Address(pub trustbelt_domain::text::Text)`, a key of a table as a number is | `pub struct Lines(pub trustbelt_domain::list::List<Line>)`, and the frame's operations written for it with its bound (below) |
 | what the frame holds | at most 255 bytes of UTF-8, in place (`text::BYTES`) | at most 32 elements, in place (`list::CAPACITY`); the bound written is from 1 to 32 |
-| how a value is made | the application gives it: `Text::new("12 Mill Lane")`, `None` for one too long; a decision copies one the command carries | `Lines::EMPTY`, and `.with(line)` for each element; from another list, `.without(..)` and `.replacing(..)` by a condition |
+| how a value is made | the application gives it: `Text::new("12 Mill Lane")`, `None` for one too long; a decision copies one the command carries | the application gives it: `Lines::new(&[line])`, `None` for more than its bound; a decision writes `Lines::EMPTY` and `.with(line)` for each element, and from another list `.without(..)` and `.replacing(..)` by a condition |
 | in example data | with its content, of at most 255 bytes: `Address("12 Mill Lane")` | with its elements, at most its bound: `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`, or `Lines::EMPTY` |
 | what Verus proves | two texts are equal exactly when they hold the same bytes, and two texts of example data with different contents are different, so an example shows the branch of a decision where two texts differ | each operation's code equals its formula, in the frame, once; the block's code of each calls the frame's; and what an invariant over every element needs across `without` and `replacing` (below) |
 
@@ -156,6 +156,7 @@ names: an element is taken off, or another put in its place, by a condition, as 
 | `lines.has(line)` | whether it holds an element equal to `line` | yes |
 | `lines.all(\|line: Line\| line.quantity.at_least_one())` | whether every element satisfies the condition | yes |
 | `lines.any(\|line: Line\| line.item == command.item)` | whether some element does | yes |
+| `rack.tools.first(\|held: Tool\| held.id == command.tool, Tool { id: command.tool, rate: command.rate })` | the first element that satisfies the condition, or the second argument where none does: one element, read by a condition, and what it gives where no element satisfies it is written, never chosen by the frame | yes |
 | `lines.sum(Quantity::NONE, \|total: Quantity, line: Line\| total.plus(line.quantity))` | the elements summed from a start, first to last, each step an operation of the domain's own, which says what happens at its bound | yes |
 | `lines.without(\|line: Line\| line.item == command.item)` | the list without every element that satisfies the condition, the others in the order they were | yes |
 | `rack.tools.replacing(\|held: Tool\| held.id == command.tool, \|held: Tool\| Tool { id: held.id, rate: command.rate })` | the list with every element that satisfies the condition replaced by what the second closure gives of it, an element of the same list; the others as they were, in the same order | yes |
@@ -167,10 +168,23 @@ within it and `count` does not grow; and what `all` said of the list it still sa
 without some elements. Of the list with some replaced it still says it when what replaces an
 element satisfies the condition too, which Verus sees from the decision (the tool hire's
 `Reprice` rejects a rate over the limit), or a proof by hand calls
-`List::lemma_replacing_keeps_all`. An arrow does not take a closure yet: the decision gives the
-new list to its event, as the tool hire's `Withdraw` does (`BACKLOG.md`).
+`List::lemma_replacing_keeps_all`. Of `first`, the same group proves that the element found
+satisfies the condition where some element does, is the second argument where none does, and
+satisfies what `all` says of the list where some element satisfies the condition or the second
+argument satisfies it too: a decision that reads `rack.tools.first(..).rate` reads a rate within
+the limit every tool keeps.
 
-An operation a value does not have (`command.lines.first()`, `command.address.is_empty()`) is
+An arrow takes these closures as a decision does, so an event carries what changed and not the
+whole new list: the tool hire's `Withdrawn { tool: ToolId }: Rack(rack) => Rack { tools:
+rack.tools.without(|held: Tool| held.id == tool) }`. A closure's parameter is the closure's own;
+anything else the arrow reads is a field of the event or the state it starts from.
+
+A list that arrives from outside, in a command, is made by the application with `Lines::new`,
+which refuses more elements than the bound, as `Text::new` refuses a long text; a list made by
+hand, field by field, in a plain crate is still read as its first places up to the bound
+(`BACKLOG.md`).
+
+An operation a value does not have (`command.lines.last()`, `command.address.is_empty()`) is
 refused before the compiler, at its name, with the operations the value has and how one is
 declared (the rule `known`), wherever the blocks state the type of what it is called on: a field
 of the command or of a state, `self` and a parameter of an operation, a closure's parameter
@@ -182,10 +196,10 @@ Each is refused where it is written, with what to write instead:
 
 | What | Write instead |
 |---|---|
-| a map (`Map`, `HashMap`, `BTreeMap`) | a table of the bounded context (`orders: Order by OrderId`), or a list of records |
-| a set (`Set`, `HashSet`, `BTreeSet`) | a list of the block, `Items(List<ItemId>, at most 10);`, and `has` |
+| a map (`Map`, `HashMap`, `BTreeMap`) | a table of the bounded context (`orders: Order by OrderId`), or a list of records read by its key with `first` |
+| a set (`Set`, `HashSet`, `BTreeSet`) | a list of the block, `Items(List<ItemId>, at most 10);`, and `has`, asked before `with` so that no element is held twice |
 | a list or a text held bare (`Vec<Line>`, `List<Line>`, `[Line; 3]`, `String`, `Text`) | a list or a text of `value_objects!`, `Lines(List<Line>, at most 10);`, `Name(Text);` |
-| a list of no stated bound, or above 32 | `at most` a bound from 1 to 32 |
+| a list of no stated bound, or above 32 | `at most` a bound from 1 to 32; more elements are a table of aggregates, keyed by the owner and a number (one aggregate for each instalment of a schedule) |
 | an operation on a text, or anything read in it | nothing: a text is stored, copied and compared |
 | a text in a state `initial` builds | an event that carries the text, since a text has no constant |
 | time read from a clock (`Instant`, `SystemTime`, `Duration`) | a value the command carries, a number such as `Day(u32);` |

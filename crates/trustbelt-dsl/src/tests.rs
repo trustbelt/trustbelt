@@ -7306,6 +7306,8 @@ fn value_objects_writes_a_text_and_a_list_with_the_frames_operations() {
             "{ Lines(self.0.without(test, Ghost(holds), 10usize)) }",
             "pub open spec fn spec_replacing(self, holds: spec_fn(Line) -> bool, by: spec_fn(Line) -> Line) -> Lines { Lines(self.0.spec_replacing(holds, by, 10usize)) }",
             "{ Lines(self.0.replacing(test, Ghost(holds), make, Ghost(by), 10usize)) }",
+            "pub open spec fn spec_first(self, holds: spec_fn(Line) -> bool, otherwise: Line) -> Line { self.0.spec_first(holds, otherwise, 10usize) }",
+            "{ self.0.first(test, Ghost(holds), otherwise, 10usize) }",
         ],
     );
     // A measure is a formula only, and a list is no key.
@@ -7347,7 +7349,11 @@ fn value_objects_refuses_a_text_or_a_list_written_otherwise() {
         ),
         (
             "/// Lines.\n Lines(List<Line>, at most 33);",
-            &["at most 32, the frame's `list::CAPACITY`"][..],
+            &[
+                "at most 32, the frame's `list::CAPACITY`",
+                "a table of the bounded context, one aggregate for each, keyed by their owner and a number",
+                "`instalments: Instalment by InstalmentKey`",
+            ][..],
         ),
         (
             "/// Lines.\n Lines(List<Line>, at most 10) { const NONE = 0; }",
@@ -7437,6 +7443,7 @@ fn a_bare_text_a_list_a_map_a_set_or_a_clock_is_refused_where_a_domain_holds_a_v
                 "is of the bare type `Map`",
                 "A domain holds no map",
                 "`orders: Order by OrderId`",
+                "read by its key with `first`",
             ][..],
         ),
         (
@@ -8475,6 +8482,91 @@ fn a_value_named_once_in_examples_is_put_in_place_before_anything_is_read() {
         says(
             &refused(crate::expand_command, &named.replacen(from, to, 1)),
             &[said],
+        );
+    }
+}
+
+/// An arrow takes a closure over a list: the names the closure binds are not read from outside
+/// it, so the arrow reads the event's field and the state it starts from, and a name read inside
+/// the closure that is neither is still found.
+#[test]
+fn an_arrow_reads_no_name_a_closure_binds() {
+    let read = |written: &str| -> Vec<String> {
+        crate::command::names_read(&tokens(written))
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(
+        read("rack.tools.without(|held: Tool| held.id == tool)"),
+        ["rack", "tool"]
+    );
+    assert_eq!(
+        read(
+            "rack.tools.replacing(|held: Tool| held.id == tool, |held: Tool| Tool { id: held.id, rate })"
+        ),
+        ["rack", "tool", "rate"]
+    );
+    // `||` between two conditions binds nothing.
+    assert_eq!(read("paid || late"), ["paid", "late"]);
+    // What the decision reads is not the arrow's: `command` is read, and refused by the block.
+    assert_eq!(
+        read("rack.tools.without(|held: Tool| held.id == command.tool)"),
+        ["rack", "command"]
+    );
+}
+
+/// `first` gives one element of a list, found by a condition, or what the decision writes where
+/// none satisfies it: written as code twice, the condition as code and as a formula, and as its
+/// formula; and refused where it is not given its condition and what it gives otherwise.
+#[test]
+fn the_first_element_is_written_as_a_formula_and_as_code() {
+    let written = "rack.tools.first(|held: Tool| held.id == command.tool, Tool { id: command.tool, rate: command.rate }).rate";
+    holds(
+        &crate::formula::code(&tokens(written))
+            .to_string()
+            .replace(' ', ""),
+        &[
+            "rack.tools.first(|held: Tool| -> (found: bool) ensures found == (held.id == command.tool), { held.id == command.tool }, Ghost(|held: Tool| held.id == command.tool), Tool { id: command.tool, rate: command.rate }).rate",
+        ],
+    );
+    holds(
+        &crate::formula::formula(&tokens(written))
+            .to_string()
+            .replace(' ', ""),
+        &[
+            "rack.tools.spec_first(|held: Tool| held.id == command.tool, Tool { id: command.tool, rate: command.rate }).rate",
+        ],
+    );
+    let lemmas = "broadcastuse::trustbelt_domain::list::group_list;";
+    let text = COMMAND.replace(
+        "order.attempts.more_than_one()",
+        "order.attempts.more_than_one() && order.lines.first(|line: Line| line.quantity.at_least_one(), Line { item: ItemId(1), quantity: Quantity(1) }).quantity.at_least_one()",
+    );
+    holds_in(
+        &becomes(crate::expand_command, &text),
+        "prooffnevent_lands(",
+        &[lemmas],
+    );
+    for written in [
+        "lines.first(|line: Line| line.quantity.at_least_one()).quantity.at_least_one()",
+        "lines.first(|line| line.quantity.at_least_one(), Line::NONE).quantity.at_least_one()",
+        "lines.first(Line::NONE, |line: Line| line.quantity.at_least_one()).quantity.at_least_one()",
+        "lines.first(|line: Line| line.quantity.at_least_one(), |line: Line| line).quantity.at_least_one()",
+    ] {
+        let text = AGGREGATE.replace(
+            "invariant attempts.at_least_one()",
+            &format!("invariant attempts.at_least_one() && {written}"),
+        );
+        let said = refused(crate::expand_aggregate, &text);
+        assert!(
+            said.contains("`.first` over a list takes a closure of an element")
+                || said.contains("a closure over a list names the type of what it binds"),
+            "{said}"
+        );
+        says(
+            &said,
+            &["`rack.tools.first(|held: Tool| held.id == command.tool, Tool { id:"],
         );
     }
 }
