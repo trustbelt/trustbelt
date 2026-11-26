@@ -25,7 +25,7 @@ Each command that changes a course (`handles`): who sends it, its errors, its de
 
 ### Enrol
 
-*Staff put a member on the safety course, carrying whether they are a member.* Sent by: Staff. It changes `course`, an aggregate alone. Carries: `member: MemberId`, `membership: Membership` (from facts: the application reads it from the context, and the fact of the command holds it true).
+*Staff put a member on the safety course, carrying whether they are a member.* Sent by: Staff. It changes `course`, an aggregate alone. Carries: `attendee: MemberId`, `standing: Membership` (from facts: the application reads it from the context, and the fact of the command holds it true).
 
 | Error | What it means |
 |---|---|
@@ -34,18 +34,18 @@ Each command that changes a course (`handles`): who sends it, its errors, its de
 
 | In state | Decided in this order | Event or error | Goes to | Policy |
 |---|---|---|---|---|
-| Open (`course`) | if `command.membership == Membership::NotMember` | rejected: **Not a member** | stays |  |
+| Open (`course`) | if `command.standing == Membership::NotMember` | rejected: **Not a member** | stays |  |
 |  | else if `course.attendees.is_full()` | rejected: **Full** | stays |  |
-|  | otherwise | **Enrolled**: The member is on the course, after those who enrolled before. It carries `attendees: Attendees`, given `course.attendees.with(command.member)`. | Open, with `attendees` | nothing |
+|  | otherwise | **Enrolled**: The member is on the course, after those who enrolled before. It carries `attendees: Attendees`, given `course.attendees.with(command.attendee)`. | Open, with `attendees` | nothing |
 | Held | always | nothing happens | stays |  |
 
 Examples (`examples`):
 
 | Gives | In | Command |
 |---|---|---|
-| Enrolled | `Open { attendees: Attendees::EMPTY }` | `Enrol { member: MemberId(1), membership: Membership::Member }` |
-| rejected: Not a member | `Open { attendees: Attendees::EMPTY }` | `Enrol { member: MemberId(1), membership: Membership::NotMember }` |
-| rejected: Full | `Open { attendees: Attendees([MemberId(1), MemberId(2), MemberId(3), MemberId(4), MemberId(5), MemberId(6), MemberId(7), MemberId(8)]) }` | `Enrol { member: MemberId(1), membership: Membership::Member }` |
+| Enrolled | `Open { attendees: Attendees::EMPTY }` | `Enrol { attendee: MemberId(1), standing: Membership::Member }` |
+| rejected: Not a member | `Open { attendees: Attendees::EMPTY }` | `Enrol { attendee: MemberId(1), standing: Membership::NotMember }` |
+| rejected: Full | `Open { attendees: Attendees([MemberId(1), MemberId(2), MemberId(3), MemberId(4), MemberId(5), MemberId(6), MemberId(7), MemberId(8)]) }` | `Enrol { attendee: MemberId(1), standing: Membership::Member }` |
 
 ### Hold
 
@@ -94,11 +94,11 @@ flowchart LR
     a_Enrol --> x_3_rejected
 ```
 
-The facts it carries about other aggregates, which the unit of work checks against what is stored before any step (`facts`): *Whether the member put on the course joined, as the command says: the fact reads one member by their key.* They read: one aggregate of `members`, by the key `command.member`.
+The facts it carries about other aggregates, which the unit of work checks against what is stored before any step (`facts`): *Whether the member put on the course joined, as the command says: the fact reads one member by their key.* They read: one aggregate of `members`, by the key `command.attendee`.
 
 ```rust
-(command.membership == Membership::Member) == match members.get(command.member) {
-    Some(Joined) | Some(Rewarded) => true,
+(command.standing == Membership::Member) == match members.get(command.attendee) {
+    Some(Rewarded) | Some(Joined) => true,
     Some(NotJoined) | None => false,
 }
 ```
@@ -131,7 +131,7 @@ Each story is a `scenario!` that sends a command to a course: one command, sent 
 *Staff put the second member on the safety course; the fact reads them by their key.* The example of Enrol that the context names (`shown by`).
 
 - Given: where the story "[A second member joins with another card](member.md#a-second-member-joins-with-another-card)" ends (`after a_second_member_joins_with_another_card`)
-- When: Staff sends `Enrol { member: MemberId(2), membership: Membership::Member }`
+- When: Staff sends `Enrol { attendee: MemberId(2), standing: Membership::Member }`
 - Then, what changes, everything else as it was: `Hire { course: Course::Open { attendees: Attendees([MemberId(2)]) } }`
 - Events, in order: `Course: Enrol::Enrolled { attendees: Attendees([MemberId(2)]) }`
 - Requests to the outside: nothing
@@ -143,7 +143,7 @@ Each story is a `scenario!` that sends a command to a course: one command, sent 
 *The first member is put on the course after the second.*
 
 - Given: where the story "[A member is put on the course](#a-member-is-put-on-the-course)" ends (`after a_member_is_put_on_the_course`)
-- When: Staff sends `Enrol { member: MemberId(1), membership: Membership::Member }`
+- When: Staff sends `Enrol { attendee: MemberId(1), standing: Membership::Member }`
 - Then, what changes, everything else as it was: `Hire { course: Course::Open { attendees: Attendees([MemberId(2), MemberId(1)]) } }`
 - Events, in order: `Course: Enrol::Enrolled { attendees: Attendees([MemberId(2), MemberId(1)]) }`
 - Requests to the outside: nothing

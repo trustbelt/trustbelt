@@ -53,7 +53,7 @@
 //! (`Collect::Collected { price } => now Take(id) { amount: price }`), and the event alone where it
 //! reads none (`PlaceOrder::Placed => ..`); the block writes the pattern that passes over the rest.
 //! A row may issue a command at once for each element of a list its event carries, in the list's
-//! order, and then nothing else: `Hold::Held { attendees } => now each attendees, |attendee:
+//! order, and then nothing else: `Hold::Given { attendees } => now each attendees, |attendee:
 //! MemberId| Certify(attendee);`, a closure that names the type it binds, as a list's `all` does,
 //! and gives the command, its key read from the element. Its reaction is the list's `spec_each`,
 //! its code the list's `each`; the command it issues leads to nothing at once (its weight is 0),
@@ -375,7 +375,7 @@ pub(crate) struct Each {
 
 /// A row that issues a command for each element of a list, as an author writes one, for the
 /// messages.
-pub(crate) const EACH_EXAMPLE: &str = "Hold::Held { attendees } => now each attendees, |attendee: \
+pub(crate) const EACH_EXAMPLE: &str = "Hold::Given { attendees } => now each attendees, |attendee: \
                                        MemberId| Certify(attendee);";
 
 /// One row of `policies`: the command, the event with the pattern of its fields (`{ due, .. }`)

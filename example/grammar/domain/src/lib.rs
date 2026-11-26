@@ -288,7 +288,7 @@ command! {
 
 command! {
     /// Staff put a member on the safety course, carrying whether they are a member.
-    Enrol { member: MemberId, membership: Membership from facts } changes Course;
+    Enrol { attendee: MemberId, standing: Membership from facts } changes Course;
 
     events {
         /// The member is on the course, after those who enrolled before.
@@ -303,17 +303,17 @@ command! {
 
     decide {
         Open(course) =>
-            if command.membership == Membership::NotMember { reject NotAMember }
+            if command.standing == Membership::NotMember { reject NotAMember }
             else if course.attendees.is_full() { reject Full }
-            else { Enrolled { attendees: course.attendees.with(command.member) } },
+            else { Enrolled { attendees: course.attendees.with(command.attendee) } },
         Held => nothing,
     }
 
     examples {
-        let enrol = Enrol { member: MemberId(1), membership: Membership::Member };
+        let enrol = Enrol { attendee: MemberId(1), standing: Membership::Member };
 
         Enrolled:          given Open { attendees: Attendees::EMPTY }, when enrol;
-        reject NotAMember: given Open { attendees: Attendees::EMPTY }, when Enrol { member: MemberId(1), membership: Membership::NotMember };
+        reject NotAMember: given Open { attendees: Attendees::EMPTY }, when Enrol { attendee: MemberId(1), standing: Membership::NotMember };
         reject Full:       given Open { attendees: Attendees([MemberId(1), MemberId(2), MemberId(3), MemberId(4), MemberId(5), MemberId(6), MemberId(7), MemberId(8)]) }, when enrol;
     }
 }
@@ -685,8 +685,8 @@ bounded_context! {
         /// Whether the member put on the course joined, as the command says: the fact reads one
         /// member by their key.
         external Enrol on course, sent by Staff,
-            facts: (command.membership == Membership::Member) == match members.get(command.member) {
-                Some(Joined) | Some(Rewarded) => true,
+            facts: (command.standing == Membership::Member) == match members.get(command.attendee) {
+                Some(Rewarded) | Some(Joined) => true,
                 Some(NotJoined) | None => false,
             },
             shown by a_member_is_put_on_the_course;
@@ -1312,7 +1312,7 @@ scenario! {
     /// Staff put the second member on the safety course; the fact reads them by their key.
     a_member_is_put_on_the_course {
         given:   after a_second_member_joins_with_another_card,
-        when:    Staff sends Enrol { member: MemberId(2), membership: Membership::Member },
+        when:    Staff sends Enrol { attendee: MemberId(2), standing: Membership::Member },
         then:    Hire { course: Course::Open { attendees: Attendees([MemberId(2)]) } },
         events:  [Course: Enrol::Enrolled { attendees: Attendees([MemberId(2)]) }],
         outside: [],
@@ -1325,7 +1325,7 @@ scenario! {
     a_second_member_is_put_on_the_course {
         let attendees = Attendees([MemberId(2), MemberId(1)]);
         given:   after a_member_is_put_on_the_course,
-        when:    Staff sends Enrol { member: MemberId(1), membership: Membership::Member },
+        when:    Staff sends Enrol { attendee: MemberId(1), standing: Membership::Member },
         then:    Hire { course: Course::Open { attendees } },
         events:  [Course: Enrol::Enrolled { attendees }],
         outside: [],
