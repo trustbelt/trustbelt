@@ -149,11 +149,11 @@ fn a_rejection_is_recorded_after_a_conflict_too() {
         },
     );
     let answer = send(&mut store, 1, unknown);
-    assert_eq!(answer, Ok(Reply::Rejected(Rejection::NotCarriedOut)));
+    assert_eq!(answer, Ok(Reply::Rejected(Rejection::NotFound)));
     assert_eq!(store.writes(), 2);
     assert_eq!(
         port::reply(&mut store, CommandId::Sent(1)),
-        Some(Reply::Rejected(Rejection::NotCarriedOut))
+        Some(Reply::Rejected(Rejection::NotFound))
     );
     all_ended(&store);
 }

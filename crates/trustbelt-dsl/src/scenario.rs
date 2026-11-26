@@ -45,9 +45,11 @@
 //! off. An ending states values: an operation called in it is refused, so that it checks the
 //! operation and does not compute it again. It ends in `rejected: Command::Error`, the error the
 //! command's own decision rejects it with in the aggregate it meets, with the value of each field
-//! it carries (`rejected: Repay::MoreThanOwed { owed: Paise(5000000) }`), or `rejected:
-//! NotCarriedOut` when the command is rejected elsewhere (its aggregate is missing, or a command
-//! issued after it is rejected), which the block proves; in `untrue`, when the facts the command
+//! it carries (`rejected: Repay::MoreThanOwed { owed: Paise(5000000) }`), or in the frame's
+//! refusal that rejects it elsewhere: `rejected: NotFound` (no aggregate under its key),
+//! `AlreadyExists` (one stands already where it creates) or `ChainRejected` (a command issued
+//! after it is rejected); the block proves the chain gives exactly that case of the context's
+//! `Rejection`, with the error's value. It ends in `untrue`, when the facts the command
 //! carries are not true of `given`, so that the unit of work turns it away before any step; or,
 //! for an actor who may not send the command, in `unauthorized` (with no `given`). The lemma's
 //! proof is written here: the fuel to unfold the chain, and the extensional equality of each
@@ -108,6 +110,33 @@ pub(crate) const FIELDS: &[Field] = &[
         example: "proved by lemma_a_voucher_of_five_postings_and_a_fee,",
     },
 ];
+
+/// The refusals of the frame, the cases of a context's `Rejection` that are no command's own
+/// error, each with when it is given: what `rejected:` names where the command's own decision
+/// does not reject it.
+pub(crate) const REFUSALS: [(&str, &str); 3] = [
+    (
+        "NotFound",
+        "no aggregate stands under the key the command names",
+    ),
+    (
+        "AlreadyExists",
+        "an aggregate stands already under the key of a command that creates one",
+    ),
+    (
+        "ChainRejected",
+        "a command the chain issues at once is rejected, and the whole command with it",
+    ),
+];
+
+/// The refusals of the frame as a message lists them.
+fn refusals() -> String {
+    REFUSALS
+        .iter()
+        .map(|(refusal, when)| format!("`rejected: {refusal}` ({when})"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// The words of the block's grammar that stand where a value may, which no `let` names.
 const WORDS: &[&str] = &[
@@ -301,8 +330,9 @@ impl Given {
 
 pub(crate) enum Ending {
     Carried(Box<Carried>),
-    /// The context's rejection, and the command's own error when it is that: the command, the
-    /// error, and what it carries as written (`{ owed: Paise(5000000) }`), when it carries
+    /// The case of the context's `Rejection`: a refusal of the frame (`NotFound`,
+    /// `AlreadyExists`, `ChainRejected`), or the command's own, and then its error: the command,
+    /// the error, and what it carries as written (`{ owed: Paise(5000000) }`), when it carries
     /// anything.
     Rejected(Ident, Option<(Ident, Ident, Option<proc_macro2::Group>)>),
     Untrue,
@@ -595,10 +625,14 @@ fn fields_of(
         let _rejected: Ident = input.parse()?;
         let place = head.at(
             format!("in `rejected` of `{name}`"),
-            "rejected: Repay::MoreThanOwed { owed: Paise(5000000) },    or    rejected: NotCarriedOut,",
+            "rejected: Repay::MoreThanOwed { owed: Paise(5000000) },    or    rejected: NotFound,",
         );
         let _colon: Token![:] = place.token(input, "`:` after `rejected`")?;
-        let first = place.name(input, "the command and its error, or `NotCarriedOut`")?;
+        let first = place.name(
+            input,
+            "the command and its error, or the frame's refusal: `NotFound`, `AlreadyExists` or \
+             `ChainRejected`",
+        )?;
         let ending = if input.peek(Token![::]) {
             let _path: Token![::] = input.parse()?;
             let error = place.name(input, &format!("the error of `{first}` after `::`"))?;
@@ -619,20 +653,27 @@ fn fields_of(
                     ),
                 ));
             }
-            Ending::Rejected(
-                Ident::new("NotCarriedOut", first.span()),
-                Some((first, error, carries)),
-            )
-        } else if first == "NotCarriedOut" {
+            Ending::Rejected(first.clone(), Some((first, error, carries)))
+        } else if REFUSALS.iter().any(|(refusal, _)| first == refusal) {
             Ending::Rejected(first, None)
+        } else if first == "NotCarriedOut" {
+            // Renamed: the rejection now says why.
+            return Err(syn::Error::new(
+                first.span(),
+                format!(
+                    "`NotCarriedOut` is no longer a rejection: a rejection says why. Name the \
+                     refusal you mean: {}",
+                    refusals()
+                ),
+            ));
         } else {
             return Err(syn::Error::new(
                 first.span(),
                 format!(
                     "a rejection is one of the command's own errors, \
-                     `rejected: {}::{first}`, or `rejected: NotCarriedOut` when the command is \
-                     rejected elsewhere",
-                    when.routed
+                     `rejected: {}::{first}`, or a refusal of the frame: {}",
+                    when.routed,
+                    refusals()
                 ),
             ));
         };
@@ -1505,8 +1546,9 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                 );
                 quote! { #start if #several { #star } else { #line } }
             };
-            // The command's own error, in the aggregate it meets.
-            let (rejected_by, rejected_by_proof) = match error {
+            // The command's own error, in the aggregate it meets; and the rejection the chain
+            // gives, its case of `Rejection` with that error, or the frame's refusal named.
+            let (rejected_by, rejected_by_proof, rejected_with, shown) = match error {
                 Some((cmd, error, carries)) => {
                     let met = crate::fields::own_at("aggregate", error.span());
                     let error_type = crate::names::error_of(cmd);
@@ -1554,7 +1596,12 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                             #told
                         }
                     });
-                    (quote! { #stated, }, quote! { #lemma(); })
+                    (
+                        quote! { #stated, },
+                        quote! { #lemma(); },
+                        quote_spanned! {error.span()=> Rejection::#cmd(#error_type::#error #carried) },
+                        format!("{cmd}::{error}"),
+                    )
                 }
                 // Rejected elsewhere than by the command's own decision: where that decision
                 // rejects it, the scenario names its error, the stronger ending.
@@ -1577,9 +1624,12 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                         &format!(
                             "`decide` of `{routed}` rejects the command itself, in the aggregate \
                              it meets: name the error it gives, `rejected: {routed}::<error>`, with \
-                             what the error carries, which says more; `rejected: NotCarriedOut` is \
-                             for a command rejected outside its own decision, where its aggregate \
-                             is missing or a command issued after it is rejected"
+                             what the error carries; `rejected: {rejection}` is for a command \
+                             rejected outside its own decision ({})",
+                            REFUSALS
+                                .iter()
+                                .find(|(refusal, _)| rejection == refusal)
+                                .map_or("", |(_, when)| when)
                         ),
                         &stated,
                     );
@@ -1594,19 +1644,25 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                             #told
                         }
                     });
-                    (quote! { #stated, }, quote! { #lemma(); })
+                    (
+                        quote! { #stated, },
+                        quote! { #lemma(); },
+                        quote_spanned! {at=> Rejection::#rejection },
+                        rejection.to_string(),
+                    )
                 }
             };
             let told = crate::told::assert(
                 name.span(),
                 &format!(
-                    "`{routed}` is not rejected with `{rejection}`: it is carried out, with every \
-                     command that follows it at once; write a `given` or a command that a decision \
-                     of the chain rejects, or end the scenario in `then:`"
+                    "`{routed}` is not rejected with `{shown}`: it is carried out, with every \
+                     command that follows it at once, or rejected for another reason; write a \
+                     `given` or a command that is rejected so, name the rejection it meets, or \
+                     end the scenario in `then:`"
                 ),
                 &quote_spanned! {name.span()=>
                     #carried(#given_fn(), ::trustbelt_domain::context::Routed::External(#command_fn()))
-                        == Err::<::trustbelt_domain::context::Carried<#context>, Rejection>(Rejection::#rejection)
+                        == Err::<::trustbelt_domain::context::Carried<#context>, Rejection>(#rejected_with)
                 },
             );
             quote_spanned! {name.span()=>
@@ -1617,7 +1673,7 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                         #facts
                         #rejected_by
                         #carried(#given_fn(), ::trustbelt_domain::context::Routed::External(#command_fn()))
-                            == Err::<::trustbelt_domain::context::Carried<#context>, Rejection>(Rejection::#rejection),
+                            == Err::<::trustbelt_domain::context::Carried<#context>, Rejection>(#rejected_with),
                 {
                     broadcast use #group;
                     #apart

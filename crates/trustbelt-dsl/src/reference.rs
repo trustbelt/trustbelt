@@ -512,14 +512,24 @@ const SCENARIO_FORMS: &[Form] = &[
         host: Host::Quoted(GRAMMAR),
     },
     Form {
-        says: "A context no command need reach, written out and said to be supposed: the rows it supposes, and last `rest: after <scenario>`, the context that scenario ends in with these rows put in, or `rest: empty`, every other table empty. Only a scenario no `shown by` names may suppose its context. `rejected: NotCarriedOut` ends one whose command is rejected outside its own decision (its aggregate is missing, or a command issued after it is rejected); where its own decision rejects it, the scenario names the error, and the block refuses `NotCarriedOut`.",
-        written: "given:    supposing Shop { parcels: { OrderId(7) => Parcel::Packed }, rest: after an_order_is_placed_and_its_payment_asked_for },\nwhen:     PaymentProvider sends RecordPayment(OrderId(7)) { payment: Payment::Succeeded },\nrejected: NotCarriedOut,",
+        says: "A context no command need reach, written out and said to be supposed: the rows it supposes, and last `rest: after <scenario>`, the context that scenario ends in with these rows put in, or `rest: empty`, every other table empty. Only a scenario no `shown by` names may suppose its context. `rejected: ChainRejected` ends one whose command is carried out and a command its chain issues at once is rejected, which rejects the whole command: never in a context a command reaches, which is sound.",
+        written: "given:    supposing Shop { parcels: { OrderId(7) => Parcel::Packed }, rest: after an_order_is_placed_and_its_payment_asked_for },\nwhen:     PaymentProvider sends RecordPayment(OrderId(7)) { payment: Payment::Succeeded },\nrejected: ChainRejected,",
         host: Host::Quoted(SHOP),
     },
     Form {
-        says: "A command rejected by its own decision, with the error and what it carries.",
+        says: "A command rejected by its own decision, with the error and what it carries: the chain gives the command's case of the context's `Rejection`, `Rejection::Repay(RepayError::MoreThanOwed { owed: Paise(3000000) })`, which the block proves.",
         written: "rejected: Repay::MoreThanOwed { owed: Paise(3000000) },",
         host: Host::Quoted("example/lender/domain/src/scenarios.rs"),
+    },
+    Form {
+        says: "A command the frame refuses before any decision, since no aggregate stands under its key: `Rejection::NotFound`. Where its own decision rejects it, the scenario names the error, and the block proves that it does not.",
+        written: "when:     Staff sends Review(BookingId(9)) { verdict: Verdict::Quote, price: Money(5) },\nrejected: NotFound,",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "A command that creates, refused before any decision since an aggregate stands already under its key: `Rejection::AlreadyExists`.",
+        written: "when:     Staff sends Join(MemberId(1)) { card: Card(30), card_use: CardUse::Free },\nrejected: AlreadyExists,",
+        host: Host::Quoted(GRAMMAR),
     },
     Form {
         says: "A command whose facts are not true of `given`: the unit of work turns it away before any step.",

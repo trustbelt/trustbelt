@@ -141,7 +141,7 @@ fn when_the_context_changed_the_repeat_decides_on_what_is_then_stored() {
     let answer = send(&mut store, 1, register(1, 5, PanUse::Free));
     assert_eq!(
         answer,
-        Ok(Reply::Rejected(Rejection::NotCarriedOut)),
+        Ok(Reply::Rejected(Rejection::AlreadyExists)),
         "the person was registered in between, so the repeat is rejected"
     );
     assert_eq!(store.writes(), 2);
@@ -150,7 +150,7 @@ fn when_the_context_changed_the_repeat_decides_on_what_is_then_stored() {
     );
     assert_eq!(
         port::reply(&mut store, CommandId::Sent(1)),
-        Some(Reply::Rejected(Rejection::NotCarriedOut))
+        Some(Reply::Rejected(Rejection::AlreadyExists))
     );
 }
 

@@ -155,3 +155,6 @@ with no wildcard arm, so that a new outcome fails the build there and not in fro
   or behind a lock.
 - A reply kept is kept for ever: nothing forgets one.
 - A read of a list in pages, sums, reports: a read is written by hand over what is stored.
+- The words of a rejection: the domain gives each rejection by its name with what it carries
+  (`Rejection::Repay(RepayError::MoreThanOwed { owed })`), and the lender's controller still tells
+  every one `Told::Rejected`.

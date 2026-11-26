@@ -66,10 +66,14 @@ no blocks. Only the domain is proved: what stands around it rests on Rust's type
    - who sent a request: decided, the adapter's. It establishes who a sender is and hands the
      application the domain's `Actor`, which the application passes on; where it keeps roles is its
      own, and no authentication adapter is built;
-   - the words of a rejection: every reply is `NotCarriedOut`, and once a reason reaches the
-     actor the order of the checks matters (the lender's `AcceptOffer` says "no open offer"
-     before "not the applicant") and so does the data an error carries. Proposed with the entry
-     block;
+   - the words of a rejection: the domain gives each by its name with what it carries
+     (`Rejection::Repay(RepayError::MoreThanOwed { owed })`, beside the frame's `NotFound`,
+     `AlreadyExists`, `ChainRejected`), and a scenario proves the exact one. Left: the lender's
+     controller still tells every rejection `Told::Rejected`, and what an actor is told of each is
+     the entry block's. The order in which the checks are made is the order of `decide`, which the
+     author writes (the lender's `AcceptOffer` says "no open offer" before "not the applicant"). A
+     command of `errors: none` has a case all the same, holding `NoError`, which is never made:
+     `bounded_context!` sees only its own text and cannot leave it out;
    - what answers a request, beyond its kind: the lender's `hand`, `kyc_answered`,
      `bureau_answered` and `woken` read the key from the request at the place, so `RecordKyc` of
      application 8 is never carried out at the place of `AskKyc(7)` through them (tested, not
@@ -235,7 +239,7 @@ Where "it verifies" says less than it seems:
 
 - **Rejecting is safe outside the scenarios, where a block says so.** Nothing after its first step
   rejects a command (`Sound::command_keeps_sound`), so every rejection is one the command's own
-  block writes. But a `decide` that rejects whenever the command would break an invariant, except
+  block writes, or the frame's refusal of a key with no aggregate or one already taken. But a `decide` that rejects whenever the command would break an invariant, except
   in the contexts its scenarios name, verifies; an `attempt` may be rejected in every scenario
   that issues it. A fact reads a field `from facts` and says what it equals (the rule `known`), so
   it is a claim the working set reads for the application and a rejection on it stands in

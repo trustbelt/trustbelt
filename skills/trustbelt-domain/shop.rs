@@ -371,7 +371,7 @@ scenario! {
     a_rejection_inside_the_chain_rejects_the_whole_command {
         given:    supposing Shop { parcels: { OrderId(7) => Parcel::Packed }, rest: after an_order_is_placed_and_its_payment_asked_for },
         when:     PaymentProvider sends RecordPayment(OrderId(7)) { payment: Payment::Succeeded },
-        rejected: NotCarriedOut,
+        rejected: ChainRejected,
     }
 }
 

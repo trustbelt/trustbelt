@@ -290,6 +290,14 @@ Also rejected when no booking stands under its key.
 
 Each story is a `scenario!` that sends a command to a booking: one command, sent in a stated context, and everything that follows it, on these values.
 
+### A review of no booking is rejected
+
+*A review of a booking nobody asked for: the frame refuses the command before any decision, since no booking stands under its key.*
+
+- Given: where the story "[A member joins with a card nobody holds](member.md#a-member-joins-with-a-card-nobody-holds)" ends (`after a_member_joins_with_a_card_nobody_holds`)
+- When: Staff sends `Review(BookingId(9)) { verdict: Verdict::Quote, price: Money(5) }`
+- It is rejected elsewhere than by its own decision, by the frame (`rejected: NotFound`): no aggregate stands under the key the command names. Nothing changes.
+
 ### A member asks and a review is awaited
 
 *A member asks for a tool; the fact reads them by their key. The event carries the due day, which the reaction reads, and the actor waits for a review.* The example of Ask that the context names (`shown by`).
@@ -364,7 +372,7 @@ Each story is a `scenario!` that sends a command to a booking: one command, sent
 
 - Given, supposed: a context written out, which no command is shown to reach (`supposing`): `Hire { members: { MemberId(1) => Member::Joined { card: Card(10) } }, bookings: { BookingId(2) => Booking::Accepted { member: MemberId(1), price: Money(5), due: Day(8) } }, payments: { BookingId(2) => Payment { amount: Money(5) } }, rest: empty }`
 - When: Staff sends `Collect(BookingId(2))`
-- It is rejected elsewhere than by its own decision: by the frame, where its aggregate is missing or, for a command that creates one, already stands, or by a command its chain carries out at once (`rejected: NotCarriedOut`). Nothing changes.
+- It is rejected elsewhere than by its own decision, by the frame (`rejected: ChainRejected`): a command the chain issues at once is rejected, and the whole command with it. Nothing changes.
 
 ### A quote past its day expires
 

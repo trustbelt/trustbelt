@@ -106,7 +106,9 @@ fn a_second_registration_of_one_pan_whose_fact_is_read_is_rejected_by_its_decisi
     );
     assert_eq!(
         answer,
-        Ok(Reply::Rejected(Rejection::NotCarriedOut)),
+        Ok(Reply::Rejected(Rejection::Register(
+            lender_domain::person::RegisterError::PanTaken
+        ))),
         "a fact read true reaches the decision, which rejects a PAN taken"
     );
     assert!(store.held.people.get(&PersonId(2)).is_none());

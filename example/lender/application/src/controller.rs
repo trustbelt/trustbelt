@@ -24,7 +24,7 @@
 //! | `Reply::Waiting(Awaited::Scoring(application, due))` | `Told::Waiting { on: Party::CreditBureau, .. }` |
 //! | `Reply::Waiting(Awaited::AwaitingDecision(application, due))` | `Told::Waiting { on: Party::Underwriter, .. }` |
 //! | `Reply::Waiting(Awaited::Offered(application, due))` | `Told::Waiting { on: Party::Applicant, .. }` |
-//! | `Reply::Rejected(Rejection::NotCarriedOut)` | `Told::Rejected` |
+//! | `Reply::Rejected(_)`, whatever the reason | `Told::Rejected` |
 //! | `Unavailable::Conflict` | `Told::TryAgain` |
 //! | `Unavailable::NotPermitted` | `Told::Forbidden` |
 //! | `Unavailable::Untrue` | `Told::FactsUntrue`, never through the application |
@@ -506,7 +506,7 @@ pub fn told(outcome: Outcome) -> Told {
     match outcome {
         Ok(Reply::Done) => Told::Done,
         Ok(Reply::Waiting(awaited)) => waiting(awaited),
-        Ok(Reply::Rejected(Rejection::NotCarriedOut)) => Told::Rejected,
+        Ok(Reply::Rejected(_)) => Told::Rejected,
         Err(Unavailable::Conflict) => Told::TryAgain,
         Err(Unavailable::NotPermitted) => Told::Forbidden,
         Err(Unavailable::Untrue) => Told::FactsUntrue,

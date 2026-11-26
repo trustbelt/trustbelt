@@ -3,7 +3,8 @@
 use crate::aggregate::Aggregate;
 #[cfg(verus_only)]
 use crate::context::{
-    created_in, each_consistent, handled_alone, handled_in, held_in, listed_after,
+    created_in, each_consistent, handled_alone, handled_in, held_in, listed_after, refused_alone,
+    refused_creating, refused_in,
 };
 use crate::decider::{AggregateEventOf, Changes, Creates, decide_and_evolve};
 use vstd::prelude::*;
@@ -445,7 +446,8 @@ pub trait Happens<K, E>: Sized {
     ;
 }
 
-/// Why a table could not carry a command out.
+/// Why a table could not carry a command out: `context::refused_in`, `refused_creating`, as
+/// code. `bounded_context!` gives each in its `Rejection`.
 pub enum NotHandled<Error> {
     /// No aggregate is stored under the key.
     Unknown,
@@ -477,7 +479,8 @@ pub fn handle_in<K: Key, D: Changes, H: Happens<K, AggregateEventOf<D>>>(
                 key,
                 *command,
             ) matches Some(done) && done.0 == over(beneath, final(table)@) && done.1 == happened,
-            Err(_) => handled_in::<K, D, H>(over(beneath, old(table)@), key, *command) is None,
+            Err(why) => handled_in::<K, D, H>(over(beneath, old(table)@), key, *command) is None
+                && why == refused_in::<K, D>(over(beneath, old(table)@), key, *command),
         },
         match result {
             Ok(Some(_)) => final(table).rows@ == old(table).rows@.push((key, final(table)@[key])),
@@ -517,8 +520,10 @@ pub fn handle_alone<D: Changes, H: Happens<(), AggregateEventOf<D>>>(
         match result {
             Ok(happened) => handled_alone::<D, H>(*old(aggregate), *command) matches Some(done)
                 && done.0 == *final(aggregate) && done.1 == happened,
-            Err(_) => handled_alone::<D, H>(*old(aggregate), *command) is None && *final(aggregate)
-                == *old(aggregate),
+            Err(error) => handled_alone::<D, H>(*old(aggregate), *command) is None && error
+                == refused_alone::<D>(*old(aggregate), *command) && *final(aggregate) == *old(
+                aggregate,
+            ),
         },
 {
     let (after, decision) = decide_and_evolve::<D>(*aggregate, command);
@@ -554,7 +559,8 @@ pub fn create_in<K: Key, D: Creates, H: Happens<K, AggregateEventOf<D>>>(
                 key,
                 *command,
             ) matches Some(done) && done.0 == over(beneath, final(table)@) && done.1 == happened,
-            Err(_) => created_in::<K, D, H>(over(beneath, old(table)@), key, *command) is None,
+            Err(why) => created_in::<K, D, H>(over(beneath, old(table)@), key, *command) is None
+                && why == refused_creating::<K, D>(over(beneath, old(table)@), key, *command),
         },
         match result {
             Ok(Some(_)) => final(table).rows@ == old(table).rows@.push((key, final(table)@[key])),

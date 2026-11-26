@@ -7,7 +7,7 @@ use crate::decider::Decider;
 use crate::decider::{AggregateEventOf, Changes, Creates, lemma_handled, rejected_by};
 use crate::policy::{Deferral, Then};
 #[cfg(verus_only)]
-use crate::table::Happens;
+use crate::table::{Happens, NotHandled};
 use vstd::prelude::*;
 
 verus! {
@@ -430,6 +430,92 @@ proof fn lemma_after_thens_keeps<B: Chained>(
             Then::Later(routed, why) => {
                 lemma_after_thens_keeps::<B>(
                     holds,
+                    Carried { later: so_far.later.push((routed, why)), ..so_far },
+                    rest,
+                    bound,
+                );
+            },
+        }
+    }
+}
+
+/// That nothing happened is told apart from done: a command carried out has no event exactly where
+/// its own step decides nothing (`Ok((_, None))`: a late or a repeated answer, say), and then its
+/// chain is the context as it was, with nothing sent out and nothing put off. `work::carry` gives
+/// the chain's events as code, so whoever carries a command out reads "nothing happened" as its
+/// events empty, and "done" as at least one.
+pub proof fn lemma_nothing_happened<B: Chained>(context: B, routed: RoutedOf<B>)
+    ensures
+        carried(context, routed) matches Ok(done) ==> ((done.happened.len() == 0) == (context.step(
+            routed,
+        )->Ok_0.1 is None)),
+        context.step(routed) matches Ok(done) && done.1 is None ==> carried(context, routed)
+            == Ok::<Carried<B>, B::Rejection>(
+            Carried { context, happened: Seq::empty(), outbox: Seq::empty(), later: Seq::empty() },
+        ),
+{
+    context.step_is_what_happened(routed);
+    if let Ok(done) = context.step(routed) {
+        if let Some(event) = done.1 {
+            lemma_after_thens_grows::<B>(begun(done), B::reaction(event), B::weight(routed));
+        } else {
+            assert(begun(done) == Carried::<B> {
+                context,
+                happened: Seq::empty(),
+                outbox: Seq::empty(),
+                later: Seq::empty(),
+            });
+        }
+    }
+}
+
+/// A chain only adds events: whatever the things an event issues do, the events so far stay at the
+/// head of the chain's.
+proof fn lemma_after_thens_grows<B: BoundedContext>(
+    so_far: Carried<B>,
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    bound: nat,
+)
+    ensures
+        after_thens(so_far, thens, bound) matches Ok(done) ==> done.happened.len()
+            >= so_far.happened.len(),
+    decreases thens.len(),
+{
+    if thens.len() > 0 {
+        let rest = thens.drop_first();
+        match thens.first() {
+            Then::Now(routed) => {
+                if B::weight(Routed::Internal(routed)) < bound {
+                    if let Ok(inner) = carried(so_far.context, Routed::Internal(routed)) {
+                        lemma_after_thens_grows::<B>(joined(so_far, inner), rest, bound);
+                    }
+                } else {
+                    lemma_after_thens_grows::<B>(so_far, rest, bound);
+                }
+            },
+            Then::Attempt(routed) => {
+                if B::weight(Routed::Internal(routed)) < bound {
+                    match carried(so_far.context, Routed::Internal(routed)) {
+                        Ok(inner) => {
+                            lemma_after_thens_grows::<B>(joined(so_far, inner), rest, bound);
+                        },
+                        Err(_) => {
+                            lemma_after_thens_grows::<B>(so_far, rest, bound);
+                        },
+                    }
+                } else {
+                    lemma_after_thens_grows::<B>(so_far, rest, bound);
+                }
+            },
+            Then::Outside(request) => {
+                lemma_after_thens_grows::<B>(
+                    Carried { outbox: so_far.outbox.push(request), ..so_far },
+                    rest,
+                    bound,
+                );
+            },
+            Then::Later(routed, why) => {
+                lemma_after_thens_grows::<B>(
                     Carried { later: so_far.later.push((routed, why)), ..so_far },
                     rest,
                     bound,
@@ -2912,6 +2998,42 @@ pub open spec fn handled_alone<D: Changes, H: Happens<(), AggregateEventOf<D>>>(
             ),
         ),
     }
+}
+
+/// Why `handled_in` gives `None`: no aggregate stands under `id` (`Unknown`), or the decision
+/// on the one there rejects the command, with its error (`Rejected`). Read only where
+/// `handled_in` is `None`; `table::handle_in` gives it, as code.
+pub open spec fn refused_in<K, D: Changes>(
+    aggregates: Map<K, D::Aggregate>,
+    id: K,
+    command: D,
+) -> NotHandled<D::Error> {
+    if aggregates.contains_key(id) {
+        NotHandled::Rejected(D::decided(&aggregates[id], &command)->Err_0)
+    } else {
+        NotHandled::Unknown
+    }
+}
+
+/// Why `created_in` gives `None`: an aggregate stands already under `id` (`Taken`), or the
+/// decision on the aggregate's `initial()` rejects the command, with its error (`Rejected`). Read
+/// only where `created_in` is `None`; `table::create_in` gives it, as code.
+pub open spec fn refused_creating<K, D: Creates>(
+    aggregates: Map<K, D::Aggregate>,
+    id: K,
+    command: D,
+) -> NotHandled<D::Error> {
+    if aggregates.contains_key(id) {
+        NotHandled::Taken
+    } else {
+        NotHandled::Rejected(D::decided(&D::Aggregate::initial(), &command)->Err_0)
+    }
+}
+
+/// Why `handled_alone` gives `None`: the error the decision on the aggregate rejects the command
+/// with. Read only where `handled_alone` is `None`; `table::handle_alone` gives it, as code.
+pub open spec fn refused_alone<D: Changes>(aggregate: D::Aggregate, command: D) -> D::Error {
+    D::decided(&aggregate, &command)->Err_0
 }
 
 /// Every stored aggregate is consistent.

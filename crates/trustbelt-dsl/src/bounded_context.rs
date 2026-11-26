@@ -2041,6 +2041,20 @@ fn command_of(inside: ParseStream<'_>, place: &Place) -> syn::Result<CommandDecl
         format!("in the command `{routed}` of `commands`"),
         COMMANDS_FORMS,
     );
+    // An external command names its case of `Rejection`, beside the frame's refusals.
+    if let Some((refusal, when)) = crate::scenario::REFUSALS
+        .iter()
+        .find(|(refusal, _)| routed == refusal)
+    {
+        return Err(syn::Error::new(
+            routed.span(),
+            format!(
+                "a command may not be named `{refusal}`: `Rejection` names by it the frame's \
+                 refusal where {when}, beside a case for each external command; name the command \
+                 for what it asks, as in `external PlaceOrder(id) creates orders, ..`"
+            ),
+        ));
+    }
     // A command names the key of the aggregate it changes by its name alone, `(id)`; a command on
     // an aggregate alone names none.
     let key = if inside.peek(syn::token::Paren) {
@@ -5351,6 +5365,17 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     };
     let external_variants = externals.iter().map(|a| command_variant(a));
     let kind_variants = externals.iter().map(|a| &a.name);
+    // A case of `Rejection` for each external command, holding the error of its own decision
+    // (`NoError` for a command of `errors: none`, which is never made): a block sees only its own
+    // text, so this one names the error by the command's `Decider`.
+    let rejection_variants = externals.iter().map(|a| {
+        let routed = &a.name;
+        let doc = format!(" `{routed}` rejected by its own decision, with its error.");
+        quote_spanned! {routed.span()=>
+            #[doc = #doc]
+            #routed(<#routed as ::trustbelt_domain::decider::Decider>::Error)
+        }
+    });
     let internal_name = crate::names::fixed(crate::names::INTERNAL);
     let internal_variants = internals.iter().map(|a| command_variant(a));
     let internal_type = if internals.is_empty() {
@@ -5687,6 +5712,21 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 quote! { ::trustbelt_domain::context::lemma_handled_alone::<#command_name, DomainEvent>(self.#table_name, #the_command); },
             ));
             let at_command = crate::fields::own_at("command", command_name.span());
+            // Why the command is refused: the error of its own decision, given out by its case of
+            // `Rejection`; for an internal command, the frame's `ChainRejected`.
+            let the_error = crate::fields::own("error");
+            let (refused_alone, rejected_alone) = match routed.kind {
+                Kind::External => (
+                    quote_spanned! {command_name.span()=>
+                        Rejection::#command_name(::trustbelt_domain::context::refused_alone::<#command_name>(self.#table_name, #at_command))
+                    },
+                    quote_spanned! {command_name.span()=> Rejection::#command_name(#the_error) },
+                ),
+                Kind::Internal => (
+                    quote_spanned! {command_name.span()=> Rejection::ChainRejected },
+                    quote_spanned! {command_name.span()=> Rejection::ChainRejected },
+                ),
+            };
             let (function, arm) = step_one(
                 name,
                 routed,
@@ -5698,7 +5738,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 &quote_spanned! {command_name.span()=>
                     match ::trustbelt_domain::context::handled_alone::<#command_name, DomainEvent>(self.#table_name, #at_command) {
                         Some((#table_name, #the_happened)) => Ok((#name { #table_name, ..self }, #the_happened)),
-                        None => Err(Rejection::NotCarriedOut),
+                        None => Err(#refused_alone),
                     }
                 },
             );
@@ -5721,7 +5761,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                             }
                             Ok(happened)
                         }
-                        Err(_) => Err(Rejection::NotCarriedOut),
+                        Err(#the_error) => Err(#rejected_alone),
                     }
                 },
             );
@@ -5805,6 +5845,34 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             ),
             None => (quote! {}, quote! {}),
         };
+        // Why the command is refused: no aggregate under its key, or one already there where it
+        // creates, or the error of its own decision, given out by its case of `Rejection`; for an
+        // internal command, the frame's `ChainRejected`.
+        let the_why = crate::fields::own("why");
+        let the_error = crate::fields::own("error");
+        let (refused, rejected) = match routed.kind {
+            Kind::External => {
+                let not_handled = quote! { ::trustbelt_domain::table::NotHandled };
+                let arms = quote_spanned! {command_name.span()=>
+                    #not_handled::Unknown => Rejection::NotFound,
+                    #not_handled::Taken => Rejection::AlreadyExists,
+                    #not_handled::Rejected(#the_error) => Rejection::#command_name(#the_error),
+                };
+                let refusal = if routed.creates {
+                    quote! { ::trustbelt_domain::context::refused_creating::<#key, #command_name>(self.#table_name, #the_id, #the_command) }
+                } else {
+                    quote! { ::trustbelt_domain::context::refused_in::<#key, #command_name>(self.#table_name, #the_id, #the_command) }
+                };
+                (
+                    quote_spanned! {command_name.span()=> match #refusal { #arms } },
+                    quote_spanned! {command_name.span()=> match #the_why { #arms } },
+                )
+            }
+            Kind::Internal => (
+                quote_spanned! {command_name.span()=> Rejection::ChainRejected },
+                quote_spanned! {command_name.span()=> Rejection::ChainRejected },
+            ),
+        };
         let (function, arm) = step_one(
             name,
             routed,
@@ -5816,7 +5884,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             &quote_spanned! {command_name.span()=>
                 match #model {
                     Some((#table_name, #the_happened)) => Ok((#name { #table_name, #listed ..self }, #the_happened)),
-                    None => Err(Rejection::NotCarriedOut),
+                    None => Err(#refused),
                 }
             },
         );
@@ -5837,7 +5905,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 #listing
                 match #the_result {
                     Ok(happened) => Ok(happened),
-                    Err(_) => Err(Rejection::NotCarriedOut),
+                    Err(#the_why) => Err(#rejected),
                 }
             },
         );
@@ -5891,8 +5959,8 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     let no_internal = internals.is_empty();
     if no_internal {
         let routed = quote! { ::trustbelt_domain::context::Routed::Internal(Internal) };
-        steps.push(quote! { #routed => Err(Rejection::NotCarriedOut) });
-        no_internal_apply = Some(quote! { #routed => Err(Rejection::NotCarriedOut) });
+        steps.push(quote! { #routed => Err(Rejection::ChainRejected) });
+        no_internal_apply = Some(quote! { #routed => Err(Rejection::ChainRejected) });
         weight_arms.push(quote! { #routed => 0 });
     }
 
@@ -7174,7 +7242,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         let rest = if others.is_empty() {
             quote! {}
         } else {
-            quote! { #(#others)|* => Err(Rejection::NotCarriedOut), }
+            quote! { #(#others)|* => Err(Rejection::ChainRejected), }
         };
         let (frame, working_trait) = (
             quote! { ::trustbelt_domain::context },
@@ -7270,10 +7338,21 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             #[derive(Clone, Copy, Debug, PartialEq, Eq)]
             pub enum #request { #(#requests),* }
 
-            /// Why a command did not happen.
+            /// Why a command was not carried out: a refusal of the frame, or the error the
+            /// command's own decision gives, with what it carries. Nothing after its first step
+            /// rejects a command sent to a sound context with its facts true
+            /// (`Sound::command_keeps_sound`), so a rejection is the first command's own error,
+            /// `NotFound` or `AlreadyExists`; `ChainRejected` stands only where that is not so.
             #[derive(Clone, Copy, Debug, PartialEq, Eq)]
             pub enum #rejection {
-                NotCarriedOut,
+                /// No aggregate stands under the key the command names.
+                NotFound,
+                /// An aggregate stands already under the key of a command that creates one.
+                AlreadyExists,
+                /// A command the chain issued at once was rejected, and the whole command with it:
+                /// never in a sound context with the command's facts true.
+                ChainRejected,
+                #(#rejection_variants),*
             }
 
             #awaited_enum

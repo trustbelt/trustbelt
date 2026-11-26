@@ -122,7 +122,9 @@ fn a_second_person_registering_the_same_pan_is_rejected() {
                     taken: PanUse::Taken,
                 }
             ),
-            Reply::Rejected(Rejection::NotCarriedOut)
+            Reply::Rejected(Rejection::Register(
+                lender_domain::person::RegisterError::PanTaken
+            ))
         ))
     );
 }

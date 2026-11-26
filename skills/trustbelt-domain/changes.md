@@ -20,6 +20,16 @@ Changed:
 - **`(command.f == Case) == <condition>` reads a choice of two variants that carry nothing**, and
   is refused on any other type, with its variants named. There, write `command.f == <value>`,
   with a value in each arm.
+- **A rejection says why.** The bounded context's `Rejection` was one case, `NotCarriedOut`. It
+  now has a case for each external command, holding the error of its own decision with what it
+  carries (`Rejection::Repay(RepayError::MoreThanOwed { owed: Paise(3000000) })`), and the frame's
+  refusals: `NotFound` (no aggregate under the command's key), `AlreadyExists` (one stands already
+  where the command creates one) and `ChainRejected` (a command the chain issues at once is
+  rejected). Code that matched `Rejection::NotCarriedOut` matches these cases. A command may not
+  be named `NotFound`, `AlreadyExists` or `ChainRejected`.
+- **`rejected: NotCarriedOut` is refused** at that word: name the refusal the scenario means,
+  `rejected: NotFound`, `rejected: AlreadyExists` or `rejected: ChainRejected`. A scenario that
+  ends in a rejection now proves the exact `Rejection` its chain gives, with the error's value.
 
 Added:
 

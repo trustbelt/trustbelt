@@ -429,9 +429,9 @@ fn repaying_more_than_is_owed_is_rejected_and_nothing_changes() {
             .replies
             .get(&CommandId::Sent(REPAYING))
             .map(|kept| kept.reply),
-        Some(Reply::Rejected(
-            lender_domain::context::Rejection::NotCarriedOut
-        ))
+        Some(Reply::Rejected(lender_domain::context::Rejection::Repay(
+            lender_domain::loan::repay::RepayError::MoreThanOwed { owed: Paise(ASKED) }
+        )))
     );
     assert_eq!(
         lender.store().held.loans.get(&LOAN),
@@ -540,7 +540,12 @@ fn an_acceptance_is_completed_by_reading_its_facts_and_the_command_kept_says_the
             .replies
             .get(&CommandId::Sent(6))
             .map(|kept| (kept.routed, kept.reply)),
-        Some((open, Reply::Rejected(Rejection::NotCarriedOut)))
+        Some((
+            open,
+            Reply::Rejected(Rejection::AcceptOffer(
+                lender_domain::application::accept_offer::AcceptOfferError::HasOpenLoan
+            ))
+        ))
     );
 }
 

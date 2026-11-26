@@ -989,18 +989,32 @@ Nothing is by default: a field left out is refused with its name, what it decide
   later:   [Settle(TillId(1)) { amount: Money(5) } because HotAggregate],
   ```
 
-- A context no command need reach, written out and said to be supposed: the rows it supposes, and last `rest: after <scenario>`, the context that scenario ends in with these rows put in, or `rest: empty`, every other table empty. Only a scenario no `shown by` names may suppose its context. `rejected: NotCarriedOut` ends one whose command is rejected outside its own decision (its aggregate is missing, or a command issued after it is rejected); where its own decision rejects it, the scenario names the error, and the block refuses `NotCarriedOut`. From `example/shop/domain/src/lib.rs`:
+- A context no command need reach, written out and said to be supposed: the rows it supposes, and last `rest: after <scenario>`, the context that scenario ends in with these rows put in, or `rest: empty`, every other table empty. Only a scenario no `shown by` names may suppose its context. `rejected: ChainRejected` ends one whose command is carried out and a command its chain issues at once is rejected, which rejects the whole command: never in a context a command reaches, which is sound. From `example/shop/domain/src/lib.rs`:
 
   ```rust
   given:    supposing Shop { parcels: { OrderId(7) => Parcel::Packed }, rest: after an_order_is_placed_and_its_payment_asked_for },
   when:     PaymentProvider sends RecordPayment(OrderId(7)) { payment: Payment::Succeeded },
-  rejected: NotCarriedOut,
+  rejected: ChainRejected,
   ```
 
-- A command rejected by its own decision, with the error and what it carries. From `example/lender/domain/src/scenarios.rs`:
+- A command rejected by its own decision, with the error and what it carries: the chain gives the command's case of the context's `Rejection`, `Rejection::Repay(RepayError::MoreThanOwed { owed: Paise(3000000) })`, which the block proves. From `example/lender/domain/src/scenarios.rs`:
 
   ```rust
   rejected: Repay::MoreThanOwed { owed: Paise(3000000) },
+  ```
+
+- A command the frame refuses before any decision, since no aggregate stands under its key: `Rejection::NotFound`. Where its own decision rejects it, the scenario names the error, and the block proves that it does not. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  when:     Staff sends Review(BookingId(9)) { verdict: Verdict::Quote, price: Money(5) },
+  rejected: NotFound,
+  ```
+
+- A command that creates, refused before any decision since an aggregate stands already under its key: `Rejection::AlreadyExists`. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  when:     Staff sends Join(MemberId(1)) { card: Card(30), card_use: CardUse::Free },
+  rejected: AlreadyExists,
   ```
 
 - A command whose facts are not true of `given`: the unit of work turns it away before any step. From `example/lender/domain/src/scenarios.rs`:

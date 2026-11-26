@@ -27,8 +27,8 @@ pub const ALWAYS: &[&str] = &[
     TAKEN_BETWEEN,
 ];
 
-/// A command was carried out for the first time and rejected: its reply is
-/// `Rejection::NotCarriedOut`, whatever rejected it.
+/// A command was carried out for the first time and rejected, whatever its reason: the reply
+/// holds the context's `Rejection`, which the run compares with the reference's.
 pub const REJECTED: &str = "rejected";
 /// `execute` or `answer` answered `Unavailable::NotPermitted`.
 pub const TURNED_AWAY_NOT_PERMITTED: &str = "turned away: not permitted";
