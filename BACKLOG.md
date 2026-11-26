@@ -28,13 +28,16 @@ plain, and a nicety get no item: Low is for what few users meet, not for what no
 
 ## Important: nine users in ten, or more
 
-Nobody ships an application on the domain layer alone, so the layers that are not built come
-first, in the order of items 1 and 3.
+Nobody ships an application on the domain layer alone, so the layers above it, built in part,
+come first, in the order of items 1 and 3.
 
 **Version 0.2, a proposed definition.** 0.1.0 publishes the domain layer alone; 0.2 adds items 1
-to 3, a worked example end to end and versions of stored records. The main risk is the cost of
-proofs, not the size: models succeed at Verus about half as often as at Dafny, and nobody has
-checked that a cheap agent can write them alone.
+to 3, a worked example end to end and versions of stored records. Of these, the frame's part of
+the application layer exists, and the lender goes end to end in memory (its application by hand,
+driven by `example/lender/controller`), on no store for real and with no blocks. The main risk is
+the cost of proofs, not the size: models succeed at Verus about half as often as at Dafny, and
+nobody has checked that a cheap agent can write them alone (the lender's application, written by
+hand, is 100 verified, and most of its lines are what a block would write: item 3).
 
 1. **The store for real.** The contract for several writers is in the frame and leaves the means
    (row locks, serializable transactions, versions) to the adapter, and a unit of work reaches a
@@ -44,32 +47,73 @@ checked that a cheap agent can write them alone.
    memory; and a question of the port takes the command whole where its condition reads a field of
    it (`join_any_member(command: Join)`, not `card: Card`), since `bounded_context!` does not know
    the types of a command's fields, which `command!` declares: an adapter reads `command.card`.
-2. **Delivery.** The contract exists (`pending`, `deliver`, `answer`, `CommandId::Answer`); the
-   loop that sends what is in the outbox does not, a command put off (`Later`) has nobody to send
-   it, and there is no clock and no timer. `pending` gives the first request not delivered and no
-   way past one that cannot be delivered now.
+   Real adapters, a database among them, are not built for now, by decision: only references in
+   memory are. So this item waits; when it is taken up again, the maintainers decide.
+2. **Delivery.** One step exists, in the frame and proved (`application::deliver_next`, with what
+   it did in `handed`): a request whose answer was carried out already is marked delivered and not
+   handed over; any other is handed to the application's `Outside`, marked delivered when it is
+   taken or when its answer at once is carried out, and left pending on a failure that left it
+   unanswered. The loop that runs it is the adapter's, by decision. Left: a command put off
+   (`Later`) has nobody to send it; `pending` gives one request not delivered (the reference store
+   the first) and nothing asks for the next, so a request that cannot be taken now, or whose answer
+   at once fails, is handed over again at every step and holds up every request behind it, of every
+   aggregate, until the adapter gives it up (`give_up`; the test
+   `a_request_that_cannot_be_taken_now_holds_up_every_request_behind_it` in
+   `example/lender/controller/tests/controller/delivery.rs` states it); and nothing executable asks
+   a store whether a place is delivered (`Stored::delivered` is a formula, and the controller reads
+   the fields of `Memory`).
 3. **The blocks above the domain: entry, call out, record, read.** The direction is approved
-   (`docs/index.md`, "The layers above the domain"); the details are settled on one working
-   slice of the lender, end to end (applying, the KYC check, one record, one read), not on
-   sketches. Open in them, each met by every application:
-   - who sent a request: nothing establishes it, and nothing maps an identity to the domain's
-     `Actor`. Where roles live (a claim of the identity provider, or an aggregate of the context)
-     and whether we ship one authentication adapter and which (bearer tokens of an OpenID Connect
-     provider for people, a key for systems, is the smallest set): the maintainers decide;
+   (`docs/index.md`, "The layers above the domain"), and the details are drawn from a slice
+   written by hand: the lender's application (`example/lender/application`, `layer =
+   "application"`, 100 verified) on the frame's part (`application`), its nine commands and one
+   read, no record, driven end to end in memory by `example/lender/controller` (`docs/application.md`).
+   Until the blocks exist, an application crate is written so, held to the frame's rules and to
+   `application`; `new` writes none. What each block would be, from the slice: entry, the table of
+   `said.rs` (for each command what the sender says, what is read of the world, which facts are
+   read) and a method of `Lending` for each; call out, the table of `outside.rs` (which system and
+   which of its methods carries each request, and what answers it, with the key read from the
+   request); read, a formula of what is shown to whom. What writing it by hand costs:
+   - `said.rs`, 669 lines (524 of code) for nine commands, whose table is 34 lines of fields in
+     nine structs. The rest is one shape written nine times: 72 lines list in each `said_in` the
+     eight other commands (the rule `wildcards` refuses `_`); each command is written as a formula
+     and again as code, twice (`says` and `said_in`, 100 lines besides those 72; `completes` and
+     `unread`, 120); 47 lines are proofs, 19 of 20 with nothing in them; 43 build placeholder
+     commands for the three with facts;
+   - `lending.rs`, 750 lines (665 of code): its six methods for commands an actor sends take 180
+     lines, 22 of them the table (16 parameters, 6 reads of the world); its three for answers that
+     come later take 338, about 10 of them the table (the request, its key, 7 reads of the world),
+     the rest one condition and one proof written three times, with 18 lines that list the six
+     other requests.
+
+   Open in them, each met by every application:
+   - who sent a request: decided, the adapter's. It establishes who a sender is and hands the
+     application the domain's `Actor`, which the application passes on; where it keeps roles is its
+     own, and no authentication adapter is built;
    - the words of a rejection: every reply is `NotCarriedOut`, and once a reason reaches the
      actor the order of the checks matters (the lender's `AcceptOffer` says "no open offer"
      before "not the applicant") and so does the data an error carries. Proposed with the entry
      block;
-   - what answers a request, beyond its kind: each request says which external commands answer
-     it (`answered by`) and `store::answer` refuses any other (`NotAnAnswer`), but nothing ties an
-     answer to its request's key, so `RecordPayment(8)` is carried out as the answer to
-     `AskPayment(7)`. Which system carries a request out,
-     and so who sends its answer (that billing's `Charge` carries ordering's `AskCharge`), the
-     call-out block is to state;
+   - what answers a request, beyond its kind: closed in an application. `Outside::answers_to`
+     ties an answer given at once to its request's key, and the lender's `kyc_answered`,
+     `bureau_answered` and `woken` read the key from the request at the place, so `RecordKyc` of
+     application 8 is never carried out at the place of `AskKyc(7)` through them (each proved).
+     The frame's `answers` is still by kind, so a caller of `store::answer` or `send_answer` with
+     a command of its own can (`RecordPayment(8)` as the answer to `AskPayment(7)`). Which system
+     carries a request out is the application's `Outside`, by hand; the call-out block is to
+     state it;
+   - writing `Said` by hand: `sent_alike` compares two whole commands, so an application builds
+     one with placeholder facts, in formula and in code (`as_said` and `said` of `Registering`,
+     `Accepting`, `Repaying`); `ReadsFacts` exists only for a command with a fact, so `complete`
+     has two shapes, and `truthful` of a command without facts holds there only by unfolding. It
+     goes with the entry block;
+   - a field that is the sender itself (`by` of `Decide`, `AcceptOffer`, `Repay` and `Adjust`,
+     `applicant` of `Apply`) is a parameter of `Lending` beside the actor, and a mismatch is
+     refused by the permit (`NotPermitted`); the entry block could say "the actor's own value";
    - how stored values outlive a change of an aggregate's type, and where personal data lives:
-     proposed as required fields of the record block;
-   - who sent a command and when, for an audit trail: the journal names neither. Proposed: who
-     sent a command, with its identifier, in the journal.
+     proposed as required fields of the record block, of which nothing is built;
+   - who sent a command and when, for an audit trail: the journal names neither, and the reply
+     kept names the actor but not when. Proposed: who sent a command, with its identifier, in the
+     journal.
 4. **After the first release.** The five crates are on crates.io at 0.1.0, each naming the
    others at exactly that version; how a release is rehearsed and made is in
    [docs/release.md](docs/release.md). Left: `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0 are
@@ -78,8 +122,10 @@ checked that a cheap agent can write them alone.
    nowhere until it is opened; a tool built from a checkout refuses the macros of crates.io, and
    the release refuses those of a checkout (the rule `macros` holds `trustbelt-dsl`'s manifest
    byte for byte, and cargo rewrites it when it packages), so a contributor cannot try a change
-   of the tool on a workspace of their own; and no test holds the rehearsal, which packages and
-   installs the tool in more time than the gate `test` allows.
+   of the tool on a workspace of their own; no test holds the rehearsal, which packages and
+   installs the tool in more time than the gate `test` allows; and a proved crate with no line
+   `layer` is a domain crate, so that the workspaces of 0.1.0 build as they are: whether every
+   proved crate states its layer from the next release on, the maintainers decide.
 5. **A list reads no one element of its own, and one capacity serves every list.** A list has no
    places: an element is taken off or another put in its place by a condition (`without`,
    `replacing`), as the tool hire's rack does. Nothing reads one element of it (the rate of the
@@ -121,6 +167,14 @@ checked that a cheap agent can write them alone.
      state that keeps its invariant;
    - a choice is no key of a table (numbers, records and texts are), and no block makes an
      account's number of a loan's, so the chart's names are a record the domain's values hold.
+7. **Reads.** One read by key exists, by hand: what a person is shown of an application
+   (`example/lender/application/src/reads.rs`). Not built: a read of a list in pages (the direction
+   is decided: a page along the list of a table `listed in`, after a key, in the order of
+   creation; it needs that list, today a ghost in the port in memory, to be held by a store, and
+   `moved` says nothing of lists); sums and reports; a conformance run for a read port, so a real
+   read adapter is held by nothing, and a real store's `FreshReads` is the word of a plain crate,
+   where its two proofs are erased; and a read takes exclusive access to what it reads (`&mut
+   self`), as every method of a store does.
 
 
 ## Medium: one user in ten, or more
@@ -197,7 +251,22 @@ Where "it verifies" says less than it seems:
   document's invariants, helpers and decisions stood unchanged. Proposed: the call-out block and
   a model of each outside system close most of it, since a request then needs a system that
   carries it out, and an invariant can be stated across the boundary (the money that leaves is in
-  the book).
+  the book). An application's `Outside`, by hand, already says what becomes of every request,
+  since its `match` names each, but it takes a request into nothing as easily as into a system
+  (the lender's `AskUnderwriter` is taken with no system behind it), and nothing states an
+  invariant across the boundary.
+- **An answer that changes nothing spends its request** (the maintainers decide: the domain, or
+  an obligation of the frame). The lender asks the clock for the due day (`WakeOn(id,
+  application.due)`) and `Expire` decides only after it (`command.today > application.due`), so
+  an application woken on its due day never expires: that wake-up is the one answer of its place,
+  a later one there is given the reply kept, and nothing asks again, since the frame's
+  `waiting_is_asked_for` speaks of an event and `Expire` gave none. The tests of
+  `example/lender/controller/tests/controller/clock.rs` record it as it is.
+- **A command that changes nothing is answered as one carried out.** The reply is what the
+  aggregate waits for after the command, or `Done` (`store::reply_to`), so it does not say that
+  nothing happened: the lender's early wake-up is told `Waiting`, as a command that moved the
+  application would be (`a_wake_before_the_due_day_changes_nothing`), and a command to an
+  aggregate in a state that waits for nothing is told `Done`.
 - **A field that carries a fact and is not marked `from facts` is missed by nothing.** With the
   mark, `facts: none` is refused and the working set reads the field (`work::ReadsFacts`); without
   it (`Join { card_use: CardUse }` beside `facts: none`) the application fills the field itself,
@@ -216,7 +285,11 @@ aggregate, a loan from its application to its closure, on the release 0.1.0):
 - **A state that waits for a person cannot say so.** A row of `waiting` names a request to the
   outside and nothing else, and a row that waits for nothing takes no doc comment. So the
   document says an application "waits for nothing" where the business waits for the lender's
-  decision, and a signed offer for a signature.
+  decision, and a signed offer for a signature. And a request a person answers is never answered
+  at its place: the lender's `AskUnderwriter` is `answered by Decide` and `TellApplicant`
+  `answered by AcceptOffer`, but the underwriter and the applicant send those commands under an
+  identifier of their own (`Lending::decide`, `Lending::accept_offer`), and delivery marks each
+  request delivered once it is taken (`example/lender/application/src/outside.rs`).
 - **"Sent by the actor this aggregate names" has no form.** `sent by` reads the command and its
   key, not the aggregate. That only the borrower of a loan signs it is a field of the command, an
   error and a row of `decide`, written again in each such command; the skill has no pattern for it.
@@ -292,13 +365,14 @@ The store, for whoever writes or runs one:
   the model picks its weight so that the tests still pass (the worked example draws `Cancel` one
   in five for that).
 - **What the frame assumes of a store and its caller, and nothing checks.** A caller in plain Rust
-  is not held to `execute`'s condition (a sound context, no unit of work open): the fields of
-  `Memory` are public, and a store filled by hand need not be sound. `moved` assumes that every
-  other writer goes through `execute` and `answer`. `Stored::alone` is the store's own statement,
-  made in a plain crate to nobody, and so is each `ensures` of the port of a context it implements
-  (a question answered from an index equals the fact's condition, a read gives what is stored). For
-  a real store these rest on the conformance run, which plays other writers only through
-  `Misbehaving`.
+  is not held to `execute`'s condition (a sound context, no unit of work open), nor to that of
+  `application::send` or of a method of `Lending` (`ready`): the fields of `Memory` are public,
+  and a store filled by hand need not be sound. `moved` assumes that every other writer goes
+  through `execute` and `answer`, or `send` and `send_answer`. `Stored::alone` is the store's own
+  statement, made in a plain crate to nobody, and so is each `ensures` of the port of a context it
+  implements (a question answered from an index equals the fact's condition, a read gives what is
+  stored). For a real store these rest on the conformance run, which plays other writers only
+  through `Misbehaving`.
 - **The contract does not tie a store's context to its journal.** Each step is its event
   replayed, but `moved` lets other writers change the context without a word about the journal,
   and no lemma says of a store that is alone that its context is the initial one with its journal
@@ -343,9 +417,22 @@ The store, for whoever writes or runs one:
   stays inside its integer where it is the whole body or the result of a branch; `(self - ONE) *
   TWO`, or `MOST - self` in a condition that can pass below 0, meets Verus's bare "possible
   arithmetic underflow/overflow" at the operator.
-- **The frame does not verify quietly.** Verus warns of the derived `Clone` of `store::Reply` and
-  of `store::Receipt` (it writes no specification of `clone` for either), and prints the triggers
-  it chose for three quantifiers of `table.rs`.
+- **The frame does not verify quietly.** Verus warns of the derived `Clone` of `store::Reply`,
+  `store::Receipt`, `application::Asked` and `application::Delivery`, and of the lender
+  application's `systems::Answering` (it writes no specification of `clone` for any), and prints
+  the triggers it chose for three quantifiers of `table.rs`.
+- **What the rule `application` cannot see.** It knows a frame trait by the last segment of its
+  name, against a list (`FRAME_TRAITS` in `crates/trustbelt/src/rules.rs`): implementing a trait
+  of the application's own that bears a frame trait's name is refused, and a trait added to the
+  frame but not to the list passes. A macro or an attribute whose tokens name a frame trait the
+  crate may not implement is refused, whatever it does with the name. And nothing asks
+  `#[diagnostic::on_unimplemented]` of an application's own ports, as every trait of the frame
+  has, so an adapter that misses a method of `LenderWorld` is told in rustc's words.
+- **Smaller, in the layer above.** `Request` and `DomainEvent`, which `bounded_context!` writes,
+  derive no `Clone`, and `store::Receipt` no `PartialEq`, so a test that keeps what a store held
+  to compare it later goes through `Debug` (`everything` in the controller's tests). Who may give
+  a request up, or run a step of delivery, is the adapter's to decide, and nothing in the layer
+  says so (the controller's `Message::GiveUp` and `Message::Deliver` take no actor).
 - **To report to Verus and verusfmt.** A message (`custom_err`, `proof_note`) on a clause of
   `ensures` hides the clause from the lemmas that call it (`vir/src/sst_to_air_func.rs`,
   `LabeledAxiom`). `hide` of more than one function in a proof, or of any in executable code, makes

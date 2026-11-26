@@ -28,12 +28,35 @@ complete domain. The other examples, and what each is for, are in the [README](.
   who is acting.
 - Everything it wants done leaves as a value: an event, or what its policy issues.
 - Its manifest sets `[package.metadata.verus] verify = true`, so `trustbelt verify` proves it.
-  That one key, which `cargo verus` reads too, makes a crate a domain crate.
+  That one key, which `cargo verus` reads too, makes a crate a domain crate, unless the manifest
+  also names the layer of an application (below).
 
 A crate Verus does not verify that depends on the frame is a plain crate: a crate of tests over
 `execute`, a store, an adapter. It may hold tests and depend on anything. Of the frame's traits it
-implements `Store` and `Stored` alone, and it calls none of the blocks (the rule `plain`): there,
-the obligations would be erased and nothing would prove them.
+implements `Store` and `Stored` alone, beside the port of a context and the ports an application
+crate declares, and it calls none of the blocks (the rule `plain`): there, the obligations would be
+erased and nothing would prove them.
+
+A proved crate whose manifest also says `layer = "application"` is an application crate: the layer
+above the domain, which connects the world to it. Its forms are not built, so it is written by
+hand inside `verus!`, as the frame is, and held to the rules the frame is held to.
+
+```toml
+[package.metadata.verus]
+verify = true
+
+[package.metadata.trustbelt]
+layer = "application"
+```
+
+It depends on `vstd`, the frame and the domain crates of its workspace alone, not on
+`trustbelt-macros`, and no domain crate depends on it (the rule `manifest`). Of the frame's traits
+it implements `application::Said` and `application::Outside` alone, and it calls no block (the
+rule `application`): the domain stays in the blocks of a domain crate. A port it declares, for the
+world, a system outside or a read, a plain crate implements for real, beside any reference in
+memory the application crate holds. `trustbelt fmt` leaves its imports as written, `verify` proves
+it as it proves a domain crate, and `document`, `expand` and `new` are for domain crates alone.
+[The application layer](application.md) says what it holds.
 
 ### The imports
 
@@ -771,6 +794,8 @@ store, what the store must do.
 | `work::Over` | `bounded_context!`, for the working set over every port of the context | `over` shows what the port shows, with nothing written; `written` gives a port that shows the view |
 | `memory::Whole` | `bounded_context!`, for the working set over the port that holds the context in memory | `initial` holds the initial bounded context; `copied` holds what it copies |
 | `store::Stored`, `store::Store` | the author of a store, in a plain crate | the store's contract ([The store](#the-store)) |
+| `application::Said` | an application crate, by hand for now, for what a sender says of each external command | a completion says what was said (`completion_says`); `said_in` equals `says`; `unread` gives a completion; `complete` gives a completion true of `opened_on`, changing neither the view nor `opened_on`; every completion answers the same requests (`completions_answer_alike`) |
+| `application::Outside` | an application crate, by hand for now, once for the systems outside and the clock | an answer `hand` gives at once is one `answers_to` gives to the request handed |
 
 A part of a bounded context writes none of these: they are written once, for the whole context,
 where the declaring block stands. What the frame assumes of the names the blocks write and Verus
@@ -830,13 +855,15 @@ unit of work, against what the store shows, through the port: a command whose fa
 turned away (`Unavailable::Untrue`) and nothing is written. After a conflict the check runs again,
 so a fact cannot go stale between a read and a write.
 
-Nor is it guessed. Before an application sends a command with a fact, it reads the fields `from
-facts` on a working set over what the store shows (`read_facts`, of `work::ReadsFacts`): it gives
-the key and the command whole, whatever those fields hold, and gets the command back with each of
-them read as the fact says and every other field as it came, true of that context, which Verus
-proves. It then sends that command through `execute`, which checks it again; where another writer
-changed the context in between, the command is turned away as untrue, and the application reads
-again. A command whose every field is the sender's has nothing to read and is sent as it is.
+Nor is it guessed. With the application layer, a command is sent by what its sender said
+(`application::send`): the unit of work is opened, the fields `from facts` are read on the context
+it was opened on (`read_facts`, of `work::ReadsFacts`, which gives the command back with each of
+them read as the fact says and every other field as it came), and that command is carried out on
+the same context, so its facts are true of what it meets and `Untrue` is never answered; after a
+conflict they are read again. Verus proves it (`application::sent`), and a command whose every
+field is the sender's has nothing to read. `execute` alone takes the command whole: facts read on
+a working set apart may be untrue by the time it runs, and it turns the command away
+([The application layer](application.md)).
 
 ## The store
 
