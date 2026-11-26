@@ -24,6 +24,10 @@
 //!   their certificates printed, under an invariant across the course and the members, proved by
 //!   hand from the fold of the certifications; and a group trained elsewhere is accredited, each
 //!   member of it certified, which its fact holds members who joined;
+//! - an argument written by hand for a proof a block writes (`proved by`), where Verus does not
+//!   find it alone: a product of two numbers in the invariant a bay of the yard keeps (an arrow
+//!   of `Rent` and of `Narrow`), in what it may become (`Narrow` in `handles`) and in its steps
+//!   left (each row), and in the code of an operation of `Money` (`times`);
 //! - scenarios that are one history from the hire shop before anything happened (`given:
 //!   initial`, `given: after <scenario>`), and two that start from a context supposed (`given:
 //!   supposing Hire { .. }`).
@@ -77,6 +81,10 @@ value_objects! {
         fn plus(self, other: Money) -> Money {
             if self <= LIMIT && other <= LIMIT { self + other } else { self }
         }
+        /// The price of `length` metres at this rate a metre, or the limit where it would pass it.
+        fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within {
+            if length >= 1 && self <= LIMIT / length { self * length } else { LIMIT }
+        }
     }
 
     /// Fact: whether a card is already held by a member.
@@ -102,6 +110,21 @@ value_objects! {
 
     /// The members on the safety course, in the order they enrolled.
     Attendees(List<MemberId>, at most 8);
+
+    /// The number of a bay of the yard.
+    BayId(u64);
+
+    /// A length, in metres.
+    Metres(u32) {
+        const NONE = 0;
+        /// The longest side of a bay, the side of the yard.
+        const LONGEST = 100;
+        fn at_least_one(self) -> bool { self >= 1 }
+        /// The area of a bay this wide and `other` deep, in square metres.
+        fn area(self, other: Metres) -> nat { self * other }
+        /// The shorter of the two.
+        fn shorter_of(self, other: Metres) -> Metres { if other < self { other } else { self } }
+    }
 }
 
 aggregate! {
@@ -663,6 +686,110 @@ command! {
     }
 }
 
+aggregate! {
+    /// A bay of the yard, rented to keep tools in: as wide and deep as the yard allows, made
+    /// narrower, never wider, until it is vacated.
+    Bay {
+        /// Not rented yet: the bay before its first event.
+        NotRented,
+        /// Rented, at least a metre on each side, and covering at most a square of the yard's
+        /// side.
+        Rented { width: Metres, depth: Metres }
+            invariant width.at_least_one() && depth.at_least_one()
+                && width.area(depth) <= Metres::LONGEST.area(Metres::LONGEST)
+            refuses { width: Metres::NONE, depth: Metres(3) },
+        /// Vacated. Nothing more happens to it.
+        Vacated,
+    }
+    handles: Rent, Narrow, proved by lemma_a_narrower_bay_covers_less, Vacate,
+    initial: NotRented,
+    terminal: Vacated,
+    steps left {
+        NotRented => Metres::LONGEST.area(Metres::LONGEST) + 2, proved by lemma_a_rented_bay_fits_the_yard,
+        Rented(bay) => bay.width.area(bay.depth) + 1, proved by lemma_a_narrower_bay_covers_less,
+    }
+    may become {
+        NotRented => itself | Rented | Vacated,
+        Rented(before) => itself(after): after.width.area(after.depth) <= before.width.area(before.depth),
+        Rented => Vacated,
+    }
+}
+
+command! {
+    /// Rent a bay of the yard, as wide and deep as the yard allows.
+    Rent { width: Metres, depth: Metres } creates Bay;
+
+    events {
+        /// The bay is rented.
+        Rented { width: Metres, depth: Metres }: NotRented => Rented { width, depth }, proved by lemma_a_rented_bay_fits_the_yard,
+    }
+    errors {
+        /// The bay asked for is less than a metre on a side, or longer on a side than the yard.
+        DoesNotFit,
+    }
+
+    decide {
+        NotRented =>
+            if command.width.at_least_one() && command.depth.at_least_one()
+                && command.width <= Metres::LONGEST && command.depth <= Metres::LONGEST {
+                Rented { width: command.width, depth: command.depth }
+            }
+            else { reject DoesNotFit },
+    }
+
+    examples {
+        Rented:            given NotRented, when Rent { width: Metres(2), depth: Metres(3) };
+        reject DoesNotFit: given NotRented, when Rent { width: Metres(200), depth: Metres(3) };
+    }
+}
+
+command! {
+    /// Make a rented bay narrower.
+    Narrow { width: Metres } changes Bay;
+
+    events {
+        /// The bay is as narrow as asked, which is narrower than it was.
+        Narrowed { width: Metres }: Rented(bay) => Rented { width: bay.width.shorter_of(width), depth: bay.depth }, proved by lemma_a_narrower_bay_covers_less,
+    }
+    errors {
+        /// The width asked is less than a metre, or no narrower than the bay.
+        NotNarrower,
+    }
+
+    decide {
+        Rented(bay) =>
+            if command.width.at_least_one() && command.width < bay.width { Narrowed { width: command.width } }
+            else { reject NotNarrower },
+        Vacated => nothing,
+    }
+
+    examples {
+        let rented = Rented { width: Metres(2), depth: Metres(3) };
+        Narrowed:           given rented, when Narrow { width: Metres(1) };
+        reject NotNarrower: given rented, when Narrow { width: Metres(2) };
+    }
+}
+
+command! {
+    /// Vacate a rented bay.
+    Vacate changes Bay;
+
+    events {
+        /// The bay is vacated.
+        Vacated: Rented => Vacated,
+    }
+    errors: none,
+
+    decide {
+        Rented => Vacated,
+        Vacated => nothing,
+    }
+
+    examples {
+        Vacated: given Rented { width: Metres(2), depth: Metres(3) }, when Vacate;
+    }
+}
+
 bounded_context! {
     /// The hire shop: its members, their bookings, the payment of each collected booking, its
     /// tills and its racks of tools.
@@ -673,6 +800,7 @@ bounded_context! {
         tills:    Till by TillId,
         racks:    Rack by RackId,
         course:   Course,
+        bays:     Bay by BayId,
     }
 
     actors {
@@ -739,6 +867,12 @@ bounded_context! {
             }),
             proved by lemma_accrediting_keeps_the_invariants,
             shown by a_group_trained_elsewhere_is_accredited;
+        external Rent(id) creates bays, sent by Staff, facts: none,
+            shown by a_bay_of_the_yard_is_rented;
+        external Narrow(id) on bays, sent by Staff, facts: none,
+            shown by a_rented_bay_is_made_narrower;
+        external Vacate(id) on bays, sent by Staff, facts: none,
+            shown by a_rented_bay_is_vacated;
         internal Take(id) creates payments;
         internal Reward(id) on members;
         internal Certify(id) on members;
@@ -769,6 +903,9 @@ bounded_context! {
             Quoted(booking) => Accept(id: BookingId), asked by WakeOn(id, booking.due);
             // The member collects a booking unasked: nothing is sent for it.
             Referred | Accepted => nothing;
+        }
+        Bay(id) {
+            Rented => nothing;
         }
     }
 
@@ -808,6 +945,11 @@ bounded_context! {
                 each attendees, |attendee: MemberId| now Certify(attendee),
                 outside PrintCertificates(attendees);
             Accredit::Accredited { members } => each members, |member: MemberId| now Certify(member);
+        }
+        Bay(id) {
+            Rent::Rented     => nothing;
+            Narrow::Narrowed => nothing;
+            Vacate::Vacated  => nothing;
         }
     }
 
@@ -1557,3 +1699,125 @@ scenario! {
         reply:   Done,
     }
 }
+
+scenario! {
+    /// Staff rent a bay of the yard, two metres wide and three deep.
+    a_bay_of_the_yard_is_rented {
+        given:   initial,
+        when:    Staff sends Rent(BayId(1)) { width: Metres(2), depth: Metres(3) },
+        then:    Hire { bays: { BayId(1) => Bay::Rented { width: Metres(2), depth: Metres(3) } } },
+        events:  [Bay(BayId(1)): Rent::Rented { width: Metres(2), depth: Metres(3) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// Staff make the bay a metre wide.
+    a_rented_bay_is_made_narrower {
+        given:   after a_bay_of_the_yard_is_rented,
+        when:    Staff sends Narrow(BayId(1)) { width: Metres(1) },
+        then:    Hire { bays: { BayId(1) => Bay::Rented { width: Metres(1), ..before } } },
+        events:  [Bay(BayId(1)): Narrow::Narrowed { width: Metres(1) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// Staff vacate the bay.
+    a_rented_bay_is_vacated {
+        given:   after a_bay_of_the_yard_is_rented,
+        when:    Staff sends Vacate(BayId(1)),
+        then:    Hire { bays: { BayId(1) => Bay::Vacated } },
+        events:  [Bay(BayId(1)): Vacate::Vacated],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+verus! {
+
+/// A product of two numbers is at most the product of two numbers at least as large: the
+/// argument of a product Verus does not find alone.
+proof fn lemma_product_within(a: int, b: int, c: int, d: int)
+    requires
+        0 <= a <= c,
+        0 <= b <= d,
+    ensures
+        a * b <= c * d,
+{
+    assert(a * b <= c * d) by (nonlinear_arith)
+        requires
+            0 <= a <= c,
+            0 <= b <= d,
+    ;
+}
+
+/// A bay rented no longer on a side than the yard covers at most a square of the yard's side:
+/// the argument of the arrow of `Rent`, and of the steps left of a bay not rented.
+proof fn lemma_a_rented_bay_fits_the_yard(before: Bay, after: Bay)
+    ensures
+        after matches Bay::Rented(bay) ==> (bay.width <= Metres::LONGEST && bay.depth
+            <= Metres::LONGEST ==> bay.width.spec_area(bay.depth) <= Metres::LONGEST.spec_area(
+            Metres::LONGEST,
+        )),
+{
+    if let Bay::Rented(bay) = after {
+        if bay.width <= Metres::LONGEST && bay.depth <= Metres::LONGEST {
+            lemma_product_within(
+                bay.width.0 as int,
+                bay.depth.0 as int,
+                Metres::LONGEST.0 as int,
+                Metres::LONGEST.0 as int,
+            );
+        }
+    }
+}
+
+/// A bay made no wider, as deep as before, covers no more; made narrower, at least a metre deep,
+/// it covers less: the argument of the arrow of `Narrow`, of the way it goes along, and of the
+/// steps left of a rented bay.
+proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)
+    ensures
+        before matches Bay::Rented(was) ==> (after matches Bay::Rented(now) ==> (now.depth
+            == was.depth && now.width <= was.width ==> now.width.spec_area(now.depth)
+            <= was.width.spec_area(was.depth)) && (now.depth == was.depth && now.width < was.width
+            && was.depth.spec_at_least_one() ==> now.width.spec_area(now.depth)
+            < was.width.spec_area(was.depth))),
+{
+    if let (Bay::Rented(was), Bay::Rented(now)) = (before, after) {
+        let (narrower, wide, deep) = (now.width.0 as int, was.width.0 as int, was.depth.0 as int);
+        if narrower <= wide {
+            lemma_product_within(narrower, deep, wide, deep);
+        }
+        if narrower < wide && deep >= 1 {
+            assert(narrower * deep < wide * deep) by (nonlinear_arith)
+                requires
+                    narrower < wide,
+                    deep >= 1,
+            ;
+        }
+    }
+}
+
+/// A rate times a length, where the rate is at most the limit over the length, is at most the
+/// limit: the argument of the code of `times`, which counts in a `u32`.
+proof fn lemma_a_rate_times_a_length_stays_within(rate: int, length: int)
+    ensures
+        0 <= rate && 1 <= length && rate <= Money::LIMIT.0 as int / length ==> rate * length
+            <= Money::LIMIT.0 as int,
+{
+    let most = Money::LIMIT.0 as int;
+    if 0 <= rate && 1 <= length && rate <= most / length {
+        assert(rate * length <= most) by (nonlinear_arith)
+            requires
+                0 <= rate,
+                1 <= length,
+                rate <= most / length,
+                0 <= most,
+        ;
+    }
+}
+
+} // verus!

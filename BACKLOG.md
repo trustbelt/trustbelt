@@ -198,6 +198,18 @@ hand, is 100 verified, and most of its lines are what a block would write: item 
 
 Limits of what a domain can say:
 
+- **An argument by hand reaches four places of the blocks, not every proof a block writes.**
+  `proved by` stands after an arrow of `command!`, a command of `handles` and a row of `steps
+  left` of `aggregate!`, and an operation of `value_objects!` ([proofs.md](docs/proofs.md), "An
+  argument for a proof a block writes"). The other obligations take none: an example that walks
+  its arrow or gives its error, `initial` and `refuses` (values written out, which Verus
+  computes), the transitivity and reflexivity of `may become` (a condition that is a product is
+  transitive as a term, so none of the cases tried needs one), and the steps left of a state
+  above 0. A helper that calls itself, read in example data, may need one; where an author meets
+  it, the block of that obligation takes `proved by` in the same words, a lemma of no parameters
+  for a value written out. Of the cases tried, a sum over a list kept across `with` verified
+  without one.
+
 - **`scenario!` walks two shapes of chain and no other**: a line, and a first event that issues
   several things, none of whose commands leads on at once, a command for each element of a list
   (`each`) among them. A true scenario of another shape fails at its line, and no proof by hand
@@ -413,6 +425,17 @@ The store, for whoever writes or runs one:
   The frame's fold takes any sequence, so nesting costs the block a flattened reaction (`spec_each`
   of a sequence, flattened, and its code) and a proof by hand two folds; until then the event
   carries the inner elements in a list of their own.
+- **A domain crate with a list and no code by hand in `verus!` does not build.** The operations
+  `value_objects!` writes for a list call `requires` and `ensures` of a closure, which need
+  `vstd::prelude::*` in scope, and `trustbelt fmt` writes that import only where code by hand
+  stands in `verus!`; the compiler then says `no method named requires found for type parameter
+  F` at the list. Every example has a proof by hand, so none meets it; a crate `trustbelt new`
+  writes and grows a list does. The block should write those calls by their path.
+- **A lemma by hand of the wrong parameters for `proved by` is told in the compiler's words.**
+  The block calls it with what its place gives (`(before, after)` of the aggregate, or the
+  operands as `int`); a lemma that takes other parameters is refused by the compiler at the
+  lemma's name in the block (`mismatched types`, `this function takes 2 arguments`), not by the
+  rule `named`, which reads only that the lemma exists.
 
 - **`requests: none` does not verify.** The block writes `enum Request {}`, which Verus refuses at
   the block as "datatype must have at least one non-recursive variant"; a context that asks

@@ -19,13 +19,15 @@ flowchart TB
     s_Till["Till"]
     s_Rack["Rack"]
     s_Course["Course"]
+    s_Bay["Bay"]
     out_Hire(["Outside the hire"])
     c_Customer -->|"Ask<br/>Accept"| s_Booking
     c_Staff -->|"Join"| s_Member
     c_Staff -->|"Review<br/>Collect"| s_Booking
     c_Staff -->|"Open"| s_Till
     c_Staff -->|"Stock<br/>Withdraw<br/>Reprice"| s_Rack
-    c_Staff -->|"Enrol<br/>Hold<br/>Accredit"| s_Course
+    c_Staff -->|"Enrol<br/>Hold"| s_Course
+    c_Staff -->|"Rent<br/>Narrow<br/>Vacate"| s_Bay
     c_System -->|"Expire"| s_Booking
     c_System -->|"Settle"| s_Till
     s_Booking ==>|"Take"| s_Payment
@@ -33,7 +35,6 @@ flowchart TB
     s_Booking -.->|"Wake on<br/>Hand over<br/>Tell expired"| out_Hire
     s_Booking -.->|"later: Settle"| s_Till
     s_Course ==>|"for each: Certify"| s_Member
-    s_Course -.->|"Print certificates"| out_Hire
 ```
 
 A solid arrow is a command an actor sends; a thick one, a command carried out at once in the same unit of work ("attempted" where its rejection leaves no trace and the rest goes on); a dotted one, a request to the outside or a command put off ("later").
@@ -41,7 +42,7 @@ A solid arrow is a command an actor sends; a thick one, a command carried out at
 | Actor | Carries who it is | What it is | Sends |
 |---|---|---|---|
 | Customer | `MemberId` | A member of the hire shop, asking for a tool and accepting its price: the member they are signed in as. | Ask, Accept |
-| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice, Enrol, Hold, Accredit |
+| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice, Enrol, Hold, Rent, Narrow, Vacate |
 | System | nothing | The shop's own system: the clock, and what it put off. | Expire, Settle |
 
 An actor that carries who it is stands for one person or system, which a permit names: `sent by Customer(command.member)` of Ask.
@@ -56,6 +57,7 @@ What the hire holds:
 | `tills` | Till | `TillId` |
 | `racks` | Rack | `RackId` |
 | `course` | Course | none: an aggregate alone |
+| `bays` | Bay | `BayId` |
 
 What the hire asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
@@ -64,7 +66,6 @@ What the hire asks of the outside, and the external commands that answer each (`
 | Wake on | Wake the booking on this day, to expire it if it still waits. | `BookingId`, `Day` | Expire |
 | Hand over | Hand the tool over to the member. | `BookingId` | nothing |
 | Tell expired | Tell the member the booking expired. | `BookingId` | nothing |
-| Print certificates | Print the certificates of the members who took the safety course. | `Attendees` | nothing |
 
 What each state waits for, and the requests that bring the answer (`waiting`). The actor of a command is told what the aggregate it was sent to then waits for, and every event that leaves an aggregate in such a state sends the requests of its row. Every state but the initial and the terminal ones is named here, with what it waits for or with nothing; an initial or a terminal state waits for nothing.
 
@@ -74,6 +75,7 @@ What each state waits for, and the requests that bring the answer (`waiting`). T
 | the booking `Booking(id)` is Quoted (`booking`) | Accept `Accept(id)` | A quoted booking waits for the member to accept the price until the same due day, and the clock asked when the booking was requested still wakes it on that day: the review that quotes does not answer that request, so it sends nothing. | `BookingId` | Wake on `WakeOn(id, booking.due)` |
 | the member `Member(id)` is Joined or Rewarded | nothing |  |  |  |
 | the booking `Booking(id)` is Referred or Accepted | nothing |  |  |  |
+| the bay `Bay(id)` is Rented | nothing |  |  |  |
 
 ## The aggregates
 
@@ -85,6 +87,7 @@ Each aggregate has a file of its own: its diagram and its states, each command t
 - [Till](DOMAIN/till.md): A till: what it has taken. Staff open it, and every collection settles into it later.
 - [Rack](DOMAIN/rack.md): A rack of the tools the shop hires out, each at its rate, which is never over the most a tool is hired for.
 - [Course](DOMAIN/course.md): The safety course some tools need: members enrol on it, and once it is held each of them is certified.
+- [Bay](DOMAIN/bay.md): A bay of the yard, rented to keep tools in: as wide and deep as the yard allows, made narrower, never wider, until it is vacated.
 
 ## The invariants of the bounded context
 
@@ -113,7 +116,9 @@ How each external command is proved to keep the invariants: in one step, where i
 | Reprice | in one step |
 | Enrol | in one step |
 | Hold | by hand, in `lemma_holding_the_course_keeps_the_invariants` |
-| Accredit | by hand, in `lemma_accrediting_keeps_the_invariants` |
+| Rent | in one step |
+| Narrow | in one step |
+| Vacate | in one step |
 
 ## The helper formulas
 
@@ -150,16 +155,6 @@ pub open spec fn belongs_and_is_paid(
             && payments[id].amount == b.price,
         Booking::Expired(b) => is_member(members, b.member),
     }
-}
-```
-
-### `spec_joined`
-
-Whether the member put on the course joined: the question the fact of `Enrol` asks of the store, written by hand.
-
-```rust
-pub open spec fn spec_joined(members: Map<MemberId, Member>, command: Enrol) -> bool {
-    is_member(members, command.attendee)
 }
 ```
 
@@ -201,7 +196,7 @@ Every number and text of the domain has a type of its own (`value_objects!`).
 | `TillId` | The number of a till. | a number, `u64` | `COUNTER = 1` (The till at the counter, which every collection settles into.) |  |
 | `Card` | The number on a member's card. | a number, `u64` |  |  |
 | `Day` | A day, numbered. | a number, `u32` |  | `fn week_later(self) -> Day { if self <= 4000000000 { self + 7 } else { self } }` (The day a week later, or this day at the end of the calendar.) |
-| `Money` | An amount of money, in pence. | a number, `u32` | `ZERO = 0`<br/>`LIMIT = 1000000` (The most a till holds, and the most a tool is hired for.) | `fn can_take(self, other: Money) -> bool { other <= LIMIT && self <= LIMIT - other }` (Whether the till can take `other` and stay within the limit.)<br/>`fn plus(self, other: Money) -> Money { if self <= LIMIT && other <= LIMIT { self + other } else { self } }` |
+| `Money` | An amount of money, in pence. | a number, `u32` | `ZERO = 0`<br/>`LIMIT = 1000000` (The most a till holds, and the most a tool is hired for.) | `fn can_take(self, other: Money) -> bool { other <= LIMIT && self <= LIMIT - other }` (Whether the till can take `other` and stay within the limit.)<br/>`fn plus(self, other: Money) -> Money { if self <= LIMIT && other <= LIMIT { self + other } else { self } }`<br/>`fn times(self, length: Metres) -> Money { if length >= 1 && self <= LIMIT / length { self * length } else { LIMIT } }` (The price of `length` metres at this rate a metre, or the limit where it would pass it.) |
 | `CardUse` | Fact: whether a card is already held by a member. | one of: `Free`, `Taken` |  |  |
 | `Membership` | Fact: whether the one asking is a member. | one of: `Member`, `NotMember` |  |  |
 | `Verdict` | What a reviewer decides. | one of: `Quote`, `Refer` |  |  |
@@ -210,3 +205,5 @@ Every number and text of the domain has a type of its own (`value_objects!`).
 | `Tool` | A tool on a rack, hired out at its rate. | a record: `id: ToolId`, `rate: Money` |  |  |
 | `Tools` | The tools on a rack. | a list of `Tool`, at most 8 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |
 | `Attendees` | The members on the safety course, in the order they enrolled. | a list of `MemberId`, at most 8 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |
+| `BayId` | The number of a bay of the yard. | a number, `u64` |  |  |
+| `Metres` | A length, in metres. | a number, `u32` | `NONE = 0`<br/>`LONGEST = 100` (The longest side of a bay, the side of the yard.) | `fn at_least_one(self) -> bool { self >= 1 }`<br/>`fn area(self, other: Metres) -> nat { self * other }` (The area of a bay this wide and `other` deep, in square metres.)<br/>`fn shorter_of(self, other: Metres) -> Metres { if other < self { other } else { self } }` (The shorter of the two.) |

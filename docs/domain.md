@@ -102,7 +102,10 @@ measure, a formula only (`count`, used by `steps left`). A text and a list becom
 a list](#a-text-and-a-list) below says.
 
 **What Verus proves.** The code of each operation equals its formula, so the code never overflows:
-`one_fewer` must check `self > NONE` before it subtracts. The code of a comparison gives what its
+`one_fewer` must check `self > NONE` before it subtracts. Where the check is one Verus does not see alone (a product
+checked by a quotient, `self <= LIMIT / length`), a lemma by hand gives it: `fn times(self, length:
+Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within { .. }`, which the code calls
+first ([Writing a proof](proofs.md)). The code of a comparison gives what its
 formula says, as an operation's does.
 
 **The names an author reads.** In an operation, `self` and its parameters, each the number it
@@ -241,7 +244,10 @@ block, a name the block writes beside the author's text is its own: a name of th
 spelled the same neither reads it nor hides it.
 
 **What Verus proves.** Every event is a transition, and every loop of a process is bounded: a
-process in a terminal state takes no further event (`lemma_terminal_is_final`). An invariant that
+process in a terminal state takes no further event (`lemma_terminal_is_final`). Where Verus does not
+see an event go along a way, or lower the steps left, alone (a product of two numbers), `, proved
+by lemma_..` after the command in `handles` or after the row of `steps left` names a lemma by hand
+the block calls first, with the aggregate before the event and after it. An invariant that
 refuses nothing of its state does not verify. The full statement is the row of `Aggregate` in
 [the frame's table](#the-frames-blocks-behind-them).
 
@@ -362,7 +368,10 @@ The proofs are written as one assertion at the line of each arrow and each examp
 is reported there.
 
 **What Verus proves.** Every decision is one of the events and leaves the aggregate consistent;
-every arrow is walked by its example, and every error is given by its own. So an event or an error
+every arrow is walked by its example, and every error is given by its own. Where Verus does not see
+that what an arrow builds keeps the invariant alone (a product of two numbers), `, proved by
+lemma_..` after the arrow names a lemma by hand the block calls first, with the aggregate before
+the event and after it. So an event or an error
 no input gives does not verify, and is deleted.
 
 ## The bounded context
@@ -840,6 +849,13 @@ domain crate: what you wrote, where Verus points, what it says, what it means an
 Each external command needs one proof that it keeps the invariants: the block writes the proof of
 its one step where its row names no lemma, as for one whose events issue nothing at once, and a
 lemma by hand, named after `proved by`, proves it otherwise ([Writing a proof](proofs.md)).
+
+Every other proof a block writes may be given an argument by hand where Verus does not find it
+alone (a product of two numbers, a quotient, a helper that calls itself): a lemma named after
+`proved by` beside an arrow of `command!`, a command of `handles` or a row of `steps left` of
+`aggregate!`, or an operation of `value_objects!`. The block calls it and then asserts the
+obligation as it does without it, so the statement stays the block's ([Writing a
+proof](proofs.md), "An argument for a proof a block writes").
 
 ## The frame's blocks behind them
 

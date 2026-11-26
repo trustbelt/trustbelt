@@ -18,9 +18,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use grammar_domain::{
-    Accredit, Actor, Ask, Attendees, Awaited, Booking, BookingId, Card, CardUse, Course, Day,
-    DomainEvent, Enrol, External, Hire, HireInMemory, HirePort, HireWorking, Join, Member,
-    MemberId, Membership, Payment, Rack, RackId, Rejection, Request, Till, TillId,
+    Accredit, Actor, Ask, Attendees, Awaited, Bay, BayId, Booking, BookingId, Card, CardUse,
+    Course, Day, DomainEvent, Enrol, External, Hire, HireInMemory, HirePort, HireWorking, Join,
+    Member, MemberId, Membership, Payment, Rack, RackId, Rejection, Request, Till, TillId,
 };
 use proptest::prelude::Just;
 use proptest::prop_oneof;
@@ -46,6 +46,8 @@ pub enum Asked {
     Rack(u64),
     /// The safety course, which the shop has one of.
     Course,
+    /// The bay of the yard under this number.
+    Bay(u64),
     /// Whether some member holds the card of this number, the question of `Join`.
     JoinAnyMember(u64),
     /// Whether each member of a group of this many joined, the question of `Accredit`.
@@ -64,6 +66,8 @@ pub enum Asked {
     PutRack(u64),
     /// The safety course written.
     PutCourse,
+    /// A bay of the yard written.
+    PutBay(u64),
 }
 
 /// The tables, as a database would hold them, with an index of the cards.
@@ -75,6 +79,7 @@ pub struct Tables {
     pub racks: BTreeMap<u64, Rack>,
     /// The safety course: one row, there from the start.
     pub course: Course,
+    pub bays: BTreeMap<u64, Bay>,
     /// For each card, the members who joined with it and hold it still.
     pub cards: BTreeMap<u64, BTreeSet<u64>>,
     pub asked: Vec<Asked>,
@@ -108,6 +113,7 @@ impl HireRows {
                 tills: BTreeMap::new(),
                 racks: BTreeMap::new(),
                 course,
+                bays: BTreeMap::new(),
                 cards: BTreeMap::new(),
                 asked: Vec::new(),
             })),
@@ -151,6 +157,12 @@ impl HirePort for HireRows {
         let mut tables = self.tables.borrow_mut();
         tables.asked.push(Asked::Rack(key.0));
         tables.racks.get(&key.0).copied()
+    }
+
+    fn bay(&mut self, key: BayId) -> Option<Bay> {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::Bay(key.0));
+        tables.bays.get(&key.0).copied()
     }
 
     fn course(&mut self) -> Course {
@@ -243,6 +255,12 @@ impl HirePort for HireRows {
         tables.asked.push(Asked::PutCourse);
         tables.course = course;
     }
+
+    fn put_bay(&mut self, key: BayId, bay: Bay) {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::PutBay(key.0));
+        tables.bays.insert(key.0, bay);
+    }
 }
 
 impl Rows for HireRows {
@@ -267,6 +285,9 @@ impl Rows for HireRows {
             whole.put_rack(RackId(*number), *rack);
         }
         whole.put_course(tables.course);
+        for (number, bay) in &tables.bays {
+            whole.put_bay(BayId(*number), *bay);
+        }
         whole
     }
 }
@@ -352,10 +373,11 @@ impl Model for HireModel {
             seen.push(format!("booking {}: {:?}", id.0, held.bookings.get(&id)));
         }
         seen.push(format!(
-            "payments {}, tills {}, racks {}",
+            "payments {}, tills {}, racks {}, bays {}",
             held.payments.keys().len(),
             held.tills.keys().len(),
-            held.racks.keys().len()
+            held.racks.keys().len(),
+            held.bays.keys().len()
         ));
         seen.push(format!("course: {:?}", held.course));
         seen
@@ -428,6 +450,9 @@ impl Model for HireModel {
             External::Enrol(_) => "Enrol",
             External::Hold(_) => "Hold",
             External::Accredit(_) => "Accredit",
+            External::Rent(_, _) => "Rent",
+            External::Narrow(_, _) => "Narrow",
+            External::Vacate(_, _) => "Vacate",
         }
     }
 }

@@ -121,6 +121,9 @@ statement every such lemma has, the names it reads, the frame's lemmas, three te
 template of the shape you have and keep it small. Where the frame's lemmas do not carry an
 invariant across the chain in a few lines, write the step it lacks as a lemma of your own, a
 `proof fn` with its `requires` and `ensures`, beside the proof that calls it, and keep each small.
+Where Verus says an arrow, a way of `may become`, `steps left` or an operation fails and the
+block is right, but the argument is one Verus does not find (a product), its message says which
+lemma to name after `proved by` there; see proofs.md, "An argument for a proof a block writes".
 
 ## What a domain cannot hold
 

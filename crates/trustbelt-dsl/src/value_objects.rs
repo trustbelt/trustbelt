@@ -49,8 +49,8 @@ use syn::parse::{Parse, ParseStream};
 use syn::{Attribute, Ident, LitInt, Token, Type};
 
 use crate::fields::{
-    Bare, INTEGERS, Place, bare_in, declare, docs, documented, named_field, named_type, once,
-    upper_camel,
+    Bare, INTEGERS, Place, bare_in, declare, docs, documented, is_word, named_field, named_type,
+    once, upper_camel,
 };
 use crate::formula::replaced;
 
@@ -107,8 +107,15 @@ pub(crate) struct Operation {
     pub(crate) name: Ident,
     pub(crate) parameters: Vec<(Ident, Type)>,
     pub(crate) gives: Type,
+    /// The lemma written by hand after what the operation gives (`proved by lemma_..`), which
+    /// the code calls first, with `self` and each parameter as the operation reads them, so that
+    /// Verus sees that the code stays inside its integer and equals the formula.
+    pub(crate) proved: Option<Ident>,
     pub(crate) body: TokenStream,
 }
+
+/// An operation with the lemma by hand its code calls, for the messages.
+const PROVED_OPERATION: &str = "fn times(self, count: Pieces) -> Price proved by lemma_a_price_times_a_count_stays_within { if count >= 1 && self <= LIMIT / count { self * count } else { LIMIT } }";
 
 impl Parse for ValueObjects {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
@@ -650,6 +657,56 @@ fn operation(
             )
         })?;
     }
+    // The lemma by hand the code calls, after what the operation gives: `proved by` stands in
+    // no list here, so no comma comes before it.
+    let proved = if is_word(input, "proved") {
+        let proved: Ident = input.parse()?;
+        let place = place.at(
+            format!("in `proved by` of the operation `{name}` of `{own}`"),
+            PROVED_OPERATION,
+        );
+        place.word(
+            input,
+            "by",
+            "`by` after `proved`, then the lemma written by hand",
+        )?;
+        let lemma = place.name(input, "the lemma written by hand after `proved by`")?;
+        if !lemma.to_string().starts_with("lemma_") {
+            return Err(syn::Error::new(
+                lemma.span(),
+                format!(
+                    "`proved by` names a lemma written by hand, a `proof fn` whose name begins \
+                     with `lemma_`, not `{lemma}`; as in\n    {PROVED_OPERATION}"
+                ),
+            ));
+        }
+        if !has_code_of(&gives) {
+            return Err(syn::Error::new(
+                proved.span(),
+                format!(
+                    "`{name}` gives a measure, a formula only, which has no code and so nothing \
+                     to prove: delete `proved by {lemma}`"
+                ),
+            ));
+        }
+        Some(lemma)
+    } else {
+        if input.peek(Token![,]) && {
+            let ahead = input.fork();
+            let _comma: Token![,] = ahead.parse()?;
+            is_word(&ahead, "proved")
+        } {
+            let comma: Token![,] = input.parse()?;
+            return Err(syn::Error::new(
+                comma.span,
+                format!(
+                    "an operation stands in no list, so no comma comes before `proved by`: write \
+                     it after what the operation gives, as in\n    {PROVED_OPERATION}"
+                ),
+            ));
+        }
+        None
+    };
     place.group(
         input,
         Delimiter::Brace,
@@ -664,6 +721,7 @@ fn operation(
         name,
         parameters,
         gives,
+        proved,
         body,
     })
 }
@@ -746,7 +804,12 @@ fn wraps_an_integer(name: &Ident, holds: &Type) -> syn::Result<()> {
 /// Whether an operation is written as code beside its formula: one that gives a measure (`nat`,
 /// `int`) is a formula alone.
 pub(crate) fn has_code(operation: &Operation) -> bool {
-    !(is_type(&operation.gives, "nat") || is_type(&operation.gives, "int"))
+    has_code_of(&operation.gives)
+}
+
+/// Whether an operation that gives `gives` has code: all but a measure, `nat` or `int`.
+fn has_code_of(gives: &Type) -> bool {
+    !(is_type(gives, "nat") || is_type(gives, "int"))
 }
 
 fn is_type(ty: &Type, name: &str) -> bool {
@@ -1275,6 +1338,7 @@ fn number(
             name: op,
             parameters,
             gives,
+            proved,
             body,
         } = operation;
         // `self`, each parameter that is a number of the block, and each constant of this number
@@ -1321,7 +1385,32 @@ fn number(
             },
             false,
         );
-        let code_body = &bounded(code_body, op, name, holds);
+        let code_body = bounded(code_body, op, name, holds);
+        // The lemma by hand, where the operation names one: called first, with `self` and each
+        // parameter as the operation reads them, a number of the block as the number it holds.
+        let code_body = &match proved {
+            Some(lemma) => {
+                let operands = std::iter::once(
+                    quote_spanned! {lemma.span()=> self.0 as ::vstd::prelude::int },
+                )
+                .chain(parameters.iter().map(|(parameter, ty)| {
+                    if numbers.iter().any(|(n, _)| is_type(ty, &n.to_string())) {
+                        quote_spanned! {lemma.span()=> #parameter.0 as ::vstd::prelude::int }
+                    } else {
+                        quote_spanned! {lemma.span()=> #parameter }
+                    }
+                }));
+                quote_spanned! {lemma.span()=>
+                    {
+                        proof {
+                            #lemma(#(#operands),*);
+                        }
+                        #code_body
+                    }
+                }
+            }
+            None => code_body,
+        };
         let spec = crate::names::formula_of(op);
         let parameter_list = parameters.iter().map(|(p, ty)| quote! { #p: #ty });
         let parameter_list2 = parameter_list.clone();
@@ -1509,7 +1598,13 @@ fn given(expr: &mut syn::Expr, op: &Ident, own: &Ident, holds: &Type) {
             let message = format!(
                 "`{op}` of `{own}` can leave the `{holds_text}` it holds here: for some value it is \
                  given, `{left} {sign} {right}` is a number a `{holds_text}` does not hold, and an \
-                 operation's code counts in that integer; write the case at the edge, {example}"
+                 operation's code counts in that integer; write the case at the edge, {example}. \
+                 Where the condition before it already keeps the result inside, Verus needs an \
+                 argument it does not find alone (a product, a quotient): write a lemma by hand \
+                 that gives it, `proof fn lemma_{op}_stays_within(..)`, which takes `self` and \
+                 each parameter as the operation reads them, a number as the `int` it holds, and \
+                 name it after what `{op}` gives: `fn {op}(..) -> .. proved by \
+                 lemma_{op}_stays_within {{ .. }}`"
             );
             let int = quote! { ::vstd::prelude::int };
             let condition = quote! {

@@ -1484,3 +1484,65 @@ fn merge_rest(
     }
     Ok(out.into_iter().collect())
 }
+
+/// Reads `, proved by <lemma>` after what a block proves at the author's line, where an argument
+/// written by hand helps Verus see it (an arrow of `command!`, a command of `handles` or a row of
+/// `steps left` of `aggregate!`): the lemma, which the block calls before it asserts the
+/// obligation, or `None` where the clause is not written. `proved by` written without the comma
+/// before it is refused, as `what` says the clause follows, with `example`.
+pub fn proved_by(
+    input: ParseStream<'_>,
+    place: &Place,
+    what: &str,
+    example: &str,
+) -> syn::Result<Option<Ident>> {
+    if is_word(input, "proved") {
+        let proved: Ident = input.parse()?;
+        return Err(syn::Error::new(
+            proved.span(),
+            format!(
+                "`proved by` is a clause after a comma, as in a row of `commands`: write `, proved \
+                 by lemma_..` after {what}, as in\n    {example}"
+            ),
+        ));
+    }
+    let ahead = input.fork();
+    if ahead.parse::<Token![,]>().is_err() || !is_word(&ahead, "proved") {
+        return Ok(None);
+    }
+    let _comma: Token![,] = input.parse()?;
+    let _proved: Ident = input.parse()?;
+    let place = place.at(format!("in `proved by` after {what}"), example.to_string());
+    place.word(
+        input,
+        "by",
+        "`by` after `proved`, then the lemma written by hand",
+    )?;
+    let lemma = place.name(input, "the lemma written by hand after `proved by`")?;
+    if !lemma.to_string().starts_with("lemma_") {
+        return Err(syn::Error::new(
+            lemma.span(),
+            format!(
+                "`proved by` names a lemma written by hand, a `proof fn` whose name begins with \
+                 `lemma_`, not `{lemma}`; as in\n    {example}"
+            ),
+        ));
+    }
+    Ok(Some(lemma))
+}
+
+/// A name written in Rust's way for a function: `AcceptOffer` is `accept_offer`.
+pub fn snake_case(name: &Ident) -> String {
+    let mut out = String::new();
+    for (at, c) in name.to_string().chars().enumerate() {
+        if c.is_uppercase() {
+            if at > 0 {
+                out.push('_');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}

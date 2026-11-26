@@ -139,7 +139,14 @@ pub(crate) struct Arrow {
     pub(crate) fields: Vec<(Ident, Type)>,
     pub(crate) from: StatePat,
     pub(crate) to: StateExpr,
+    /// The lemma written by hand that gives Verus the argument it needs to see that what the
+    /// arrow builds keeps the invariant of its state (`, proved by lemma_..`): the block calls it
+    /// with the aggregate before the event and after it, then asserts the invariant as without it.
+    pub(crate) proved: Option<Ident>,
 }
+
+/// A line of `events` with the lemma by hand its arrow's proof calls, for the messages.
+pub(crate) const PROVED_ARROW: &str = "Shortened { length: Metres }: Laid(carpet) => Laid { width: carpet.width, length }, proved by lemma_a_shorter_carpet_fits,";
 
 /// An event as declared: its doc comments, its name, and each field it carries with its type.
 type Declared = (Vec<Attribute>, Ident, Vec<(Ident, Type)>);
@@ -307,6 +314,12 @@ impl Parse for Command {
                 line.token(&inside, "`=>` after the state the arrow starts at")?;
             let to = StateExpr::read_alone(&inside, &line, "a line of `events` of `command!`")?;
             read_or_unbound(&from, &to.tokens())?;
+            let proved = crate::fields::proved_by(
+                &inside,
+                &line,
+                &format!("the arrow of `{event}`"),
+                PROVED_ARROW,
+            )?;
             for (at, from) in from.into_iter().enumerate() {
                 arrows.push(Arrow {
                     docs: if at == 0 { docs.clone() } else { Vec::new() },
@@ -314,6 +327,7 @@ impl Parse for Command {
                     fields: carried.clone(),
                     from,
                     to: to.clone(),
+                    proved: proved.clone(),
                 });
             }
             end_of_entry(&inside, begin, Ends::Comma)?;
@@ -1077,12 +1091,18 @@ pub fn expand(command: Command) -> syn::Result<TokenStream> {
             };
             let the_aggregate = crate::fields::own_at("aggregate", to.span());
             let at = to.span();
+            let suggested = format!("lemma_{}_keeps_the_invariant", crate::fields::snake_case(event));
             let consistent = crate::told::assert(
                 at,
                 &format!(
                     "the arrow of `{event}` from `{from}` builds a value of `{to}` that breaks the \
                      invariant of `{to}`: write the arrow so that what it builds keeps that \
-                     invariant, or reject in `decide` the commands that would break it"
+                     invariant, or reject in `decide` the commands that would break it. Where \
+                     every command `decide` lets through keeps it, Verus needs an argument it \
+                     does not find alone (a product of two numbers, a helper that calls itself): \
+                     write a lemma by hand that gives it, `proof fn {suggested}(before: \
+                     {aggregate}, after: {aggregate})`, and name it after the arrow: `{event}: .. \
+                     => .., proved by {suggested},`"
                 ),
                 &quote_spanned! {at=>
                     <#aggregate as ::trustbelt_domain::aggregate::Aggregate>::consistent(
@@ -1106,8 +1126,19 @@ pub fn expand(command: Command) -> syn::Result<TokenStream> {
                     )
                 },
             );
+            // The lemma by hand, where the arrow names one: called with the aggregate before the
+            // event and after it, at the lemma's name, before the assertion it helps.
+            let argued = arrow.proved.as_ref().map(|lemma| {
+                quote_spanned! {lemma.span()=>
+                    #lemma(
+                        #the_aggregate,
+                        <#aggregate as ::trustbelt_domain::aggregate::Aggregate>::evolved(#the_aggregate, Self::aggregate_event(event)),
+                    );
+                }
+            });
             quote_spanned! {at=>
                 if #starts {
+                    #argued
                     #consistent
                     #along
                 }
