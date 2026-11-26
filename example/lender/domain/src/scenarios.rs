@@ -3,10 +3,10 @@
 //! Each scenario is a bounded context, a command sent by an actor, and what carrying it out gives:
 //! the bounded context after, what happened, what was sent out, what was put off and the reply; or
 //! the error that rejects it, or that its fact is untrue, or that its actor may not send it.
-//! Whatever the store does with that is `store::execute`'s condition, proved once in the frame for
-//! every domain: a rejected command changes no aggregate, a command whose actor has no permit or
-//! whose fact is untrue is turned away and writes nothing, and a command sent twice is carried out
-//! once.
+//! What a store does with that is plain Rust around the domain, which the conformance run compares
+//! with the reference: a rejected command changes no aggregate, a command whose actor has no permit
+//! or whose fact is untrue is turned away and writes nothing, and a command sent twice is carried
+//! out once.
 
 // What the scenarios name exists only in specifications and proofs.
 #[cfg(verus_only)]

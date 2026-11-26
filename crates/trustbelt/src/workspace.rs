@@ -1,5 +1,5 @@
-//! What the tool reads about a workspace: its packages, the kind of each (the frame, a domain
-//! crate, an application crate, a plain crate, or one the rules leave alone), and the pins of
+//! What the tool reads about a workspace: its packages, the kind of each (the frame, its macros,
+//! a domain crate, a plain crate, or one the rules leave alone), and the pins of
 //! Verus and Rust in `[workspace.metadata.trustbelt]`.
 
 use anyhow::{Context, Result, bail};
