@@ -1355,7 +1355,8 @@ trustbelt --test scale generate_only -- --ignored` writes it into the copy that
 `TRUSTBELT_SCALE_COPY` names), and `trustbelt verify -p scale-domain` run on it under a cap of 8 GB
 (`systemd-run --user --scope -p MemoryMax=8G`), on 12 arm64 cores; the peak is that of the cap's
 group, Verus and Z3 together. `verify` gives Verus fewer threads as a context grows (below); the
-rows of 120 and 150 commands ran `cargo verus` with those threads:
+rows of 120, 140 and 150 commands ran `cargo verus` as `verify` does, with the threads shown (140
+with 4, where `verify` gives 2):
 
 | Commands | Tables | Verus | `verify` | Threads | Peak memory |
 |---|---|---|---|---|---|
