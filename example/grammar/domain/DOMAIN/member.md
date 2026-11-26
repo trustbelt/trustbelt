@@ -13,6 +13,7 @@ stateDiagram-v2
     [*] --> p_NotJoined : a new member
     p_NotJoined --> p_Joined : Join<br/>Joined
     p_Joined --> p_Rewarded : Reward<br/>Rewarded
+    p_Joined --> p_Rewarded : Certify<br/>Certified
 ```
 
 | State | What it means | Holds | Invariant | A value it refuses |
@@ -64,6 +65,21 @@ Examples (`examples`):
 |---|---|---|
 | Rewarded | `Joined { card: Card(10) }` | `Reward` |
 | rejected: Already rewarded | `Rewarded { card: Card(10) }` | `Reward` |
+
+### Certify
+
+*Certify a member who took the safety course: a member who joined is rewarded, and one rewarded before stays as they are.* An internal command, carried out only by the policy of an event. It is carried out at once for each element of a list after Given of [Hold](course.md#hold). It changes an aggregate of `members` under the key `id: MemberId`. Carries nothing. Its decision never rejects it (`errors: none`); the frame rejects it where no member stands under its key.
+
+| In state | Decided in this order | Event or error | Goes to | Policy |
+|---|---|---|---|---|
+| Joined | always | **Certified**: The member is rewarded for the course, and keeps their card. | Rewarded, with `card: member.card` | nothing |
+| Rewarded | always | nothing happens | stays |  |
+
+Examples (`examples`):
+
+| Gives | In | Command |
+|---|---|---|
+| Certified | `Joined { card: Card(10) }` | `Certify` |
 
 ## What never goes back
 

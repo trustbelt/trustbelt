@@ -509,8 +509,8 @@ fn can_be_nothing(model: &Model, command: &trustbelt_dsl::document::model::Comma
 }
 
 /// The arrows out of the box of an event, by their labels, as its row of `policies` says them:
-/// one `asks outside` for each `outside`; one `later: X` for each `later X`; for `now X` and
-/// `attempt X`, one arrow to each event of X's command, one to the box where nothing happens
+/// one `asks outside` for each `outside`; one `later: X` for each `later X`; for `now X`,
+/// `attempt X` and `now each list, |..| X`, one arrow to each event of X's command, one to the box where nothing happens
 /// if X's decision can be nothing where it is decided, and one to the hexagon of X's rejections if it has errors.
 fn expected_arrows(model: &Model, command: &str, event: &str) -> Vec<String> {
     let command = model.command(command).expect("a command of the model");
@@ -520,11 +520,13 @@ fn expected_arrows(model: &Model, command: &str, event: &str) -> Vec<String> {
         match then {
             Then::Outside { .. } => out.push("asks outside".to_string()),
             Then::Later { routed, .. } => out.push(format!("later: {}", words(routed))),
-            Then::Now { routed, .. } | Then::Attempt { routed, .. } => {
-                let label = if matches!(then, Then::Now { .. }) {
-                    format!("at once: {}", words(routed))
-                } else {
-                    format!("attempted: {}", words(routed))
+            Then::Now { routed, .. } | Then::Attempt { routed, .. } | Then::Each { routed, .. } => {
+                let label = match then {
+                    Then::Now { .. } => format!("at once: {}", words(routed)),
+                    Then::Each { .. } => format!("for each: {}", words(routed)),
+                    Then::Attempt { .. } | Then::Outside { .. } | Then::Later { .. } => {
+                        format!("attempted: {}", words(routed))
+                    }
                 };
                 let issued = model
                     .command(routed)

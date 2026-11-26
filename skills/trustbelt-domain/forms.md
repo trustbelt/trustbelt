@@ -695,6 +695,12 @@ Nothing is by default: a field left out is refused with its name, what it decide
       outside HandOver(id);
   ```
 
+- A row of `policies` that issues an internal command at once for each element of a list its event carries, in the list's order, in the same unit of work: `now each`, the field of the event that holds the list, and a closure that names the type of each element, as a list's `all` does, and gives the command, its key read from the element. The commands may go to a different aggregate each, or to one twice, and an empty list issues nothing. The row issues nothing else, the command it issues leads to nothing at once, and it is `now` only: not `attempt`, `later` or `outside`. Its chain is the frame's fold of their steps (`lemma_each_command_follows`), which a proof by hand of the command takes apart one element at a time (`lemma_fanned_keeps`). From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  Hold::Given { attendees } => now each attendees, |attendee: MemberId| Certify(attendee);
+  ```
+
 - An invariant across the aggregates, named, with after `refuses` a context it refuses, in braces as a state's refused value is: the tables it holds something in, and `rest: empty` for the others. A `forall` names its trigger at its binder, `#![trigger ..]`, which the document leaves out. From `example/shop/domain/src/lib.rs`:
 
   ```rust

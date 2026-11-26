@@ -2563,6 +2563,137 @@ fn context_writes_a_fact_as_truthful_and_as_checks_and_runs_attempt_and_later() 
     );
 }
 
+/// `HIRE` with a row that issues a command for each element of a list its event carries: the
+/// till settled certifies each member the event names.
+fn hire_each(row: &str) -> String {
+    HIRE.replace(
+        "internal Reward(id) on members;",
+        "internal Reward(id) on members;\n        internal Certify(id) on members;",
+    )
+    .replace(
+        "Reward::Rewarded => nothing;",
+        "Reward::Rewarded => nothing;\n            Certify::Certified => nothing;",
+    )
+    .replace(
+        "Till(id) { Settle::Settled => nothing; }",
+        &format!("Till(id) {{ {row} }}"),
+    )
+}
+
+/// A row that issues a command for each element of a list: its reaction is the list's
+/// `spec_each`, its code the list's `each` with the closure as code and as its formula, the
+/// command it issues weighs less, and a scenario walks it as many links as a list holds.
+#[test]
+fn a_row_issues_a_command_for_each_element_of_a_list_its_event_carries() {
+    let out = becomes(
+        crate::expand_bounded_context,
+        &hire_each(
+            "Settle::Settled { members } => now each members, |member: MemberId| Certify(member);",
+        ),
+    );
+    holds(
+        &out,
+        &[
+            "TillEvent::Settle(SettleEvent::Settled { members, .. }) => members.spec_each(|member: MemberId| trustbelt_domain::policy::Then::Now(Internal::Certify(member, Certify)))",
+            "TillEvent::Settle(SettleEvent::Settled { members, .. }) => members.each(|member: MemberId| -> (found: ::trustbelt_domain::policy::Then<Internal, External, Request>) ensures found == (trustbelt_domain::policy::Then::Now(Internal::Certify(member, Certify))), { trustbelt_domain::policy::Then::Now(Internal::Certify(member, Certify)) }, Ghost(|member: MemberId| trustbelt_domain::policy::Then::Now(Internal::Certify(member, Certify))),)",
+            "DomainEvent::Till(_, TillEvent::Settle(SettleEvent::Settled { .. })) => 32",
+            "::trustbelt_domain::context::Routed::External(External::Settle(_, _)) => 1",
+            "::trustbelt_domain::context::Routed::Internal(Internal::Certify(_, _)) => 0",
+        ],
+    );
+    // A row with `each` sends no request, so the state its event leaves waits for nothing: said
+    // at the row where it waits.
+    let waits = told(
+        crate::expand_bounded_context,
+        &hire_each("Settle::Settled { members } => now each members, |member: MemberId| Certify(member);")
+            .replace(
+                "HandOver(BookingId), answered by nothing;",
+                "HandOver(BookingId), answered by nothing;\n        /// Count the till.\n        Count(TillId), answered by Settle;",
+            )
+            .replace("waiting: none,", "waiting { Till(id) { /// Counted.\n Counted => Count(id: TillId), asked by Count(id); } }"),
+    );
+    holds(
+        &waits,
+        &[
+            "the row `Settle::Settled` of `policies` does not send what `waiting` asks: its event leaves `Till` in a state that waits (`Counted` is asked by `Count(id)`), and a row that issues a command for each element of a list (`now each`) issues nothing else, so it sends no request",
+        ],
+    );
+}
+
+/// A command for each element is `now` and alone in its row, over a field of the event the row
+/// names, with a closure that names the type it binds and gives an internal command that leads
+/// to nothing at once; each other way of writing it is refused at the author's word.
+#[test]
+fn a_command_for_each_element_is_refused_where_it_is_written_otherwise() {
+    let refusal = |row: &str| refused(crate::expand_bounded_context, &hire_each(row));
+    for word in ["attempt", "later", "outside"] {
+        says(
+            &refusal(&format!(
+                "Settle::Settled {{ members }} => {word} each members, |member: MemberId| Certify(member);"
+            )),
+            &[
+                &format!("`{word} each` issues something for each element of a list"),
+                "now each",
+            ],
+        );
+    }
+    says(
+        &refusal(
+            "Settle::Settled { members } => now each members, |member: MemberId| Certify(member), outside HandOver(BookingId(1));",
+        ),
+        &["a row with `each` issues nothing else"],
+    );
+    says(
+        &refusal("Settle::Settled => now each members, |member: MemberId| Certify(member);"),
+        &[
+            "`each members` walks a list the event carries",
+            "names none of its fields",
+            "`Settle::Settled { members } => now each members, |..| ..;`",
+        ],
+    );
+    says(
+        &refusal("Settle::Settled { members } => now each members, |member| Certify(member);"),
+        &["`|member|` names no type", "as `all`, `any` and `sum` do"],
+    );
+    says(
+        &refusal(
+            "Settle::Settled { members } => now each members, |member: MemberId| now Certify(member);",
+        ),
+        &["the closure of `each` gives the command alone"],
+    );
+    says(
+        &refusal("Settle::Settled { members } => now each members, |id: MemberId| Certify(id);"),
+        &["`id`"],
+    );
+    says(
+        &refusal(
+            "Settle::Settled { members } => now each members, |member: MemberId| Settle(TillId(1)) { amount: member };",
+        ),
+        &[
+            "`Settle` is an external command",
+            "`internal SettleEach(id) on <table>;`",
+        ],
+    );
+    // The command for each element leads to nothing at once.
+    let leads = refused(
+        crate::expand_bounded_context,
+        &hire_each(
+            "Settle::Settled { members } => now each members, |member: MemberId| Certify(member);",
+        )
+        .replace(
+            "Certify::Certified => nothing;",
+            "Certify::Certified => now Take(BookingId(1)) { amount: Money(1) };",
+        ),
+    );
+    says(
+        &leads,
+        &[
+            "`now each members` issues `Certify` for each element, and `Certify` leads on at once",
+            "`Certify::Certified` issues `now Take(..)`",
+        ],
+    );
+}
+
 /// Each walk of a whole table a fact makes is a question the context's port names after the
 /// command and the table, numbered where the fact walks the same table again, and takes what the
 /// walk reads: a walk inside the arm of a read by key is asked with that read's key, and its
