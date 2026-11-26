@@ -1,7 +1,7 @@
 [package]
 name = "trustbelt"
 description = "Command-line tool of the TrustBelt framework: installs the pinned Verus, proves the workspace, and checks domain crates against the framework's rules"
-version = "0.0.2"
+version.workspace = true
 edition.workspace = true
 repository.workspace = true
 license.workspace = true
@@ -20,7 +20,7 @@ exclude = [
     "tests/scale.rs",
     "tests/spans.rs",
 ]
-keywords = ["framework", "verus", "verification", "scaffold"]
+keywords = ["verus", "verification", "domain-driven-design", "framework"]
 categories = ["command-line-utilities", "development-tools"]
 publish = true
 
@@ -38,7 +38,7 @@ serde_json = "=1.0.154"
 sha2 = "=0.11.1"
 tempfile = "=3.27.0"
 # The frame's own expansion of the blocks, so that the rules read what each block becomes.
-trustbelt-dsl = { path = "../trustbelt-dsl", version = "0.0.1" }
+trustbelt-dsl.workspace = true
 toml_edit = { version = "=0.25.19", default-features = false, features = ["parse", "display"] }
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 verus_syn = { version = "=0.0.0-2026-11-01-0251", features = ["full", "parsing", "printing", "visit"] }

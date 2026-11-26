@@ -135,7 +135,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "billing-domain"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "pair-values",
  "trustbelt-domain",
@@ -558,7 +558,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "grammar-domain"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "trustbelt-domain",
  "trustbelt-macros",
@@ -752,7 +752,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lender-conformance"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "lender-domain",
  "proptest",
@@ -762,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "lender-domain"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "trustbelt-domain",
  "trustbelt-macros",
@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "on-demand"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "grammar-domain",
  "proptest",
@@ -918,7 +918,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ordering-domain"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "pair-values",
  "trustbelt-domain",
@@ -944,7 +944,7 @@ checksum = "13c45bb4a6ae1280ec0803b1ef9d3455eb50f01efbbe1447ab020f1d54fba9d8"
 
 [[package]]
 name = "pair-values"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "trustbelt-domain",
  "trustbelt-macros",
@@ -1381,7 +1381,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shop-conformance"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "proptest",
  "shop-domain",
@@ -1391,7 +1391,7 @@ dependencies = [
 
 [[package]]
 name = "shop-domain"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "trustbelt-domain",
  "trustbelt-macros",
@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "trustbelt"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "cargo_metadata",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "trustbelt-conformance"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "proptest",
  "proptest-state-machine",
@@ -1742,14 +1742,14 @@ dependencies = [
 
 [[package]]
 name = "trustbelt-domain"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "vstd",
 ]
 
 [[package]]
 name = "trustbelt-dsl"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1758,7 +1758,7 @@ dependencies = [
 
 [[package]]
 name = "trustbelt-macros"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "trustbelt-dsl",
 ]

@@ -3,14 +3,19 @@ resolver = "3"
 members = ["crates/trustbelt", "crates/trustbelt-conformance", "crates/trustbelt-domain", "crates/trustbelt-dsl", "crates/trustbelt-macros", "example/shop/conformance", "example/shop/domain", "example/grammar/domain", "example/lender/domain", "example/lender/conformance", "example/pair/values", "example/pair/ordering", "example/pair/billing", "example/on-demand"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 repository = "https://github.com/trustbelt/trustbelt"
 license = "Apache-2.0"
+# The examples are not published; each of the five crates of the framework says `publish = true`.
 publish = false
 
 [workspace.dependencies]
-trustbelt-domain = { path = "crates/trustbelt-domain", version = "0.0.1" }
+# The five crates of the framework are released together at one version, and each names the others
+# at exactly it: the rule `macros` holds the frame's macros to the tool's own copy, byte for byte,
+# and `provenance` holds them to the frame's version.
+trustbelt-domain = { path = "crates/trustbelt-domain", version = "=0.1.0" }
+trustbelt-dsl = { path = "crates/trustbelt-dsl", version = "=0.1.0" }
 vstd = "=0.0.0-2026-11-01-0251"
 
 [workspace.lints.rust]

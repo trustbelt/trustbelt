@@ -3,7 +3,12 @@ name = "trustbelt-dsl"
 description = "The blocks a TrustBelt domain is written in, parsed and expanded: what the macros and the tool share"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
+repository.workspace = true
+license.workspace = true
+readme = "README.md"
+keywords = ["verus", "verification", "domain-driven-design", "macros"]
+categories = ["development-tools::procedural-macro-helpers"]
+publish = true
 
 [dependencies]
 proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }

@@ -5,7 +5,10 @@ version.workspace = true
 edition.workspace = true
 repository.workspace = true
 license.workspace = true
-publish.workspace = true
+readme = "README.md"
+keywords = ["verus", "domain-driven-design", "conformance", "property-testing"]
+categories = ["development-tools::testing"]
+publish = true
 
 [dependencies]
 trustbelt-domain.workspace = true

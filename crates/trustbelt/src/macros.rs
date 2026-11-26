@@ -425,7 +425,8 @@ mod tests {
         std::fs::write(
             dir.path().join("Cargo.toml"),
             "[workspace]\nresolver = \"3\"\nmembers = [\"trustbelt-dsl\"]\n\n\
-             [workspace.package]\nversion = \"0.0.1\"\nedition = \"2024\"\npublish = false\n\n\
+             [workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\
+             license = \"Apache-2.0\"\nrepository = \"https://github.com/trustbelt/trustbelt\"\n\n\
              [workspace.lints.rust]\nunsafe_code = \"forbid\"\n",
         )?;
         for (path, text) in files {

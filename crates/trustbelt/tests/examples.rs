@@ -353,7 +353,7 @@ fn a_workspace_whose_macros_are_not_the_tools_is_refused() -> Result<()> {
         text.replacen(token, &token.replace("true", "false"), 1),
     )?;
     let refusal = format!(
-        "macros: crates/trustbelt-dsl/src/aggregate.rs:{line}: `trustbelt-dsl 0.0.1`, which this \
+        "macros: crates/trustbelt-dsl/src/aggregate.rs:{line}: `trustbelt-dsl 0.1.0`, which this \
          workspace builds its blocks with, is not the one this tool was built with: this file \
          differs from that one's from line {line}, so the rules, `trustbelt expand` and \
          `trustbelt document` would read another expansion of the blocks than the one the \
