@@ -15,18 +15,23 @@
 //! - errors decided in an order (`Accept`: `NotTheirs` before `TooLate`);
 //! - a list taken from and changed by a condition, with no place named: a tool withdrawn from a
 //!   rack (`without`) and a tool repriced on it (`replacing`), under an invariant of every tool;
+//! - a command at once for each element of a list an event carries (`now each`): the safety
+//!   course held certifies each member on it, under an invariant across the course and the
+//!   members, proved by hand from the fold of the certifications;
 //! - scenarios that are one history from the hire shop before anything happened (`given:
 //!   initial`, `given: after <scenario>`), and two that start from a context supposed (`given:
 //!   supposing Hire { .. }`).
 //!
-//! Every external command but one issues nothing at once and is proved in one step, which the
+//! Every external command but two issues nothing at once and is proved in one step, which the
 //! bounded context writes; the collection, which takes the payment and attempts the reward at once,
-//! is proved by hand in `verus!` and named from the bounded context.
+//! and the course held, which certifies each member on it at once, are proved by hand in `verus!`
+//! and named from the bounded context.
 
 #[cfg(verus_only)]
 use trustbelt_domain::context::{
-    BoundedContext, Routed, begun, carried, lemma_carried_reacts, lemma_created_in,
-    lemma_handled_in, lemma_link, lemma_quiet_command, linked_at,
+    BoundedContext, Routed, begun, carried, each_now, lemma_carried_is_steady,
+    lemma_carried_reacts, lemma_created_in, lemma_each_command_follows, lemma_fanned_keeps,
+    lemma_handled_alone, lemma_handled_in, lemma_link, lemma_quiet_command, linked_at,
 };
 use trustbelt_macros::{aggregate, bounded_context, command, scenario, value_objects};
 use vstd::prelude::*;
@@ -85,6 +90,9 @@ value_objects! {
 
     /// The tools on a rack.
     Tools(List<Tool>, at most 8);
+
+    /// The members on the safety course, in the order they enrolled.
+    Attendees(List<MemberId>, at most 8);
 }
 
 aggregate! {
@@ -97,7 +105,7 @@ aggregate! {
         /// Rewarded for a first collection.
         Rewarded { card: Card },
     }
-    handles: Join, Reward,
+    handles: Join, Reward, Certify,
     initial: NotJoined,
     terminal: none,
     may become {
@@ -177,6 +185,24 @@ aggregate! {
 }
 
 aggregate! {
+    /// The safety course some tools need: members enrol on it, and once it is held each of them is
+    /// certified.
+    Course {
+        /// Open: members enrol on it.
+        Open { attendees: Attendees },
+        /// Held, with the members who took it.
+        Held { attendees: Attendees },
+    }
+    handles: Enrol, Hold,
+    initial: Open { attendees: Attendees::EMPTY },
+    terminal: none,
+    may become {
+        Open => itself | Held,
+        Held => itself,
+    }
+}
+
+aggregate! {
     /// A rack of the tools the shop hires out, each at its rate, which is never over the most a
     /// tool is hired for.
     Rack of one state { tools: Tools }
@@ -236,6 +262,79 @@ command! {
     examples {
         Rewarded:               given Joined { card: Card(10) }, when Reward;
         reject AlreadyRewarded: given Rewarded { card: Card(10) }, when Reward;
+    }
+}
+
+command! {
+    /// Certify a member who took the safety course: a member who joined is rewarded, and one
+    /// rewarded before stays as they are.
+    Certify changes Member;
+
+    events {
+        /// The member is rewarded for the course, and keeps their card.
+        Certified: Joined(member) => Rewarded { card: member.card },
+    }
+    errors: none,
+
+    decide {
+        Joined => Certified,
+        Rewarded => nothing,
+    }
+
+    examples {
+        Certified: given Joined { card: Card(10) }, when Certify;
+    }
+}
+
+command! {
+    /// Staff put a member on the safety course, carrying whether they are a member.
+    Enrol { member: MemberId, membership: Membership from facts } changes Course;
+
+    events {
+        /// The member is on the course, after those who enrolled before.
+        Enrolled { attendees: Attendees }: Open => Open { attendees },
+    }
+    errors {
+        /// Only a member takes the course.
+        NotAMember,
+        /// The course takes no more.
+        Full,
+    }
+
+    decide {
+        Open(course) =>
+            if command.membership == Membership::NotMember { reject NotAMember }
+            else if course.attendees.is_full() { reject Full }
+            else { Enrolled { attendees: course.attendees.with(command.member) } },
+        Held => nothing,
+    }
+
+    examples {
+        let enrol = Enrol { member: MemberId(1), membership: Membership::Member };
+
+        Enrolled:          given Open { attendees: Attendees::EMPTY }, when enrol;
+        reject NotAMember: given Open { attendees: Attendees::EMPTY }, when Enrol { member: MemberId(1), membership: Membership::NotMember };
+        reject Full:       given Open { attendees: Attendees([MemberId(1), MemberId(2), MemberId(3), MemberId(4), MemberId(5), MemberId(6), MemberId(7), MemberId(8)]) }, when enrol;
+    }
+}
+
+command! {
+    /// Staff hold the safety course: each member on it is certified.
+    Hold changes Course;
+
+    events {
+        /// The course is given to the members on it, whom the event carries for its policy.
+        Given { attendees: Attendees }: Open => Held { attendees },
+    }
+    errors: none,
+
+    decide {
+        Open(course) => Given { attendees: course.attendees },
+        Held => nothing,
+    }
+
+    examples {
+        Given: given Open { attendees: Attendees([MemberId(1), MemberId(2)]) }, when Hold;
     }
 }
 
@@ -533,6 +632,7 @@ bounded_context! {
         payments: Payment by BookingId,
         tills:    Till by TillId,
         racks:    Rack by RackId,
+        course:   Course,
     }
 
     actors {
@@ -582,8 +682,20 @@ bounded_context! {
             shown by a_tool_is_taken_off_its_rack;
         external Reprice(id) on racks, sent by Staff, facts: none,
             shown by a_tool_on_a_rack_is_repriced;
+        /// Whether the member put on the course joined, as the command says: the fact reads one
+        /// member by their key.
+        external Enrol on course, sent by Staff,
+            facts: (command.membership == Membership::Member) == match members.get(command.member) {
+                Some(Joined) | Some(Rewarded) => true,
+                Some(NotJoined) | None => false,
+            },
+            shown by a_member_is_put_on_the_course;
+        external Hold on course, sent by Staff, facts: none,
+            proved by lemma_holding_the_course_keeps_the_invariants,
+            shown by the_course_is_held_and_each_member_on_it_certified;
         internal Take(id) creates payments;
         internal Reward(id) on members;
+        internal Certify(id) on members;
     }
 
     requests {
@@ -614,8 +726,9 @@ bounded_context! {
 
     policies {
         Member(id) {
-            Join::Joined     => nothing;
-            Reward::Rewarded => nothing;
+            Join::Joined       => nothing;
+            Reward::Rewarded   => nothing;
+            Certify::Certified => nothing;
         }
         Booking(id) {
             Ask::Requested { due }               => outside WakeOn(id, due);
@@ -641,6 +754,10 @@ bounded_context! {
             Withdraw::Withdrawn  => nothing;
             Reprice::Repriced    => nothing;
         }
+        Course {
+            Enrol::Enrolled             => nothing;
+            Hold::Given { attendees }   => now each attendees, |attendee: MemberId| Certify(attendee);
+        }
     }
 
     invariants {
@@ -658,6 +775,11 @@ bounded_context! {
         payments_are_of_collected_bookings: forall |id: BookingId| #![trigger payments.has(id)]
             payments.has(id) ==> bookings.has(id) && bookings.at(id) is Collected
             refuses { payments: { BookingId(1) => Payment { amount: Money(5) } }, rest: empty },
+        /// Everyone on the safety course is a member who joined, and once the course is held each
+        /// of them is rewarded. Between the steps of the course held this is broken; after the
+        /// command it holds again.
+        everyone_on_the_course_is_a_member: on_the_course(members, course)
+            refuses { course: Course::Held { attendees: Attendees([MemberId(1)]) }, rest: empty },
     }
 }
 
@@ -699,6 +821,181 @@ proof fn lemma_members_stay(before: Map<MemberId, Member>, after: Map<MemberId, 
     ensures
         forall|member: MemberId| is_member(before, member) ==> #[trigger] is_member(after, member),
 {
+}
+
+/// Whether `member` is a member rewarded: stored among `members`, in the state Rewarded.
+pub open spec fn is_rewarded(members: Map<MemberId, Member>, member: MemberId) -> bool {
+    members.contains_key(member) && members[member] is Rewarded
+}
+
+/// The invariant's condition on the safety course: each member on it is a member who joined, and
+/// once it is held, a member rewarded.
+pub open spec fn on_the_course(members: Map<MemberId, Member>, course: Course) -> bool {
+    match course {
+        Course::Open(open) => open.attendees.spec_all(
+            |attendee: MemberId| is_member(members, attendee),
+        ),
+        Course::Held(held) => held.attendees.spec_all(
+            |attendee: MemberId| is_rewarded(members, attendee),
+        ),
+    }
+}
+
+/// The course keeps its condition where the members change so that a member who joined stays
+/// one and a member rewarded stays rewarded: read one member at a time (`lemma_all_is_every`).
+proof fn lemma_course_stays(
+    before: Map<MemberId, Member>,
+    after: Map<MemberId, Member>,
+    course: Course,
+)
+    requires
+        on_the_course(before, course),
+        forall|member: MemberId| is_member(before, member) ==> #[trigger] is_member(after, member),
+        forall|member: MemberId|
+            is_rewarded(before, member) ==> #[trigger] is_rewarded(after, member),
+    ensures
+        on_the_course(after, course),
+{
+    match course {
+        Course::Open(open) => {
+            open.attendees.lemma_all_is_every(|attendee: MemberId| is_member(before, attendee));
+            open.attendees.lemma_all_is_every(|attendee: MemberId| is_member(after, attendee));
+        },
+        Course::Held(held) => {
+            held.attendees.lemma_all_is_every(|attendee: MemberId| is_rewarded(before, attendee));
+            held.attendees.lemma_all_is_every(|attendee: MemberId| is_rewarded(after, attendee));
+        },
+    }
+}
+
+/// What holds between the certifications of the course `held`, in the chain of the course held
+/// from `hire`: the course is held, no other table but the members changed, every member who
+/// joined still is one, and every member rewarded still is.
+pub open spec fn certified_so_far(hire: Hire, held: Course, context: Hire) -> bool {
+    &&& context.course == held
+    &&& context.bookings == hire.bookings
+    &&& context.payments == hire.payments
+    &&& context.tills == hire.tills
+    &&& context.racks == hire.racks
+    &&& forall|member: MemberId|
+        is_member(hire.members, member) ==> #[trigger] is_member(context.members, member)
+    &&& forall|member: MemberId|
+        is_rewarded(hire.members, member) ==> #[trigger] is_rewarded(context.members, member)
+}
+
+/// One member more certified: the member at `at`, who joined, is certified, and what held of the
+/// members before holds of them and of this one.
+proof fn lemma_one_more_certified(
+    hire: Hire,
+    held: Course,
+    elements: Seq<MemberId>,
+    context: Hire,
+    at: int,
+)
+    requires
+        0 <= at < elements.len(),
+        is_member(hire.members, elements[at]),
+        certified_so_far(hire, held, context),
+        forall|i: int| 0 <= i < at ==> #[trigger] is_rewarded(context.members, elements[i]),
+    ensures
+        context.step(Routed::Internal(Internal::Certify(elements[at], Certify))) matches Ok(done)
+            && certified_so_far(hire, held, done.0) && forall|i: int|
+            0 <= i < at + 1 ==> #[trigger] is_rewarded(done.0.members, elements[i]),
+{
+    let member = elements[at];
+    assert(is_member(context.members, member));
+    let after = context.step(Routed::Internal(Internal::Certify(member, Certify)))->Ok_0.0;
+    // A member who joined is rewarded, and one rewarded stays so: nothing else changes.
+    match context.members[member] {
+        Member::Joined(joined) => {
+            assert(after.members == context.members.insert(
+                member,
+                Member::Rewarded(RewardedMember { card: joined.card }),
+            ));
+        },
+        Member::Rewarded(_) => {
+            assert(after.members == context.members);
+        },
+        Member::NotJoined => {},
+    }
+    assert forall|other: MemberId| is_member(hire.members, other) implies #[trigger] is_member(
+        after.members,
+        other,
+    ) by {
+        assert(is_member(context.members, other));
+    }
+    assert forall|other: MemberId| is_rewarded(hire.members, other) implies #[trigger] is_rewarded(
+        after.members,
+        other,
+    ) by {
+        assert(is_rewarded(context.members, other));
+    }
+    assert forall|i: int| 0 <= i < at + 1 implies #[trigger] is_rewarded(
+        after.members,
+        elements[i],
+    ) by {
+        if i < at {
+            assert(is_rewarded(context.members, elements[i]));
+        }
+    }
+    assert(certified_so_far(hire, held, after));
+}
+
+/// The safety course held: the course is held with the members on it, and each of them is
+/// certified at once, in the order they enrolled. The invariant of the course is broken after the
+/// first step and holds again once the last member is certified. The chain is the fold of the
+/// certifications over the members on the course (`lemma_each_command_follows`), and what holds
+/// after the first `at` of them holds after them all (`lemma_fanned_keeps`,
+/// `certified_so_far`). No certification is rejected, since everyone on the course is a member.
+proof fn lemma_holding_the_course_keeps_the_invariants(hire: Hire, command: Hold)
+    requires
+        hire.sound(),
+    ensures
+        carried(hire, Routed::External(External::Hold(command))) matches Ok(done)
+            ==> done.context.sound(),
+        hire.step(Routed::External(External::Hold(command))) is Ok ==> carried(
+            hire,
+            Routed::External(External::Hold(command)),
+        ) is Ok,
+{
+    let routed = Routed::<External, Internal>::External(External::Hold(command));
+    lemma_handled_alone::<Hold, DomainEvent>(hire.course, command);
+    lemma_carried_is_steady::<Hire>(hire, routed);
+    if let Course::Open(open) = hire.course {
+        let attendees = open.attendees;
+        let elements = attendees.spec_elements();
+        let certify = |attendee: MemberId| Internal::Certify(attendee, Certify);
+        let first = hire.step(routed)->Ok_0;
+        assert(Hire::reaction(first.1->Some_0) =~= each_now::<Hire, MemberId>(elements, certify));
+        lemma_each_command_follows::<Hire, MemberId>(hire, routed, elements, certify);
+        // Everyone on the course is a member: so is each element, and each is certified.
+        attendees.lemma_all_is_every(|attendee: MemberId| is_member(hire.members, attendee));
+        let holds = |context: Hire, at: int|
+            certified_so_far(hire, first.0.course, context) && forall|i: int|
+                0 <= i < at ==> #[trigger] is_rewarded(context.members, elements[i]);
+        assert forall|context: Hire, at: int|
+            0 <= at < elements.len() && #[trigger] holds(context, at) implies (context.step(
+            Routed::Internal(certify(elements[at])),
+        ) matches Ok(done) && holds(done.0, at + 1)) by {
+            lemma_one_more_certified(hire, first.0.course, elements, context, at);
+        }
+        lemma_fanned_keeps::<Hire, MemberId>(begun(first), elements, certify, holds);
+        let last = carried(hire, routed)->Ok_0.context;
+        // Each member on the course is rewarded, and the bookings still belong to members.
+        attendees.lemma_all_is_every(|attendee: MemberId| is_rewarded(last.members, attendee));
+        assert forall|b: BookingId| #[trigger]
+            last.bookings.contains_key(b) implies belongs_and_is_paid(
+            last.members,
+            last.payments,
+            b,
+            last.bookings[b],
+        ) by {
+            assert(hire.bookings.contains_key(b));
+        }
+    } else {
+        // Nothing happens to a course held already.
+        lemma_quiet_command::<Hire>(hire, routed);
+    }
 }
 
 /// A collection: the booking is collected, its payment taken at once at its price, its member's
@@ -761,9 +1058,16 @@ proof fn lemma_collecting_keeps_the_invariants(hire: Hire, id: BookingId, comman
                     Err(_) => paid,
                 };
                 assert(carried(hire, routed) matches Ok(done) && done.context == last);
-                // The member who collected was one, and stays one; the booking is paid.
+                // The member who collected was one, and stays one; the booking is paid; a member
+                // rewarded stays so, and the course keeps its members.
                 assert(hire.bookings.contains_key(id));
                 lemma_members_stay(hire.members, last.members);
+                assert forall|m: MemberId|
+                    is_rewarded(hire.members, m) implies #[trigger] is_rewarded(
+                    last.members,
+                    m,
+                ) by {}
+                lemma_course_stays(hire.members, last.members, hire.course);
                 assert forall|b: BookingId| #[trigger]
                     last.bookings.contains_key(b) implies belongs_and_is_paid(
                     last.members,
@@ -999,6 +1303,83 @@ scenario! {
         when:    Staff sends Reprice(RackId(1)) { tool: ToolId(1), rate: Money(6) },
         then:    Hire { racks: { RackId(1) => Rack { tools: Tools([Tool { id: ToolId(1), rate: Money(6) }, Tool { id: ToolId(2), rate: Money(7) }]) } } },
         events:  [Rack(RackId(1)): Reprice::Repriced { tools: Tools([Tool { id: ToolId(1), rate: Money(6) }, Tool { id: ToolId(2), rate: Money(7) }]) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// Staff put the second member on the safety course; the fact reads them by their key.
+    a_member_is_put_on_the_course {
+        given:   after a_second_member_joins_with_another_card,
+        when:    Staff sends Enrol { member: MemberId(2), membership: Membership::Member },
+        then:    Hire { course: Course::Open { attendees: Attendees([MemberId(2)]) } },
+        events:  [Course: Enrol::Enrolled { attendees: Attendees([MemberId(2)]) }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// The first member is put on the course after the second.
+    a_second_member_is_put_on_the_course {
+        let attendees = Attendees([MemberId(2), MemberId(1)]);
+        given:   after a_member_is_put_on_the_course,
+        when:    Staff sends Enrol { member: MemberId(1), membership: Membership::Member },
+        then:    Hire { course: Course::Open { attendees } },
+        events:  [Course: Enrol::Enrolled { attendees }],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// The course is held: each member on it is certified at once, in the order they enrolled,
+    /// each under their own key, in the same unit of work.
+    the_course_is_held_and_each_member_on_it_certified {
+        let attendees = Attendees([MemberId(2), MemberId(1)]);
+        given:   after a_second_member_is_put_on_the_course,
+        when:    Staff sends Hold,
+        then:    Hire {
+            members: {
+                MemberId(1) => Member::Rewarded { card: Card(10) },
+                MemberId(2) => Member::Rewarded { card: Card(20) },
+            },
+            course: Course::Held { attendees },
+        },
+        events:  [
+            Course: Hold::Given { attendees },
+            Member(MemberId(2)): Certify::Certified,
+            Member(MemberId(1)): Certify::Certified,
+        ],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// A course with a member on it twice, rewarded before: their certification decides nothing,
+    /// each time, and the other member's is carried out. The context is supposed: no command puts
+    /// a member on the course twice in a history this short.
+    a_member_on_the_course_twice_and_rewarded_before_is_left_as_they_are {
+        let attendees = Attendees([MemberId(1), MemberId(2), MemberId(1)]);
+        given:   supposing Hire {
+            members: {
+                MemberId(1) => Member::Rewarded { card: Card(10) },
+                MemberId(2) => Member::Joined { card: Card(20) },
+            },
+            course: Course::Open { attendees },
+            rest: empty,
+        },
+        when:    Staff sends Hold,
+        then:    Hire {
+            members: { MemberId(2) => Member::Rewarded { card: Card(20) } },
+            course: Course::Held { attendees },
+        },
+        events:  [
+            Course: Hold::Given { attendees },
+            Member(MemberId(2)): Certify::Certified,
+        ],
         outside: [],
         reply:   Done,
     }

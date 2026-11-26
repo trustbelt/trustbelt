@@ -18,18 +18,21 @@ flowchart TB
     s_Payment["Payment"]
     s_Till["Till"]
     s_Rack["Rack"]
+    s_Course["Course"]
     out_Hire(["Outside the hire"])
     c_Customer -->|"Ask<br/>Accept"| s_Booking
     c_Staff -->|"Join"| s_Member
     c_Staff -->|"Review<br/>Collect"| s_Booking
     c_Staff -->|"Open"| s_Till
     c_Staff -->|"Stock<br/>Withdraw<br/>Reprice"| s_Rack
+    c_Staff -->|"Enrol<br/>Hold"| s_Course
     c_System -->|"Expire"| s_Booking
     c_System -->|"Settle"| s_Till
     s_Booking ==>|"Take"| s_Payment
     s_Booking ==>|"attempted: Reward"| s_Member
     s_Booking -.->|"Wake on<br/>Hand over<br/>Tell expired"| out_Hire
     s_Booking -.->|"later: Settle"| s_Till
+    s_Course ==>|"for each: Certify"| s_Member
 ```
 
 A solid arrow is a command an actor sends; a thick one, a command carried out at once in the same unit of work ("attempted" where its rejection leaves no trace and the rest goes on); a dotted one, a request to the outside or a command put off ("later").
@@ -37,7 +40,7 @@ A solid arrow is a command an actor sends; a thick one, a command carried out at
 | Actor | Carries who it is | What it is | Sends |
 |---|---|---|---|
 | Customer | `MemberId` | A member of the hire shop, asking for a tool and accepting its price: the member they are signed in as. | Ask, Accept |
-| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice |
+| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice, Enrol, Hold |
 | System | nothing | The shop's own system: the clock, and what it put off. | Expire, Settle |
 
 An actor that carries who it is stands for one person or system, which a permit names: `sent by Customer(command.member)` of Ask.
@@ -51,6 +54,7 @@ What the hire holds:
 | `payments` | Payment | `BookingId` |
 | `tills` | Till | `TillId` |
 | `racks` | Rack | `RackId` |
+| `course` | Course | none: an aggregate alone |
 
 What the hire asks of the outside, and the external commands that answer each (`requests`). An answer is carried out under the place of its request, and a command that does not answer the request there is refused.
 
@@ -78,6 +82,7 @@ Each aggregate has a file of its own: its diagram and its states, each command t
 - [Payment](DOMAIN/payment.md): What was paid for one collected booking.
 - [Till](DOMAIN/till.md): A till: what it has taken. Staff open it, and every collection settles into it later.
 - [Rack](DOMAIN/rack.md): A rack of the tools the shop hires out, each at its rate, which is never over the most a tool is hired for.
+- [Course](DOMAIN/course.md): The safety course some tools need: members enrol on it, and once it is held each of them is certified.
 
 ## The invariants of the bounded context
 
@@ -87,6 +92,7 @@ Each invariant holds after every external command, once everything its chain car
 |---|---|---|---|
 | Bookings belong to members and are paid | Every booking belongs to a member who joined, and a collected one is paid for, at its price. Between the steps of a collection this is broken; after the command it holds again. | `forall \|id: BookingId\| bookings.has(id) ==> belongs_and_is_paid(members, payments, id, bookings.at(id))` | `{ bookings: { BookingId(1) => Booking::Requested { member: MemberId(1), due: Day(8) } }, rest: empty }` |
 | Payments are of collected bookings | A payment is taken only for a booking collected, so a collection never meets a payment taken before it, and its payment taken at once is never rejected. | `forall \|id: BookingId\| payments.has(id) ==> bookings.has(id) && bookings.at(id) is Collected` | `{ payments: { BookingId(1) => Payment { amount: Money(5) } }, rest: empty }` |
+| Everyone on the course is a member | Everyone on the safety course is a member who joined, and once the course is held each of them is rewarded. Between the steps of the course held this is broken; after the command it holds again. | `on_the_course(members, course)` | `{ course: Course::Held { attendees: Attendees([MemberId(1)]) }, rest: empty }` |
 
 How each external command is proved to keep the invariants: in one step, where its row in `commands` names no lemma and the block writes the proof, or by a proof written by hand, which the row names after `proved by`:
 
@@ -103,6 +109,8 @@ How each external command is proved to keep the invariants: in one step, where i
 | Stock | in one step |
 | Withdraw | in one step |
 | Reprice | in one step |
+| Enrol | in one step |
+| Hold | by hand, in `lemma_holding_the_course_keeps_the_invariants` |
 
 ## The helper formulas
 
@@ -142,6 +150,33 @@ pub open spec fn belongs_and_is_paid(
 }
 ```
 
+### `is_rewarded`
+
+Whether `member` is a member rewarded: stored among `members`, in the state Rewarded.
+
+```rust
+pub open spec fn is_rewarded(members: Map<MemberId, Member>, member: MemberId) -> bool {
+    members.contains_key(member) && members[member] is Rewarded
+}
+```
+
+### `on_the_course`
+
+The invariant's condition on the safety course: each member on it is a member who joined, and once it is held, a member rewarded.
+
+```rust
+pub open spec fn on_the_course(members: Map<MemberId, Member>, course: Course) -> bool {
+    match course {
+        Course::Open(open) => open.attendees.spec_all(
+            |attendee: MemberId| is_member(members, attendee),
+        ),
+        Course::Held(held) => held.attendees.spec_all(
+            |attendee: MemberId| is_rewarded(members, attendee),
+        ),
+    }
+}
+```
+
 ## The value objects
 
 Every number and text of the domain has a type of its own (`value_objects!`).
@@ -161,3 +196,4 @@ Every number and text of the domain has a type of its own (`value_objects!`).
 | `ToolId` | The number of a tool. | a number, `u64` |  |  |
 | `Tool` | A tool on a rack, hired out at its rate. | a record: `id: ToolId`, `rate: Money` |  |  |
 | `Tools` | The tools on a rack. | a list of `Tool`, at most 8 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |
+| `Attendees` | The members on the safety course, in the order they enrolled. | a list of `MemberId`, at most 8 | `EMPTY` | `with`, `count`, `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without`, `replacing` |
