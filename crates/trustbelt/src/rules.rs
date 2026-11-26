@@ -3177,8 +3177,8 @@ fn listed_past_its_bound(list: &str, written: usize, most: usize) -> String {
         "`{list}([..])` in example data writes {written} elements, and `{list}` holds at most \
          {most}: the list `with` makes holds no more, and the domain reads no more of one that \
          arrives longer, so Verus would read the first {most}; write at most {most} elements, or \
-         raise the most `{list}` holds in `value_objects!` (`{list}(List<..>, at most {written});`), \
-         at most 32"
+         raise the most `{list}` holds in `value_objects!` (`{list}(List<..>, at most {written});`): \
+         a list holds at most 32"
     )
 }
 
