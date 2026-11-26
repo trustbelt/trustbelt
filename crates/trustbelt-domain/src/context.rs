@@ -1268,6 +1268,63 @@ pub proof fn lemma_fanned_keeps<B: BoundedContext, T>(
     assert(elements.take(elements.len() as int) =~= elements);
 }
 
+/// What holds of the context after the first `at` commands of a fan, and holds before the first,
+/// holds after them all wherever the fan is carried out: `lemma_fanned_keeps` where a step may be
+/// rejected, for the first part of `Sound::command_keeps_sound` (the context a command leaves, if
+/// it is carried out). `holds(context, at)` says what holds once the commands of the elements
+/// before `at` are carried out; each step of the command of the element at `at` that is carried
+/// out from a context where it holds for `at` leaves a context where it holds for `at + 1`.
+pub proof fn lemma_fanned_keeps_where_carried<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    each: spec_fn(T) -> B::Internal,
+    holds: spec_fn(B, int) -> bool,
+)
+    requires
+        holds(so_far.context, 0),
+        forall|context: B, at: int|
+            0 <= at < elements.len() && #[trigger] holds(context, at) ==> (context.step(
+                Routed::Internal(each(elements[at])),
+            ) matches Ok(done) ==> holds(done.0, at + 1)),
+    ensures
+        fanned(so_far, elements, each) matches Ok(done) ==> holds(
+            done.context,
+            elements.len() as int,
+        ),
+{
+    lemma_fanned_where_carried_up_to::<B, T>(so_far, elements, each, holds, elements.len() as int);
+    assert(elements.take(elements.len() as int) =~= elements);
+}
+
+/// `lemma_fanned_keeps_where_carried` for the first `at` elements.
+proof fn lemma_fanned_where_carried_up_to<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    each: spec_fn(T) -> B::Internal,
+    holds: spec_fn(B, int) -> bool,
+    at: int,
+)
+    requires
+        0 <= at <= elements.len(),
+        holds(so_far.context, 0),
+        forall|context: B, at: int|
+            0 <= at < elements.len() && #[trigger] holds(context, at) ==> (context.step(
+                Routed::Internal(each(elements[at])),
+            ) matches Ok(done) ==> holds(done.0, at + 1)),
+    ensures
+        fanned(so_far, elements.take(at), each) matches Ok(done) ==> holds(done.context, at),
+    decreases at,
+{
+    if at == 0 {
+        assert(elements.take(0) =~= Seq::<T>::empty());
+    } else {
+        lemma_fanned_where_carried_up_to::<B, T>(so_far, elements, each, holds, at - 1);
+        let prefix = elements.take(at);
+        assert(prefix.drop_last() =~= elements.take(at - 1));
+        assert(prefix.last() == elements[at - 1]);
+    }
+}
+
 /// `lemma_fanned_keeps` for the first `at` elements.
 proof fn lemma_fanned_up_to<B: BoundedContext, T>(
     so_far: Carried<B>,
