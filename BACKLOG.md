@@ -88,6 +88,33 @@ checked that a cheap agent can write them alone.
    wherever a list is, since Verus derives no structural equality for a type with a constant
    parameter. A real business meets each (the price of one line, instalments kept in the order of
    their days, a schedule of many instalments); each needs a use in an example first.
+6. **A full ledger inside a domain** (the maintainers decide each form). A probe on the release
+   0.1.0 built, in one bounded context with applications and loans, a journal of entries written
+   once, a chart of accounts as rows, the trial balance, each account equal to its entries added
+   up, each loan owing what its own account says, an entry reversed at most once by its key, and a
+   decision that reads an account's balance through a fact: 650 verified, no lemma the frame
+   lacks. Where it stopped:
+   - an entry of several lines cannot post to each of its accounts. That the lines' debits equal
+     their credits is said and proved (`lines.sum(..)`), but a row of `policies` issues a fixed
+     list of commands and walks no list ("write what the policy does: `now`, `attempt`, `outside`
+     or `later` .., not `for`"). "Mass operations in the blocks" is decided against below for a
+     schedule; an entry's lines in one unit of work are the new reason to weigh it again;
+   - two entries under one payment in one unit of work prove by hand and have no scenario: the
+     walk of `scenario!` takes no row of two commands that each lead on (the Medium item below);
+   - nothing writes the ledger once for two bounded contexts. Only `value_objects!` and formulas
+     over values live in a crate of shared values; the rule `manifest` refuses a dependency on a
+     crate that holds another block, and a part belongs to one context. A second region rewrites
+     the currency, the chart's names, what an entry records, the posting rules and every proof's
+     context; a ledger as a context of its own loses the unit of work and every invariant it
+     shares with the loans, since nothing proves two contexts together;
+   - a command of the ledger proved by hand proves every invariant of the context, the loans'
+     too, so the ledger's files take lemmas of the loans and its proofs grow with the domain;
+   - a `command!` is proved against its aggregate alone, so a decision cannot lean on an invariant
+     of the context: a repayment refused on the account's balance still reads the loan to build a
+     state that keeps its invariant;
+   - a choice is no key of a table (numbers, records and texts are), and no block makes an
+     account's number of a loan's, so the chart's names are a record the domain's values hold.
+
 
 ## Medium: one user in ten, or more
 
@@ -180,6 +207,32 @@ aggregate, a loan from its application to its closure, on the release 0.1.0):
   fmt` prints nothing, so it never says what it changed; a request and what an actor is told
   that differ in case alone (`PayOut`, `Payout`), and an event and a state of one name, are taken
   without a word.
+
+What the same domain met when it grew a ledger (the probe of item 6 of "Important"):
+
+- **A fact that a key is free must count the initial state as taken.** `Some(Written) => true,
+  Some(NotWritten) | None => false` passes the rules, and a proof by hand then fails on a
+  precondition (`!context.entries.contains_key(id)`); nothing says to write `Some(Written) |
+  Some(NotWritten) => true`.
+- **Told in rustc's words.** An operation's parameter whose type another `value_objects!` block
+  declares is not unwrapped ("expected `Paise`, found `u128`"); a text inside a record in example
+  data does not build ("expected `Text`, found `&str`"), where a text alone does; a list in a
+  file with no `verus!` code needs `vstd::prelude::*`, which `fmt` does not write ("no method
+  named `requires` found for type parameter `F`").
+- **Told in the parser's words.** A `match` in a fact followed by `&&` needs parentheses
+  ("expected a pattern", with an example of something else); a fact cannot `match` on the key's
+  own value, which no form says; a struct literal after `==` in `requires`, and `matches .. &&
+  {..}` on the right of `==>`, need parentheses.
+- **`trustbelt fmt` keeps imports of names that are gone,** and where a block does not parse it
+  writes no imports and says nothing.
+- **A statement cannot be tried before something issues its command.** The rule `reached` stands
+  before Verus, so whether a statement over a list proves is learnt only by running Verus by
+  hand, outside the gates.
+- **Over a row of two commands the scenario's messages blame each true part of the ending**
+  ("rejected, or carried out otherwise than `events:` says"); `failures.md` explains it, the
+  message alone misleads.
+- **The chain lemmas are read in the frame.** For `linked_at`, `joined` and `begun` the author
+  read `context.rs`; `proofs.md` did not carry a chain of this length.
 
 What an author of a proof by hand, or a person in an editor, meets:
 
