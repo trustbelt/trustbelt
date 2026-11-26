@@ -31,9 +31,10 @@ plain, and a nicety get no item: Low is for what few users meet, not for what no
 Nobody ships an application on the domain layer alone, so the layers that are not built come
 first, in the order of items 1 and 3.
 
-**Version 0.1, a proposed definition.** Items 1 to 4, a worked example end to end and versions of
-stored records. The main risk is the cost of proofs, not the size: models succeed at Verus about
-half as often as at Dafny, and nobody has checked that a cheap agent can write them alone.
+**Version 0.2, a proposed definition.** 0.1.0 publishes the domain layer alone; 0.2 adds items 1
+to 3, a worked example end to end and versions of stored records. The main risk is the cost of
+proofs, not the size: models succeed at Verus about half as often as at Dafny, and nobody has
+checked that a cheap agent can write them alone.
 
 1. **The store for real.** The contract for several writers is in the frame and leaves the means
    (row locks, serializable transactions, versions) to the adapter, and a unit of work reaches a
@@ -69,14 +70,17 @@ half as often as at Dafny, and nobody has checked that a cheap agent can write t
      proposed as required fields of the record block;
    - who sent a command and when, for an audit trail: the journal names neither. Proposed: who
      sent a command, with its identifier, in the journal.
-4. **Publishing** (the maintainers decide when; postponed until the blocks above the domain
-   exist). `trustbelt` 0.0.2 (the real command-line tool) is not published; reserved on crates.io
-   by placeholders are `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0, which still say that no
-   licence is granted. Before publishing: the tool depends on `trustbelt-dsl` by path (`publish =
-   false`), so the macros are published first; a packaged crate carries no copy of `LICENSE` and
-   `NOTICE` yet; and the rule `macros` compares manifests as text, so a tool built from a
-   checkout refuses the same macros taken from crates.io, where cargo rewrote the manifest, and
-   the reverse. That way is tested only on a directory laid out as cargo unpacks a release.
+4. **Publishing** (prepared and rehearsed; the maintainers publish). The five crates stand at
+   0.1.0, each naming the others at exactly that version, and a rehearsal from the packages, as a
+   user meets them, passes every gate ([docs/release.md](docs/release.md)); nothing is published.
+   On crates.io `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0 are placeholders that say no
+   licence is granted: whether to yank them once 0.1.0 is out, the maintainers decide. Left after
+   a release: the repository is private, so the links on the crates' pages lead nowhere until it
+   is opened; a tool built from a checkout refuses the macros of crates.io, and the release
+   refuses those of a checkout (the rule `macros` holds `trustbelt-dsl`'s manifest byte for byte,
+   and cargo rewrites it when it packages), so a contributor cannot try a change of the tool on a
+   workspace of their own; and no test holds the rehearsal, which packages and installs the tool
+   in more time than the gate `test` allows.
 5. **A list reads no one element of its own, and one capacity serves every list.** A list has no
    places: an element is taken off or another put in its place by a condition (`without`,
    `replacing`), as the tool hire's rack does. Nothing reads one element of it (the rate of the

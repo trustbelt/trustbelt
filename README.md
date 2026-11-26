@@ -11,13 +11,20 @@ every technology around it stays your choice.
 | the frame, the five blocks a domain is written in, and the unit of work that carries a command out, reading each aggregate through the port of its context when it needs it | a store on a database |
 | four example domains | delivery of the outbox and of commands put off |
 | the document generated from each domain's blocks (`DOMAIN.md`, `DOMAIN/`) | the application layer and the adapters |
-| the command-line tool (not published), and the conformance run, `Memory` against itself and against a store that loads on demand (`example/on-demand`) | |
+| the command-line tool, and the conformance run, `Memory` against itself and against a store that loads on demand (`example/on-demand`) | |
+| the tool, the frame, its macros and the conformance run published on crates.io, five crates at 0.1.0 | |
+
+In a repository of your own, with the root manifest [docs/start.md](docs/start.md) shows:
 
 ```sh
-cargo run -q -p trustbelt -- setup      # the pinned Verus, once
-cargo run -q -p trustbelt -- new desk   # a new domain crate, desk-domain, that passes every gate
-cargo run -q -p trustbelt -- check      # format, the rules, Clippy, the document, the tests, Verus
+cargo install trustbelt --locked
+trustbelt setup      # the pinned Verus, once
+trustbelt new desk   # a new domain crate, desk-domain, on the frame from crates.io, that passes every gate
+trustbelt check      # format, the rules, Clippy, the document, the tests, Verus
 ```
+
+In a checkout of this repository the tool is `cargo run -q -p trustbelt --`, and `new` writes a
+crate on the frame of the checkout.
 
 - [docs/start.md](docs/start.md): start here, from nothing to a domain that passes
 - [skills/trustbelt-domain](skills/trustbelt-domain/SKILL.md): the skill an agent follows to

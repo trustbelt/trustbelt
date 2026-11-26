@@ -13,13 +13,49 @@ An agent that writes a domain reads the skill first:
 
 ## 1. Install
 
-The frame's crates are not published yet, so a domain is written in a checkout of this
-repository. It needs `rustup`, and a network connection once. The tool is run as `cargo run -q -p
-trustbelt --`, written `trustbelt` below.
+From crates.io, in a repository of your own. It needs `rustup`, and a network connection once.
+
+```sh
+cargo install trustbelt --locked
+```
+
+The root `Cargo.toml` of the repository states the workspace, a lint table and the pins of Verus,
+which the tool reads and has no default for:
+
+```toml
+[workspace]
+resolver = "3"
+members = []
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }
+
+[workspace.metadata.trustbelt.verus]
+release = "0.2026.11.02.8bf68ee"
+toolchain = "1.99.1"
+vstd = "0.0.0-2026-11-01-0251"
+
+[workspace.metadata.trustbelt.verus.sha256]
+arm64-linux = "bc28850dd5efd1679a4cf4ffd3309921c3523c69fa4757079e5d12d4122d400d"
+arm64-macos = "3086974d1afebf8b9f6fee2939b626486a12248c0dab528b9262ea652b863326"
+arm64-win = "736715248fd3a3299a837bc41a4d12b8006cec61d443baf542dbf04acdd8a8b6"
+x86-linux = "f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c"
+x86-macos = "c43dc9bac0a35a7551ffd56c838abe6145b85867b50506200631eccf221acd2e"
+x86-win = "221f471d5925c4b55362cbd20a1bb15333338962902c2283b3f2b4d4c8930456"
+```
+
+A domain crate takes its lints from the workspace, and the blocks write `#[cfg(verus_only)]` on
+what the plain build erases, so the lint table declares that condition; add any lint of your own
+beside it. The pins are those the frame of the release was proved with, and the tool prints them
+when they are missing. Then:
 
 ```sh
 trustbelt setup    # the pinned Verus into ~/.trustbelt, checked by sha256, and the pinned toolchain
 ```
+
+In a checkout of this repository the workspace is there already, with the frame and its macros
+among its members: the tool is run as `cargo run -q -p trustbelt --`, and `new` writes a crate
+that depends on them by path. Below, either is written `trustbelt`.
 
 ## 2. A new domain
 

@@ -15,6 +15,8 @@ around it stays the user's choice.
   crate, where Verus points, what it says, what it means and what to do.
 - [Writing a store](writing-a-store.md): what a store promises with many writers, for the author
   of an adapter.
+- [Making a release](release.md): for a maintainer, the rehearsal of the five crates as a user
+  meets them, before anything is published.
 
 ## The problem
 
@@ -219,9 +221,12 @@ The details, what each block becomes and a worked example are in [domain.md](dom
 
 ## The command line
 
-`trustbelt` is the one tool an agent needs; the repository has no scripts. The crate on crates.io
-is 0.0.1, a placeholder that reserves the name. What is described here is 0.0.2, in this
-repository and not published.
+`trustbelt` is the one tool an agent needs; the repository has no scripts. It is published on
+crates.io with the frame, its macros and the conformance run, five crates at one version
+(`cargo install trustbelt --locked`, then a root manifest as [the start page](start.md) shows), and
+each names the others at exactly that version: a workspace takes them at one release. In a
+checkout of this repository it is run as `cargo run -q -p trustbelt --`. What a maintainer does
+before a release is [its own page](release.md).
 
 Its commands, each in a line, are in [its README](../crates/trustbelt/README.md), and `trustbelt
 <command> --help` says the rest. Three choices shape it:

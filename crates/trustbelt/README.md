@@ -1,33 +1,36 @@
 # trustbelt
 
-TrustBelt is a framework for business applications in Rust whose domain is proved with Verus.
-This crate is its command-line tool. 0.0.1 on crates.io is a placeholder that reserves the name;
-0.0.2, described here, is not published yet: it is built from the TrustBelt repository
-(`cargo install --path crates/trustbelt` in a checkout).
+TrustBelt is a framework for business applications in Rust whose domain is proved with
+[Verus](https://github.com/verus-lang/verus). This crate is its command-line tool: it installs the
+pinned Verus, writes a new domain crate, and runs the gates that prove one. The documentation is
+in the repository, <https://github.com/trustbelt/trustbelt>: start with `docs/start.md`.
 
-## The commands
+## Install
 
-| Command | What it does |
-|---|---|
-| `trustbelt setup` | installs the pinned Verus into `$TRUSTBELT_HOME/verus/<release>/verus-<platform>` (`~/.trustbelt` unless set), checked by its sha256, records the sha256 of each of its files, and installs the pinned Rust toolchain |
-| `trustbelt verify [--explain] [-p <package>]...` | proves the proved crates with `--no-cheating`, from a clean state, and fails unless each verifies something with no error; before Verus runs, it refuses a file of Verus that is not the one `setup` recorded, and a finding of the rules, as the gate `rules` of `check` does: every rule on the crates to prove, and on every other plain crate those a proof depends on, `unparsed`, `plain` and `declared` |
-| `trustbelt fmt [--check]` | writes the imports of each domain crate, then runs `cargo fmt`, and verusfmt inside `verus!`; the text of a block is left as written |
-| `trustbelt check [-p <package>]...` | the six gates in order, stopping at the first that fails: format, rules, Clippy, document, test, verify |
-| `trustbelt expand -p <crate> [<block>]` | what each block of a domain crate becomes, as formatted Rust: what Verus is given |
-| `trustbelt document -p <crate> [--write \| --check]` | the document generated from the blocks of a domain crate and the helper formulas they call: `DOMAIN.md`, and a file for each aggregate in `DOMAIN/` |
-| `trustbelt rules` | every rule, and what it holds |
-| `trustbelt explain <rule>` | one rule: what it holds in full, why, and a case it accepts and one it rejects |
-| `trustbelt explain <block>` | every form of a block, each one its macro expands |
-| `trustbelt new <name>` | a new domain crate that passes every gate as written, in a workspace that holds the frame |
+```sh
+cargo install trustbelt --locked
+```
 
-`trustbelt <command> --help` says more of each. `check`, `verify`, `expand` and `document` refuse
-a workspace whose frame's macros are not the ones this tool was built with (the rule `macros`).
+It needs `rustup` (<https://rustup.rs>), and a network connection the first time. A workspace
+takes the tool, the frame (`trustbelt-domain`) and its macros (`trustbelt-macros`) at one release:
+`new` writes a crate that depends on the frame and its macros at exactly this tool's version, and
+the tool refuses macros that are not the ones it was built with (the rule `macros`). In a checkout
+of the TrustBelt repository the tool is run as `cargo run -q -p trustbelt --` instead.
 
-## What the tool trusts
+## A workspace of your own
 
-The pins are read from the workspace's root `Cargo.toml`; the tool has no default for them:
+The root `Cargo.toml` of your repository states three things the tool reads and has no default
+for: the workspace, a lint table that declares the condition the blocks write
+(`#[cfg(verus_only)]`, on what the plain build erases), and the pins of Verus.
 
 ```toml
+[workspace]
+resolver = "3"
+members = []
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }
+
 [workspace.metadata.trustbelt.verus]
 release = "0.2026.11.02.8bf68ee"
 toolchain = "1.99.1"
@@ -42,7 +45,41 @@ x86-macos = "c43dc9bac0a35a7551ffd56c838abe6145b85867b50506200631eccf221acd2e"
 x86-win = "221f471d5925c4b55362cbd20a1bb15333338962902c2283b3f2b4d4c8930456"
 ```
 
-A platform without a sha256 is refused. `vstd` is the version of `vstd` that release proves with;
+The pins are those the frame of this release was proved with; each command that reads a workspace
+prints them when they are missing. Then:
+
+```sh
+trustbelt setup       # the pinned Verus into ~/.trustbelt, checked by sha256, and the toolchain
+trustbelt new desk    # desk/domain, the crate desk-domain, on the frame from crates.io
+trustbelt check       # the six gates: format, the rules, Clippy, the document, the tests, Verus
+```
+
+Nothing else is needed: no `rust-toolchain.toml` (the tool runs every process on the pinned
+toolchain) and no `.cargo/` directory (which `verify` and `check` refuse). Commit `Cargo.lock`:
+the rule `provenance` reads it.
+
+## The commands
+
+| Command | What it does |
+|---|---|
+| `trustbelt setup` | installs the pinned Verus into `$TRUSTBELT_HOME/verus/<release>/verus-<platform>` (`~/.trustbelt` unless set), checked by its sha256, records the sha256 of each of its files, and installs the pinned Rust toolchain |
+| `trustbelt verify [--explain] [-p <package>]...` | proves the proved crates with `--no-cheating`, from a clean state, and fails unless each verifies something with no error; before Verus runs, it refuses a file of Verus that is not the one `setup` recorded, and a finding of the rules, as the gate `rules` of `check` does: every rule on the crates to prove, and on every other plain crate those a proof depends on, `unparsed`, `plain` and `declared` |
+| `trustbelt fmt [--check]` | writes the imports of each domain crate, then runs `cargo fmt`, and verusfmt inside `verus!`; the text of a block is left as written |
+| `trustbelt check [-p <package>]...` | the six gates in order, stopping at the first that fails: format, rules, Clippy, document, test, verify |
+| `trustbelt expand -p <crate> [<block>]` | what each block of a domain crate becomes, as formatted Rust: what Verus is given |
+| `trustbelt document -p <crate> [--write \| --check]` | the document generated from the blocks of a domain crate and the helper formulas they call: `DOMAIN.md`, and a file for each aggregate in `DOMAIN/` |
+| `trustbelt rules` | every rule, and what it holds |
+| `trustbelt explain <rule>` | one rule: what it holds in full, why, and a case it accepts and one it rejects |
+| `trustbelt explain <block>` | every form of a block, each one its macro expands |
+| `trustbelt new <name>` | a new domain crate that passes every gate as written: on the frame and its macros from crates.io at the tool's version, or by path in a checkout of the TrustBelt repository |
+
+`trustbelt <command> --help` says more of each. `check`, `verify`, `expand` and `document` refuse
+a workspace whose frame's macros are not the ones this tool was built with (the rule `macros`).
+
+## What the tool trusts
+
+The pins are read from the workspace's root `Cargo.toml`, as above; the tool has no default for
+them. A platform without a sha256 is refused. `vstd` is the version of `vstd` that release proves with;
 the rule `provenance` holds the lockfile to it.
 
 Every cargo, rustup and Verus process the tool starts gets a cleared environment: only `HOME`,

@@ -24,8 +24,10 @@ you write a block. Do not guess a form from Rust: a block reads like Rust and is
 
 ## Start
 
-In a checkout of the TrustBelt repository (the frame's crates are not published, so a domain
-crate lives in that workspace), run the tool as `cargo run -q -p trustbelt --`, written
+In a repository of your own, install the tool (`cargo install trustbelt --locked`) and write
+the root `Cargo.toml` that `docs/start.md` of the TrustBelt repository shows: the workspace, its
+lint table and the pins of Verus (the tool prints what is missing). In a checkout of the
+TrustBelt repository, run the tool as `cargo run -q -p trustbelt --`. Either is written
 `trustbelt` here:
 
 ```sh
