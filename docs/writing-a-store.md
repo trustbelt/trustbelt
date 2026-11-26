@@ -29,7 +29,10 @@ command where the walk reads them; a walk inside the arm of a read by key is ask
 key, and holds where the aggregate under it is in a state of that arm (the lender's
 `accept_offer_any_loan(id)`: does the applicant of this application have a loan outstanding, a join
 in SQL). Its name is the command's and the table's, numbered where one fact walks the same table
-again (`accept_offer_any_loan_2`). A method is named after the aggregate its table holds, which the
+again (a second walk of `loans` would be `accept_offer_any_loan_2`). The same reads and questions
+serve the reading of a command's facts (`work::ReadsFacts`), which an application asks of a unit
+of work over your port before it sends the command: it writes nothing, and the unit of work is
+thrown away, not committed. A method is named after the aggregate its table holds, which the
 block knows without guessing a plural (`orders` holds `Order`: `order`, `put_order`); where two
 tables hold the same aggregate, after the table (`drafts_at`, `put_drafts`).
 

@@ -72,7 +72,8 @@ mathematical integers, and code (`one_fewer`) that counts in the type's own inte
 one number compare as `==` compares them: `<`, `<=`, `>` and `>=` (`after.attempts <= before.attempts`)
 are written in every formula and decision with no operation declared, a formula of each (`spec_lt`
 and its kin) and `PartialOrd` for the code, whose order `vstd` is told is that of the formulas. A
-list of names (`Payment`) becomes an enum, a record a struct with named fields, a choice whose
+list of names (`Payment`) becomes an enum, and one of two names the frame's `ChoiceOfTwo` as well,
+which a fact that says when a field is one of them reads ([The bounded context](#the-bounded-context)); a record a struct with named fields, a choice whose
 variants carry values an enum; neither has operations. An operation that gives `nat` or `int` is a
 measure, a formula only (`count`, used by `steps left`). A text and a list become what [A text and
 a list](#a-text-and-a-list) below says.
@@ -236,9 +237,10 @@ nothing,`, and `NotPlaced | Paid | Closed => nothing,` is refused by the rule `k
 shown without `NotPlaced`. Where the initial state is met, because an arrow leads back to it, the
 context holds the aggregate alone, or it has one state, `decide` names it as every other state.
 
-**A field `from facts`** is a claim about the context, not data of the sender: the application
-reads its value from the context, and the row of the command in `bounded_context!` holds it true
-after `facts:`. The tool hire's `Join { card: Card, card_use: CardUse from facts } creates Member;`
+**A field `from facts`** is a claim about the context, not data of the sender: the row of the
+command in `bounded_context!` says after `facts:` what it equals, the working set reads its value
+from the context by that fact for the application that sends the command (`work::ReadsFacts`),
+and the unit of work holds it true. The tool hire's `Join { card: Card, card_use: CardUse from facts } creates Member;`
 carries whether some member already holds the card, and its row says `facts: (command.card_use ==
 CardUse::Taken) == members.any(..)`. Such a row is refused with `facts: none`, and so is a fact
 that does not read each field `from facts`; the command is `external`, and no row of `policies`
@@ -250,14 +252,40 @@ the first and the last at the row, and the rule `known` says which field.
 A fact holds true what the command claims of the context, so its condition reads at least one
 field `from facts`: a condition on the context alone (`facts: orders.any(..)` on a command that
 carries no such field) rejects the command where no `decide`, error or example says so, and the
-rule `known` refuses it at the condition. And it says exactly when each such field is which value,
-in one form: an equality, `(command.f == Case) == <condition>` or `command.f == <value>`, whose
-other side reads the context and no field `from facts`, alone or under `&&`, parentheses, an arm
-of a `match` or a branch of `if`; `true` stands as a whole arm of a `match` alone, for a state the
-command is rejected in (the lender's `AcceptOffer`). Under `||` or `!`, compared with itself or
-with a constant alone, the field is refused where it stands: `command.card_use == CardUse::Free ||
-members.any(..)` says when the card may be free, not when it is, and lets two members hold one
-card. A plain field may be read on the other side (`held.card == command.card`).
+rule `known` refuses it at the condition. And it says exactly what each such field equals, in one
+form: an equality, `(command.f == Case) == <condition>` or `command.f == <value>`, whose other side
+reads the context and no field `from facts`, alone or under `&&`, parentheses, an arm of a `match`
+or a branch of `if`. Under `||` or `!`, compared with itself or with a constant alone, the field is
+refused where it stands: `command.card_use == CardUse::Free || members.any(..)` says when the card
+may be free, not when it is, and lets two members hold one card. A plain field may be read on the
+other side (`held.card == command.card`).
+
+So a fact also says how its fields are read, and it determines them: on every way through it,
+under `&&`, in each arm of a `match` and each branch of an `if`, it says once what each field
+`from facts` equals, so that in every context one value of each makes it true. The working set
+reads that value through the context's port, with the same reads and questions the check asks:
+
+| The fact says | The reading |
+|---|---|
+| `command.f == <value>` | the value |
+| `(command.f == Case) == <condition>`, on a choice of two variants that carry nothing | `Case` where the condition holds, and the other variant where it does not |
+| `A && B` | what `A` says, then what `B` says |
+| a `match` on what a table holds under a key, an `if` | the arm or the branch the context takes |
+
+What does not determine its field is refused, at the place, by the rule `known` and by the block:
+`true` as an arm, which leaves every field free in the states of the arm; an arm or a branch that
+says nothing of a field another says; a field said twice on one way, where two values may be said;
+and `(command.f == Case) == <condition>` where the type of `f` is a choice of three variants or
+more, or one whose variant carries values, since where the condition is false the field may be
+any of the others (the rule names the variants; for a type of another crate the compiler says it
+at the case, through the frame's `ChoiceOfTwo`). Where what a field equals depends on a state, the
+`match` stands on the side of the value, with a value in every arm, as the lender's `AcceptOffer`
+writes it: `(command.room == BookRoom::HasRoom) == match applications.get(id) {
+Some(Offered(application)) => <room for the principal>, Some(NotApplied) | .. | None => true }`,
+since where no offer stands the chain posts nothing, which the book has room for. A reading
+proved against its fact is what makes the frame's promise hold without a condition: for every
+command sent and every context, the reading gives the command with each field `from facts` true
+of that context and every other field as it came.
 
 **A state in a pattern** is written by its name alone where nothing of it is read, `Open`, whether
 it holds something or not, and with a name where what it holds is read, `Open(order)`; a name
@@ -291,7 +319,8 @@ the enums of its events (`RecordPaymentEvent`), of their kinds, of its errors (t
 `ExpiredFromQuoted`); with `errors: none`, the frame's `NoError`; the decision twice, as a formula
 (`decided`) and as code (`decide`), for a command that creates its row of the initial state and
 nothing elsewhere, for one that changes its rows and nothing in a state they leave out; how each event changes the aggregate (`applied`, `apply`); `Creates` or
-`Changes`; and `NoFieldFromFacts` where no field comes `from facts`.
+`Changes`; and `NoFieldFromFacts` where no field comes `from facts`, or `FieldsFromFacts` where
+one does, whose `sent_alike` names the fields that are the sender's.
 The proofs are written as one assertion at the line of each arrow and each example, so a failure
 is reported there.
 
@@ -499,7 +528,7 @@ or a `forall` binds. A binding that would hide `command` or the key is refused. 
 |---|---|
 | the block | the context's struct (a `Map` for each table, in specifications only), the enums `External`, `Internal`, `ExternalKind`, `DomainEvent`, `Request`, `Actor`, `Rejection`, `Awaited`, and `BoundedContext`, `Chained` and `Sound` for it |
 | `sent by` | `permitted` (a formula) and `permits` (its code) |
-| `facts` | `truthful`, and `checks` through the context's port, each fact in a function of its own whose one `ensures` says it gives `truthful` of the context the store showed; a question of the port for each walk of a whole table the fact makes |
+| `facts` | `truthful`, and `checks` through the context's port, each fact in a function of its own whose one `ensures` says it gives `truthful` of the context the store showed; a question of the port for each walk of a whole table the fact makes; `ReadsFacts` of the working set for each command with a fact, its reading through the same reads and questions |
 | `waiting` | `awaited` (and `awaiting`, its code) and `asked_for` |
 | `commands` | `step`, an arm for each command, each the frame's one step on a table (`context::stepped_in`); `Meets` for each external command, the aggregate it decides on; for each external command without `proved by`, the lemma of its one step; `example_is_carried` from each `shown by` |
 | `policies` | the reaction, as formula and as code, and the weight of each command, so that a cycle of reactions is refused at the block |
@@ -513,7 +542,8 @@ same in a context of any size ([How large a context can be](#how-large-a-context
 **What Verus proves.** Every step keeps the context steady and is the context before it with its
 one event applied; every chain ends; every external command keeps the invariants, and each kind is
 carried out in its example, in a context the commands reach, so a command always rejected, one
-nobody may send or a fact never true does not verify. An invariant that refuses nothing beside the
+nobody may send or a fact never true does not verify; and the reading of each fact gives, in every
+context, a command its fact holds true. An invariant that refuses nothing beside the
 others, or that the states' invariants already imply, does not verify at its `refuses`. The full
 statement is the rows of `BoundedContext`, `Chained`, `Sound` and `Meets` in [the frame's
 table](#the-frames-blocks-behind-them).
@@ -692,6 +722,9 @@ store, what the store must do.
 | `context::Meets` | `bounded_context!`, for each external command, with the key of its table, or `()` on an aggregate alone | `step` rejects the command where `meets` gives no aggregate, and otherwise exactly where the decision on the aggregate it gives rejects it (`step_decides_on_what_it_meets`) |
 | `table::Happens` | `bounded_context!`, for each table | `made` equals `of` |
 | `work::Working` | `bounded_context!` (the working set) | `apply`, `react`, `permits`, `answering`, `checks` and `awaiting` equal `step`, `reaction`, `permitted`, `answers`, `truthful` (of `opened_on`, the context the store showed) and `awaited`, and none changes `opened_on`; `checks` and `awaiting` leave the view as it was; `same_command` and `same_actor` are equality; `kept_aside` copies the writes and `back_to` returns to them |
+| `work::ReadsFacts` | `bounded_context!`, for the working set, for each external command whose row states a fact | `read_facts` gives the command `sent_alike` the one given, with its fact true of `opened_on`, and changes neither the view nor `opened_on` |
+| `decider::FieldsFromFacts` | `command!`, for a command with a field `from facts` | nothing: `sent_alike` holds two commands alike in every field but those `from facts` |
+| `decider::ChoiceOfTwo` | `value_objects!`, for a choice of two variants that carry nothing | `other` is the variant that is not the one given |
 | `work::Over` | `bounded_context!`, for the working set over every port of the context | `over` shows what the port shows, with nothing written; `written` gives a port that shows the view |
 | `memory::Whole` | `bounded_context!`, for the working set over the port that holds the context in memory | `initial` holds the initial bounded context; `copied` holds what it copies |
 | `store::Stored`, `store::Store` | the author of a store, in a plain crate | the store's contract ([The store](#the-store)) |
@@ -753,6 +786,14 @@ A fact is never taken on trust. `checks` is `truthful` as code, and `execute` ru
 unit of work, against what the store shows, through the port: a command whose fact is untrue is
 turned away (`Unavailable::Untrue`) and nothing is written. After a conflict the check runs again,
 so a fact cannot go stale between a read and a write.
+
+Nor is it guessed. Before an application sends a command with a fact, it reads the fields `from
+facts` on a working set over what the store shows (`read_facts`, of `work::ReadsFacts`): it gives
+the key and the command whole, whatever those fields hold, and gets the command back with each of
+them read as the fact says and every other field as it came, true of that context, which Verus
+proves. It then sends that command through `execute`, which checks it again; where another writer
+changed the context in between, the command is turned away as untrue, and the application reads
+again. A command whose every field is the sender's has nothing to read and is sent as it is.
 
 ## The store
 

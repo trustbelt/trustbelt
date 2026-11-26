@@ -152,7 +152,8 @@ Where "it verifies" says less than it seems:
   block writes. But a `decide` that rejects whenever the command would break an invariant, except
   in the contexts its scenarios name, verifies; an `attempt` may be rejected in every scenario
   that issues it. A fact reads a field `from facts` and says what it equals (the rule `known`), so
-  it is a claim the application answers and a rejection on it stands in `decide`; what an agent
+  it is a claim the working set reads for the application and a rejection on it stands in
+  `decide`; what an agent
   can still write there is a condition the business does not mean, one true only in the scenarios'
   contexts. Each stands in the block, where a reader sees it, and no gate finds it. It is what an
   agent told only to make `check` pass would write.
@@ -164,13 +165,11 @@ Where "it verifies" says less than it seems:
   carries it out, and an invariant can be stated across the boundary (the money that leaves is in
   the book).
 - **A field that carries a fact and is not marked `from facts` is missed by nothing.** With the
-  mark, `facts: none` is refused; without it (`Join { card_use: CardUse }` beside `facts: none`)
-  every gate passes where no invariant states the rule.
-- **That a fact determines its field is read, not proved.** The rule `known` holds a fact to
-  equalities that say what a field `from facts` equals, but the block does not prove that at most
-  one value of each such field is truthful in a context: `(command.f == Case) == ..` leaves a
-  field of three values free between the other two, and an arm `true` of a fact's `match` leaves
-  it free in those states, where a `decide` that accepts reads a value no fact holds.
+  mark, `facts: none` is refused and the working set reads the field (`work::ReadsFacts`); without
+  it (`Join { card_use: CardUse }` beside `facts: none`) the application fills the field itself,
+  nothing reads or checks it, and every gate passes where no invariant states the rule. (A fact
+  that says such a field is refused: the rule `known` refuses it, and Verus the reading, which
+  must give back every field but those `from facts` as it came.)
 - **An example of a command starts from an aggregate written out, not from one the business
   reaches.** So an arrow is walked, an error given and a state `reached` (the rule reads arrows
   drawn, not arrows taken) though no chain of commands gets there. A command that creates is
@@ -321,6 +320,11 @@ The store, for whoever writes or runs one:
   a theorem stated for a reader, which a document should then name, or goes. And the messages
   that teach the words of an earlier grammar (`rank`, `transitions`, `broken`, `identifiers`,
   `proofs`), with their tests: nobody outside this repository wrote that grammar.
+- **`sent_alike` is written, not checked.** `command!` writes `FieldsFromFacts::sent_alike`, the
+  fields a reading of the facts (`work::ReadsFacts`) gives back as they came, from the fields it
+  declares without `from facts`; the rule `unstated`, which holds what the frame assumes of the
+  names a block writes, does not read it, since what a block becomes no longer marks which fields
+  come `from facts`. A `sent_alike` that left a field out would let a reading change it.
 - **The imports under `#[cfg(verus_only)]`** (the maintainers decide). `trustbelt fmt` writes
   them, and the rule `hidden` holds them, in some 1,900 lines of the tool (`imports.rs`,
   `erased.rs`, `by_hand.rs`); without them a proof by hand names each item by its path.
