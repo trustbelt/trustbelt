@@ -1,6 +1,6 @@
 //! What the tool reads about a workspace: its packages, the kind of each (the frame, a domain
-//! crate, a plain crate, or one the rules leave alone), and the pins of Verus and Rust in
-//! `[workspace.metadata.trustbelt]`.
+//! crate, an application crate, a plain crate, or one the rules leave alone), and the pins of
+//! Verus and Rust in `[workspace.metadata.trustbelt]`.
 
 use anyhow::{Context, Result, bail};
 use cargo_metadata::{Metadata, MetadataCommand, Package, PackageId, TargetKind};
@@ -28,14 +28,20 @@ pub const BLOCK_MACROS: &str = "trustbelt-macros";
 /// key `cargo verus` reads to decide which crates it verifies, and the tool reads the same key, so
 /// a crate cannot be proved for Verus and plain for the rules, or the reverse. The rule
 /// `declared` refuses every other key of that table, so nothing else can change what Verus does
-/// with the crate.
+/// with the crate. A proved crate is an application crate when its manifest also sets
+/// `[package.metadata.trustbelt] layer = "application"` (`LAYER`), and a domain crate otherwise;
+/// `declared` refuses that line in a crate that is not proved, and any other value of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     /// `trustbelt-domain`, the frame. It must be proved.
     Frame,
-    /// A proved crate other than the frame, however it reaches the frame (directly, through
-    /// another crate, or not at all).
+    /// A proved crate other than the frame and the application crates, however it reaches the
+    /// frame (directly, through another crate, or not at all).
     Domain,
+    /// A proved crate whose manifest also sets `[package.metadata.trustbelt] layer =
+    /// "application"`: the layer above the domain crates it depends on, written by hand inside
+    /// `verus!`, as the frame is. The forms of an application are not built.
+    Application,
     /// A crate Verus does not verify that reaches the frame, directly or through other crates,
     /// for any build, its tests' included: a crate of tests, a store, an adapter.
     Plain,
@@ -46,6 +52,14 @@ pub enum Kind {
     /// frame's version, where the names belong to the frame's maintainers.
     Macros,
 }
+
+/// The key of `[package.metadata.trustbelt]` that makes a proved crate an application crate, and
+/// its one value.
+pub const LAYER: (&str, &str) = ("layer", "application");
+
+/// The lines of the manifest of an application crate that say what it is: what a refusal of the
+/// line `layer` shows.
+pub const APPLICATION_LINES: &str = "[package.metadata.verus]\nverify = true\n\n[package.metadata.trustbelt]\nlayer = \"application\"";
 
 /// `[workspace.metadata.trustbelt]` of the root manifest.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -384,7 +398,12 @@ impl Workspace {
 
     /// The names of the domain crates, which a domain crate may depend on.
     pub fn domain_names(&self) -> BTreeSet<&str> {
-        self.of_kind(Kind::Domain)
+        self.names_of(Kind::Domain)
+    }
+
+    /// The names of the members of a kind.
+    pub fn names_of(&self, wanted: Kind) -> BTreeSet<&str> {
+        self.of_kind(wanted)
             .into_iter()
             .map(|p| p.name.as_str())
             .collect()
@@ -479,12 +498,18 @@ pub fn proved(package: &Package) -> bool {
     package.metadata["verus"]["verify"] == serde_json::Value::Bool(true)
 }
 
+/// Whether the package's manifest sets `[package.metadata.trustbelt] layer = "application"`.
+pub fn of_the_application(package: &Package) -> bool {
+    package.metadata["trustbelt"][LAYER.0].as_str() == Some(LAYER.1)
+}
+
 impl Kind {
     /// How the tool names the kind to a person.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Frame => "the frame",
             Kind::Domain => "domain",
+            Kind::Application => "application",
             Kind::Plain => "plain",
             Kind::Macros => "the frame's macros",
         }
@@ -495,7 +520,13 @@ impl Kind {
             Kind::Frame => "the frame, `trustbelt-domain`",
             Kind::Domain => {
                 "a domain crate: a proved crate, one whose manifest sets \
-                 `[package.metadata.verus] verify = true`, other than the frame"
+                 `[package.metadata.verus] verify = true`, other than the frame and an application \
+                 crate"
+            }
+            Kind::Application => {
+                "an application crate: a proved crate whose manifest also sets \
+                 `[package.metadata.trustbelt] layer = \"application\"`, written by hand above the \
+                 domain crates it depends on"
             }
             Kind::Plain => {
                 "a plain crate: one Verus does not verify that reaches the frame through its \
@@ -516,6 +547,8 @@ pub fn kind(package: &Package, reaches_frame: bool, frames_workspace: bool) -> O
         Some(Kind::Frame)
     } else if frames_workspace && MACROS.contains(&package.name.as_str()) {
         Some(Kind::Macros)
+    } else if proved(package) && of_the_application(package) {
+        Some(Kind::Application)
     } else if proved(package) {
         Some(Kind::Domain)
     } else if reaches_frame {
@@ -787,16 +820,29 @@ mod tests {
     }
 
     /// The kind of each crate is stated by the table Verus reads and found by the graph, however
-    /// a crate reaches the frame; the frame's macros are known by name in the workspace that
-    /// holds the frame, and nowhere else.
+    /// a crate reaches the frame; a proved crate is an application crate when its manifest says
+    /// `layer = "application"`, and a domain crate otherwise, whatever else the line says (the
+    /// rule `declared` refuses it then); the frame's macros are known by name in the workspace
+    /// that holds the frame, and nowhere else.
     #[test]
     fn every_crate_has_the_kind_its_manifest_and_its_dependencies_give() -> Result<()> {
         let proved = "[package.metadata.verus]\nverify = true\n";
+        let application = format!("{APPLICATION_LINES}\n");
+        let elsewhere = "[package.metadata.verus]\nverify = true\n\n\
+                         [package.metadata.trustbelt]\nlayer = \"domain\"\n";
+        let unproved = "[package.metadata.trustbelt]\nlayer = \"application\"\n";
         let (_dir, metadata) = workspace_of(&[
             (FRAME, proved, &[]),
             ("trustbelt-dsl", "", &[]),
             (BLOCK_MACROS, "", &["trustbelt-dsl"]),
             ("desk-domain", proved, &[FRAME, BLOCK_MACROS]),
+            (
+                "desk-application",
+                application.as_str(),
+                &[FRAME, "desk-domain"],
+            ),
+            ("desk-elsewhere", elsewhere, &[FRAME]),
+            ("desk-unproved", unproved, &["desk-application"]),
             ("again", "", &[FRAME]),
             ("hidden-domain", proved, &["again"]),
             ("lonely-domain", proved, &[]),
@@ -819,9 +865,12 @@ mod tests {
             kinds,
             [
                 ("again", Some(Kind::Plain)),
+                ("desk-application", Some(Kind::Application)),
                 ("desk-domain", Some(Kind::Domain)),
+                ("desk-elsewhere", Some(Kind::Domain)),
                 ("desk-store", Some(Kind::Plain)),
                 ("desk-tests", Some(Kind::Plain)),
+                ("desk-unproved", Some(Kind::Plain)),
                 ("hidden-domain", Some(Kind::Domain)),
                 ("lonely-domain", Some(Kind::Domain)),
                 ("tool", None),

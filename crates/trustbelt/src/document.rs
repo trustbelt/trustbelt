@@ -275,6 +275,9 @@ pub fn document(workspace: &Workspace, package: &str, mode: Mode) -> Result<bool
     workspace.refuse_other_macros()?;
     let chosen = workspace.chosen(&[package.to_string()])?;
     let package = chosen.first().context("no package")?;
+    if workspace.kind(package) == Some(Kind::Application) {
+        bail!("{}", crate::expand::no_blocks(package, "document"));
+    }
     if workspace.kind(package) != Some(Kind::Domain) {
         bail!(
             "`{}` is not a domain crate: one that sets `[package.metadata.verus] verify = true` \
@@ -332,6 +335,14 @@ pub fn gate(workspace: &Workspace, chosen: &[&Package]) -> Result<bool> {
     let mut current = true;
     let mut any = false;
     for package in chosen {
+        if workspace.kind(package) == Some(Kind::Application) {
+            println!(
+                "document: {}: an application crate, written by hand, has no blocks and no \
+                 document",
+                package.name
+            );
+            continue;
+        }
         if workspace.kind(package) != Some(Kind::Domain) {
             continue;
         }
