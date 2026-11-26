@@ -452,6 +452,42 @@ that the chain of an accepted offer sends `PayOut`, so without it that scenario 
 where they see the flow of the bounded context. They are read as written, or drawn in the document
 generated from the blocks (below).
 
+**A command for each element of a list (`now each`).** A row may issue an internal command at once
+for each element of a list its event carries, in the list's order, in the same unit of work: after
+`now each`, the field of the event that holds the list, which the row names, and a closure that
+names the type of each element, as a list's `all` does, and gives the command, its key read from
+the element. From the tool hire, whose course held certifies each member on it:
+
+```rust
+        Course {
+            Enrol::Enrolled             => nothing;
+            Hold::Given { attendees }   => now each attendees, |attendee: MemberId| Certify(attendee);
+        }
+```
+
+The commands may go to a different aggregate for each element, or to the same one twice, and an
+empty list issues nothing. What is fixed, and refused at the author's word otherwise:
+
+| | |
+|---|---|
+| the word | `now` alone: `attempt each`, `later each` and `outside each` are refused, each with what to write instead |
+| the list | a field of the event the row names (`Hold::Given { attendees }`), whose value is a list of `value_objects!` (the rule `known`), at most 32 |
+| the closure | one element, its type written, the type of the list's elements; what it reads of an element is a field the element has (the rule `known`) |
+| the command | internal, its key read from the element, and one whose events issue nothing at once (its weight is 0): a fan one level deep |
+| the row | holds the `each` and nothing else: an event that fans out and sends a request too is not written yet ([BACKLOG.md](../BACKLOG.md)) |
+
+Its reaction is the list's `spec_each` of the closure, written as a formula, and its code the
+list's `each`, both of the frame (`list.rs`). The chain is the frame's fold of the steps of those
+commands over the elements (`context::fanned`, `lemma_each_command_follows`): each meets the
+context the one before it left. Every command of the fan is carried out in the unit of work, so
+nothing in it may reject the command (`Sound::command_keeps_sound`): the first link checks what an
+element needs, or an invariant of the context holds it, as the tool hire's
+`everyone_on_the_course_is_a_member` holds that each member on the course joined. A fact cannot
+say it of each element against a table yet: `command.lines.all(|line: Line| ..)` that reads a
+table inside is refused ([BACKLOG.md](../BACKLOG.md)). A command that issues a fan is proved by
+hand ([Writing a proof](proofs.md)). It is not a mass operation: a command for each aggregate of a
+table (a schedule over every loan) is still sent from outside, one command for each.
+
 **A fact** of an external command is a condition over the command's key and the command, checked
 by the unit of work against what the store shows before any decision, and again on every repeat; it
 reads one aggregate by its key or every aggregate, and an aggregate alone by its name, as an
@@ -640,9 +676,16 @@ does.
 
 A chain is walked in one of two shapes: a line, each event followed at once by one command,
 written first and alone in its row; or a first event that issues several things, none of whose
-commands leads on at once. A true scenario of another shape fails at its line, `then:` sometimes
-as a resource limit: write the command carried out at once first in its row, as the examples do
-(`now Post { .. }, outside PayOut(..)`), which makes the chain a line ([BACKLOG.md](../BACKLOG.md)).
+commands leads on at once. A first event whose row issues a command for each element of a list
+(`now each`) is the second shape, walked a link for each element, which the scenario writes out
+in its data, so that its length is known: the tool hire's
+`the_course_is_held_and_each_member_on_it_certified` shows each member certified under their own
+key, and `a_member_on_the_course_twice_and_rewarded_before_is_left_as_they_are` a member on it
+twice whose certification decides nothing. A true scenario of another shape fails at its line,
+`then:` sometimes as a resource limit: write the command carried out at once first in its row, as
+the examples do (`now Post { .. }, outside PayOut(..)`), which makes the chain a line; a fan after
+a line (a command whose event issues one command at once, whose event issues `now each`) is such a
+shape ([BACKLOG.md](../BACKLOG.md)).
 
 **What Verus proves.** The ending, part by part, and that a context reached is reached.
 

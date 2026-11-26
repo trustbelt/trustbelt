@@ -2601,6 +2601,23 @@ fn a_row_issues_a_command_for_each_element_of_a_list_its_event_carries() {
             "::trustbelt_domain::context::Routed::Internal(Internal::Certify(_, _)) => 0",
         ],
     );
+    // A row with `each` sends no request, so the state its event leaves waits for nothing: said
+    // at the row where it waits.
+    let waits = told(
+        crate::expand_bounded_context,
+        &hire_each("Settle::Settled { members } => now each members, |member: MemberId| Certify(member);")
+            .replace(
+                "HandOver(BookingId), answered by nothing;",
+                "HandOver(BookingId), answered by nothing;\n        /// Count the till.\n        Count(TillId), answered by Settle;",
+            )
+            .replace("waiting: none,", "waiting { Till(id) { /// Counted.\n Counted => Count(id: TillId), asked by Count(id); } }"),
+    );
+    holds(
+        &waits,
+        &[
+            "the row `Settle::Settled` of `policies` does not send what `waiting` asks: its event leaves `Till` in a state that waits (`Counted` is asked by `Count(id)`), and a row that issues a command for each element of a list (`now each`) issues nothing else, so it sends no request",
+        ],
+    );
 }
 
 /// A command for each element is `now` and alone in its row, over a field of the event the row

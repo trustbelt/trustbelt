@@ -1,7 +1,7 @@
 # Writing a proof
 
 A domain needs a proof by hand only where the blocks cannot write it. This page says when, the
-statement every such proof has, the names a proof reads, and the frame's lemmas, with two
+statement every such proof has, the names a proof reads, and the frame's lemmas, with three
 templates. The blocks it speaks of are in [the domain layer](domain.md) and in `trustbelt explain
 <block>`; what Verus says where a proof fails is in [Where Verus refuses a domain](failures.md).
 
@@ -126,6 +126,7 @@ anything says it is carried out.
 | `lemma_quiet_command` | a command whose event issues nothing at once: the last of a chain | the command is its one step | its event issues nothing at once |
 | `lemma_one_command_follows` | a command whose event issues exactly one command at once, by `now`, written first in its row | the whole command is its step, then the chain of the one it issues, with what the rest of the row sends out and puts off: the context it ends in is the context after the one it issues, and a rejection of that one rejects the command | that command first in the row of its event, and nothing after it issued at once (`leads_with`) |
 | `lemma_carried_reacts`, then `lemma_link` | a command whose event issues several things at once, an attempt, or one command at once not written first in its row | the chain is the step, then the links the event's row issues; `lemma_link` takes one link: a command at once joined with all it leads to, an attempt that is rejected leaving no trace, a request sent, a command put off; `linked_at` is the chain after it | nothing; `lemma_link` the place among the things issued |
+| `lemma_each_command_follows`, then `lemma_fanned_keeps` | a command whose event issues a command at once for each element of a list it carries (`now each`) | the whole command is its step, then `fanned`: the fold of the steps of those commands over the elements, in order, each leaving the context the next meets, and adding its event to what happened and what the policy of its event sends out and puts off; `lemma_fanned_keeps` carries what holds after the first `at` elements to all of them, with none rejected (`lemma_fanned_keeps_where_carried` where one may be) | the reaction is `each_now(elements, each)`: the elements (`lines.spec_elements()`) and the command of each, a closure; each of those commands weighs nothing, which the block makes true |
 
 Leave the invariants to the lemma's own `ensures`, as the examples do: where a step breaks one,
 Verus says so there, and `trustbelt verify --explain` names it (`paid_orders_are_packed(done.context)
@@ -191,6 +192,54 @@ ends in, of which the proof's last lines show the invariant. From the tool hire:
                 assert(carried(hire, routed) matches Ok(done) && done.context == last);
     ..
 ```
+
+**A command whose event issues a command for each element of a list.** The tool hire's course
+held certifies each member on it (`Hold::Given { attendees } => now each attendees, |attendee:
+MemberId| Certify(attendee);`). The proof names the elements and the command of each, and asserts
+that the reaction is the frame's `each_now` of them, which Verus sees from the block's
+`spec_each` with `=~=`; the chain is then the fold of the certifications. What holds after the
+first `at` of them is a closure of the context and `at`, here the condition between the steps
+(`certified_so_far`, a helper formula) and each member before `at` rewarded; a lemma of one more
+element gives the step of the element at `at` (`lemma_one_more_certified`, from
+`lemma_handled_in`), and `lemma_fanned_keeps` carries it to the last. The elements of a list are
+read from what `all` says of it, and given back to `all`, by `lemma_all_is_every`; a sum over them
+is their fold by `lemma_sum_is_fold`, each a lemma of the list's value. From the tool hire:
+
+```rust
+    let routed = Routed::<External, Internal>::External(External::Hold(command));
+    lemma_handled_alone::<Hold, DomainEvent>(hire.course, command);
+    lemma_carried_is_steady::<Hire>(hire, routed);
+    if let Course::Open(open) = hire.course {
+        let attendees = open.attendees;
+        let elements = attendees.spec_elements();
+        let certify = |attendee: MemberId| Internal::Certify(attendee, Certify);
+        let first = hire.step(routed)->Ok_0;
+        assert(Hire::reaction(first.1->Some_0) =~= each_now::<Hire, MemberId>(elements, certify));
+        lemma_each_command_follows::<Hire, MemberId>(hire, routed, elements, certify);
+        // Everyone on the course is a member: so is each element, and each is certified.
+        attendees.lemma_all_is_every(|attendee: MemberId| is_member(hire.members, attendee));
+        let holds = |context: Hire, at: int|
+            certified_so_far(hire, first.0.course, context) && forall|i: int|
+                0 <= i < at ==> #[trigger] is_rewarded(context.members, elements[i]);
+        assert forall|context: Hire, at: int|
+            0 <= at < elements.len() && #[trigger] holds(context, at) implies (context.step(
+            Routed::Internal(certify(elements[at])),
+        ) matches Ok(done) && holds(done.0, at + 1)) by {
+            lemma_one_more_certified(hire, first.0.course, elements, context, at);
+        }
+        lemma_fanned_keeps::<Hire, MemberId>(begun(first), elements, certify, holds);
+        let last = carried(hire, routed)->Ok_0.context;
+        // Each member on the course is rewarded, and the bookings still belong to members.
+        attendees.lemma_all_is_every(|attendee: MemberId| is_rewarded(last.members, attendee));
+    ..
+```
+
+`lemma_fanned_keeps` asks each step to be carried out, which gives the second part of the
+statement: nothing after the first step rejects the command. Where nothing in the context makes a
+command of the fan certain (an element names an aggregate that may not be stored), a fact would
+have to say so of each element, and none can yet ([BACKLOG.md](../BACKLOG.md)); the first part,
+the context the chain leaves if it is carried out, is then proved with
+`lemma_fanned_keeps_where_carried`, and the second does not verify.
 
 **A proof by hand in a large context.** `lender.step(routed)` is read with every arm of `step`,
 one for each command of the context, and so a proof by hand grows with the context: in a context

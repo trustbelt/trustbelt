@@ -94,11 +94,20 @@ checked that a cheap agent can write them alone.
    up, each loan owing what its own account says, an entry reversed at most once by its key, and a
    decision that reads an account's balance through a fact: 650 verified, no lemma the frame
    lacks. Where it stopped:
-   - an entry of several lines cannot post to each of its accounts. That the lines' debits equal
-     their credits is said and proved (`lines.sum(..)`), but a row of `policies` issues a fixed
-     list of commands and walks no list ("write what the policy does: `now`, `attempt`, `outside`
-     or `later` .., not `for`"). "Mass operations in the blocks" is decided against below for a
-     schedule; an entry's lines in one unit of work are the new reason to weigh it again;
+   - an entry of several lines posts to each of its accounts with `now each lines, |line: Line|
+     Post(line.account) { .. }`, a command at once for each element of a list the event carries
+     (built: the frame's fold `fanned` and its lemmas, the block, the scenario of a fan at the first
+     event, the tool hire's safety course). A probe with a chart of accounts listed in a table, an
+     entry of up to 8 lines written by one external command and each line posted by the fan proves
+     that the debits of all accounts equal their credits after it (197 verified, with
+     `lemma_fanned_keeps_where_carried`, `lemma_sum_is_fold` and `lemma_sum_along_changed`). Left:
+     the second part of `command_keeps_sound`, that no posting rejects the entry, does not verify,
+     since nothing says that each line's account is open and has room: a fact that reads a table
+     for each element of a list (`command.lines.all(|line: Line| match accounts.get(line.account)
+     { .. })`) is refused ("this part of the fact names the table `accounts`; a fact reads a table
+     in one of two ways .."). A fact over each element of a list, against a table, is the form that
+     would close it (the maintainers decide); without it an entry posts only to accounts an
+     invariant holds open, or its accounts are fields of the command, each read by key;
    - two entries under one payment in one unit of work prove by hand and have no scenario: the
      walk of `scenario!` takes no row of two commands that each lead on (the Medium item below);
    - nothing writes the ledger once for two bounded contexts, and nothing will: a part taken
@@ -119,10 +128,23 @@ checked that a cheap agent can write them alone.
 Limits of what a domain can say:
 
 - **`scenario!` walks two shapes of chain and no other**: a line, and a first event that issues
-  several things, none of whose commands leads on at once. A true scenario of another shape fails
-  at its line, and no proof by hand stands in for it; a row of two commands at once that each lead
-  on has no cure. A walk of any shape, measured before each part of an ending read its own chain
-  alone, took twice the solver's limit on the lender's acceptance: measure it again before deciding.
+  several things, none of whose commands leads on at once, a command for each element of a list
+  (`now each`) among them. A true scenario of another shape fails at its line, and no proof by hand
+  stands in for it; a row of two commands at once that each lead on has no cure. A fan after a line
+  (`Issue` issues `now Write(id)`, whose event issues `now each lines, ..`) fails at each part of
+  its ending (`` `Issue` is rejected, or carried out otherwise than `events:` says ``, and of
+  `then:` `` `accounts` is not what the command leaves in it ``): the line walk reads the fan's
+  command as one that leads to nothing at once; walking it needs the walk of what an event issues
+  one link at a time at the last level of a line. A walk of any shape, measured before each part
+  of an ending read its own chain alone, took twice the solver's limit on the lender's acceptance:
+  measure it again before deciding.
+- **A row with `now each` issues nothing else, and the commands it issues lead to nothing at
+  once.** An event that issues a command for each element of a list and sends a request too (an
+  order placed that reserves each line and asks for the payment) is not written, and a state its
+  event leaves cannot wait for anything; nor is a fan whose commands lead on (a posting that posts
+  on). Allowing fixed things before the `each` costs a lemma over a joined reaction for `sends`,
+  `lighter` and `fits` and a step in each proof by hand; a fan two levels deep, a fold of chains
+  in the frame.
 - **What a whole chain sends out is asked of one event.** `waiting_is_asked_for` speaks of the
   policy of one event, so a state that waits must be entered by the event that sends its request.
   Proposed: an obligation over what the whole chain sends.
@@ -275,6 +297,11 @@ The store, for whoever writes or runs one:
 
 ## Low: everything else
 
+- **`requests: none` does not verify.** The block writes `enum Request {}`, which Verus refuses at
+  the block as "datatype must have at least one non-recursive variant"; a context that asks
+  nothing of the outside (a ledger alone, met in the probe of item 6) declares a request no row
+  sends instead.
+
 - **A context of some hundreds of commands meets the solver's limit.** A hundred pass every gate
   (`docs/domain.md`, "How large a context can be"). What still grows with the context: each
   obligation that dispatches over every command (`step_keeps_steady` takes 11.6 of the 30 million
@@ -345,7 +372,10 @@ Do not propose these again without a new reason:
   text (the macros' tests are enough);
 - one command both `external` and `internal` (two commands);
 - Verus's `state_machine!`;
-- mass operations in the blocks (a schedule outside sends one command for each aggregate);
+- mass operations in the blocks beyond a list an event carries: a row issues a command at once for
+  each element of a bounded list its event carries, in the same unit of work (`now each`), and
+  nothing issues a command for each aggregate of a table (a schedule over every loan): a schedule
+  outside sends one command for each aggregate;
 - the ledger derived from events (it stays an aggregate);
 - a section of the document on what Verus proved (the document is published after the gates pass);
 - an acronym keeping its capitals in the document ("Awaiting kyc", "One person per pan"): nothing
