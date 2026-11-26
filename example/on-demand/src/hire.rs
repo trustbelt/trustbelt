@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use grammar_domain::{
-    Actor, Ask, Awaited, Booking, BookingId, Card, CardUse, Day, DomainEvent, External, Hire,
-    HireInMemory, HirePort, HireWorking, Join, Member, MemberId, Membership, Payment, Rack, RackId,
-    Rejection, Request, Till, TillId,
+    Actor, Ask, Awaited, Booking, BookingId, Card, CardUse, Course, Day, DomainEvent, External,
+    Hire, HireInMemory, HirePort, HireWorking, Join, Member, MemberId, Membership, Payment, Rack,
+    RackId, Rejection, Request, Till, TillId,
 };
 use proptest::prelude::Just;
 use proptest::prop_oneof;
@@ -39,6 +39,8 @@ pub enum Asked {
     Till(u64),
     /// The rack under this number.
     Rack(u64),
+    /// The safety course, which the shop has one of.
+    Course,
     /// Whether some member holds the card of this number, the question of `Join`.
     JoinAnyMember(u64),
     /// A member written.
@@ -51,6 +53,8 @@ pub enum Asked {
     PutTill(u64),
     /// A rack written.
     PutRack(u64),
+    /// The safety course written.
+    PutCourse,
 }
 
 /// The tables, as a database would hold them, with an index of the cards.
@@ -60,6 +64,8 @@ pub struct Tables {
     pub payments: BTreeMap<u64, Payment>,
     pub tills: BTreeMap<u64, Till>,
     pub racks: BTreeMap<u64, Rack>,
+    /// The safety course: one row, there from the start.
+    pub course: Course,
     /// For each card, the members who joined with it and hold it still.
     pub cards: BTreeMap<u64, BTreeSet<u64>>,
     pub asked: Vec<Asked>,
@@ -83,6 +89,8 @@ pub struct HireRows {
 impl HireRows {
     /// Tables that hold nothing.
     pub fn new() -> Self {
+        // The course as the domain says it starts, read from the reference's own beginning.
+        let course = <HireWorking<HireInMemory> as Whole>::initial().course();
         HireRows {
             tables: Rc::new(RefCell::new(Tables {
                 members: BTreeMap::new(),
@@ -90,6 +98,7 @@ impl HireRows {
                 payments: BTreeMap::new(),
                 tills: BTreeMap::new(),
                 racks: BTreeMap::new(),
+                course,
                 cards: BTreeMap::new(),
                 asked: Vec::new(),
             })),
@@ -133,6 +142,12 @@ impl HirePort for HireRows {
         let mut tables = self.tables.borrow_mut();
         tables.asked.push(Asked::Rack(key.0));
         tables.racks.get(&key.0).copied()
+    }
+
+    fn course(&mut self) -> Course {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::Course);
+        tables.course
     }
 
     /// From the index of the cards, with no member read.
@@ -183,6 +198,12 @@ impl HirePort for HireRows {
         tables.asked.push(Asked::PutRack(key.0));
         tables.racks.insert(key.0, rack);
     }
+
+    fn put_course(&mut self, course: Course) {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::PutCourse);
+        tables.course = course;
+    }
 }
 
 impl Rows for HireRows {
@@ -206,6 +227,7 @@ impl Rows for HireRows {
         for (number, rack) in &tables.racks {
             whole.put_rack(RackId(*number), *rack);
         }
+        whole.put_course(tables.course);
         whole
     }
 }
@@ -291,6 +313,7 @@ impl Model for HireModel {
             held.tills.keys().len(),
             held.racks.keys().len()
         ));
+        seen.push(format!("course: {:?}", held.course));
         seen
     }
 
@@ -341,6 +364,8 @@ impl Model for HireModel {
             External::Stock(_, _) => "Stock",
             External::Withdraw(_, _) => "Withdraw",
             External::Reprice(_, _) => "Reprice",
+            External::Enrol(_) => "Enrol",
+            External::Hold(_) => "Hold",
         }
     }
 }
