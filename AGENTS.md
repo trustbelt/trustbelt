@@ -33,6 +33,30 @@ author, before anything else:
 Before you add or change a form, ask what an author does on the day they need the case next to
 it, the one you did not think of.
 
+## What is proved: the domain, and nothing beyond it
+
+Verus proves the domain and stops there. The domain is consistent given data correctly passed in
+from outside; what stands outside is plain Rust, held by Rust's types and by whoever builds the
+application, and we trust them with it.
+
+| Part | Proved |
+|---|---|
+| values, aggregates, commands, invariants, policies, scenarios | yes |
+| a chain carried out in memory: a command, its event, everything its policies issue at once | yes: it is what the domain does |
+| the check of a command's facts: the block writes it from the fact's own text and asks the store through the questions of the context's port | yes, the code against the fact; what a store answers is trusted |
+| the store and its write, replies kept, the outbox and its delivery, commands put off, the application that turns what someone sent into a command | no |
+
+- **Do not prove what is beyond the domain, and do not state a contract there to prove against.**
+  Proving it is what once made the framework rigid and bulky: each proved contract at the edge
+  was a wall an author could not move. Outside the domain give a skeleton an author may use,
+  replace or leave, and types as strong as Rust allows.
+- **A restriction stays only where something unproved would pass without it.** Inside the domain
+  that is what the blocks and the rules are for. At its edge a restriction protects nothing and
+  only takes from the author what they need: ask of each one what it protects, and delete it
+  where the answer is nothing.
+- **The domain gives out everything it decided**: each event, each error by its name with what it
+  carries, that nothing happened. Nothing at the edge erases or narrows it.
+
 ## The three principles
 
 1. **A rule of the business is a statement in a block, and Verus proves the code keeps it.** A
