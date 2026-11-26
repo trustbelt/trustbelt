@@ -70,17 +70,16 @@ checked that a cheap agent can write them alone.
      proposed as required fields of the record block;
    - who sent a command and when, for an audit trail: the journal names neither. Proposed: who
      sent a command, with its identifier, in the journal.
-4. **Publishing** (prepared and rehearsed; the maintainers publish). The five crates stand at
-   0.1.0, each naming the others at exactly that version, and a rehearsal from the packages, as a
-   user meets them, passes every gate ([docs/release.md](docs/release.md)); nothing is published.
-   On crates.io `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0 are placeholders that say no
-   licence is granted: whether to yank them once 0.1.0 is out, the maintainers decide. Left after
-   a release: the repository is private, so the links on the crates' pages lead nowhere until it
-   is opened; a tool built from a checkout refuses the macros of crates.io, and the release
-   refuses those of a checkout (the rule `macros` holds `trustbelt-dsl`'s manifest byte for byte,
-   and cargo rewrites it when it packages), so a contributor cannot try a change of the tool on a
-   workspace of their own; and no test holds the rehearsal, which packages and installs the tool
-   in more time than the gate `test` allows.
+4. **After the first release.** The five crates are on crates.io at 0.1.0, each naming the
+   others at exactly that version; how a release is rehearsed and made is in
+   [docs/release.md](docs/release.md). Left: `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0 are
+   still there as placeholders that say no licence is granted (whether to yank them, the
+   maintainers decide); the repository is private, so the links on the crates' pages lead
+   nowhere until it is opened; a tool built from a checkout refuses the macros of crates.io, and
+   the release refuses those of a checkout (the rule `macros` holds `trustbelt-dsl`'s manifest
+   byte for byte, and cargo rewrites it when it packages), so a contributor cannot try a change
+   of the tool on a workspace of their own; and no test holds the rehearsal, which packages and
+   installs the tool in more time than the gate `test` allows.
 5. **A list reads no one element of its own, and one capacity serves every list.** A list has no
    places: an element is taken off or another put in its place by a condition (`without`,
    `replacing`), as the tool hire's rack does. Nothing reads one element of it (the rate of the
