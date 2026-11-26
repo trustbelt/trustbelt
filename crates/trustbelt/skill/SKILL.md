@@ -115,15 +115,13 @@ obligation: what you wrote, where Verus points, what it says, what it means, wha
 
 Name no lemma in the command's row first: the block writes the proof of a command none of whose
 events issues anything at once. A lemma by hand, named in the row after `proved by`, is needed
-where a row of its events issues `now` or `attempt`, or where Verus names an invariant at the
-command's row that the step keeps by an argument it does not find. Then read [proofs.md](proofs.md): the
-statement every such lemma has, the names it reads, the frame's lemmas, three templates. Copy the
-template of the shape you have and keep it small. Where the frame's lemmas do not carry an
-invariant across the chain in a few lines, write the step it lacks as a lemma of your own, a
-`proof fn` with its `requires` and `ensures`, beside the proof that calls it, and keep each small.
-Where Verus says an arrow, a way of `may become`, `steps left` or an operation fails and the
-block is right, but the argument is one Verus does not find (a product), its message says which
-lemma to name after `proved by` there; see proofs.md, "An argument for a proof a block writes".
+where a row of its events issues `now`, `attempt` or `each`, or where Verus names an invariant at
+the command's row. Then read [proofs.md](proofs.md): the statement every such lemma has, the names
+it reads, the frame's lemmas, the templates; copy the one of your shape and keep it small. Where
+the frame's lemmas do not carry an invariant across the chain in a few lines, write the step as a
+`proof fn` of your own beside the proof. Where an arrow, a way of `may become`, `steps left` or an
+operation fails and the block is right (a product Verus does not find), its message says which
+lemma to name after `proved by` there.
 
 ## What a domain cannot hold
 
