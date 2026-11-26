@@ -146,10 +146,6 @@ Limits of what a domain can say:
   author's own proof of a scenario's statement passes too (269 lines for the two entries, none of
   it about the business). So: the new walk for the shapes today's walk refuses, beside it and not
   in its place, unless the depth is cured.
-- **A context of seventeen tables does not verify.** In a measurement, a generated context of a
-  line of sixteen commands, each on a table of its own, failed in `<Context>Working::written`,
-  which `bounded_context!` writes, on the solver's limit, whatever the scenario's walk. Not
-  looked into.
 - **A row with `now each` issues nothing else, and the commands it issues lead to nothing at
   once.** An event that issues a command for each element of a list and sends a request too (an
   order placed that reserves each line and asks for the payment) is not written, and a state its
@@ -313,12 +309,15 @@ The store, for whoever writes or runs one:
   nothing of the outside (a ledger alone, met in the probe of item 6) declares a request no row
   sends instead.
 
-- **A context of some hundreds of commands meets the solver's limit.** A hundred pass every gate
-  (`docs/domain.md`, "How large a context can be"). What still grows with the context: each
-  obligation that dispatches over every command (`step_keeps_steady` takes 11.6 of the 30 million
-  resources a query has at 100), the axioms of the crate in every query (3.6 million), and a proof
-  by hand, which reads every arm of `step`. Extrapolated, the limit is at some 300 commands;
-  dispatch in two levels, as `apply` does by table, when a context of that size is wanted.
+- **A context of more than a hundred commands is refused.** Verus proves a context in one piece
+  and needs some 90 MB of memory for each command, so `bounded_context!` refuses more than 100
+  (`MOST_COMMANDS`), the largest measured to verify (`docs/domain.md`, "How large a context can
+  be"); a context of 200 took 16 GB without finishing. What grows with the context: the memory of
+  the queries Verus runs at once, each obligation that dispatches over every command
+  (`step_keeps_steady` takes 11.6 of the 30 million resources a query has at 100), the axioms of
+  the crate in every query (3.6 million), and a proof by hand, which reads every arm of `step`.
+  Proving a context in modules of its own, or dispatch in two levels as `apply` does by table,
+  would raise the limit, when a context of that size is wanted.
 - **A scenario that ends `then: nothing` after a context reached does not hide `step`.** `hide`
   takes the bounded context by its own name, which only a context written out gives the scenario
   (`then`, or a context supposed); there the parts of its ending read every arm of `step`, which

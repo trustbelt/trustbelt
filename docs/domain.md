@@ -569,7 +569,7 @@ or a `forall` binds. A binding that would hide `command` or the key is refused. 
 | `commands` | `step`, an arm for each command, each the frame's one step on a table (`context::stepped_in`); `Meets` for each external command, the aggregate it decides on; for each external command without `proved by`, the lemma of its one step; `example_is_carried` from each `shown by` |
 | `policies` | the reaction, as formula and as code, and the weight of each command, so that a cycle of reactions is refused at the block |
 | `invariants` | a formula for each invariant over the tables it reads, `sound` that joins them, and `unsound_example` from each context after `refuses` |
-| the working set | the port, `<Context>Port`: a read and a write for each table, and the questions; `<Context>Working<R>` over any port, which holds what the unit of work wrote and asks the port for the rest, with `Working` and `Over`, `Happens` for each table, and a function of `apply` for each command, so that the code of no function reads every command; and `<Context>InMemory`, the port that holds the whole context in memory, with `Whole` for the working set over it |
+| the working set | the port, `<Context>Port`: a read and a write for each table, and the questions; `<Context>Working<R>` over any port, which holds what the unit of work wrote and asks the port for the rest, with `Working` and `Over`, `Happens` for each table, a function of `apply` for each command, so that the code of no function reads every command, and a function for each table that gives the port what the unit of work wrote of it, which `written` calls, so that no proof reads the writes of every table at once; and `<Context>InMemory`, the port that holds the whole context in memory, with `Whole` for the working set over it |
 
 Each arm of `step`, `applied` and `reaction` is a formula of its own, and every proof the block
 writes hides `step` and reads the arms of its own chain alone, so that a proof costs about the
@@ -1206,9 +1206,11 @@ the grammar of 23 November, where the row says 1,125):
 | 30 | 2,800 | 62,717 | 1,125 verified | 2.9 s, 3.0 s, 1.5 s, 0.1 s, 2.7 s | 24.8 s | 2.1 GB | 2,182 lines, 118 kB |
 | 100 | 9,086 | 214,034 | 3,617 verified | 10.2 s, 10.6 s, 5.1 s, 0.3 s, 9.3 s | 3 min 39 s | 8.4 GB | 7,096 lines, 385 kB |
 
-- **A context of a hundred commands passes every gate; one of some hundreds meets the solver's
-  limit**, in the obligations that dispatch over every command ([BACKLOG.md](../BACKLOG.md)). Two
-  contexts that share values are the cure there ([Several bounded
+- **A context holds at most a hundred commands, and `bounded_context!` refuses more at its
+  name.** A hundred pass every gate. Verus proves a context in one piece and needs some 90 MB of
+  memory for each command (below); a context of 200 commands, a hundred tables of the `listed`
+  shape below, took 16 GB in 16 minutes without finishing, on 26 November, and was stopped. The
+  message names the limit and the cure, two bounded contexts that share values ([Several bounded
   contexts](#several-bounded-contexts)). The lender has 11 commands.
 - **`then` that names only what changed costs the solver nothing.** Measured again at 30 commands
   on 23 November, before and after the change: 1,129 and 1,156 verified, `verify` alone 26.6 s and
@@ -1216,6 +1218,36 @@ the grammar of 23 November, where the row says 1,125):
   s and 16.9 s.
 - **Every gate but Verus grows linearly and stays seconds.** `verify` takes minutes at a hundred
   commands, and the proof of one block alone is not built ([BACKLOG.md](../BACKLOG.md)).
+
+**By tables.** Measured on 26 November by the test `measure_tables` of the same file, which writes
+a context of so many tables, each holding an aggregate of its own with commands of its own, and
+runs `trustbelt check` on it (`TRUSTBELT_TABLES=17,30,50,100 TRUSTBELT_SHAPE=listed cargo test -p
+trustbelt --test scale measure_tables -- --ignored --nocapture`), on the same machine shared with
+other work, so that the times are rough. `plain` is an aggregate of two states and one command;
+`listed` one of three states and two commands, in a table that lists its keys (`listed in`):
+
+| Tables | Shape | Commands | Before: Verus | Before: `verify`, peak memory | After: Verus | After: `verify`, peak memory |
+|---|---|---|---|---|---|---|
+| 17 | plain | 17 | 956 verified | 38 s, 1.4 GB | 973 verified | 1 min 7 s, 1.4 GB |
+| 17 | listed | 34 | 1,466 verified | 1 min 4 s, 2.3 GB | 1,483 verified | 37 s, 2.3 GB |
+| 30 | plain | 30 | Verus stops on a stack overflow | — | 1,688 verified | 1 min 56 s, 2.3 GB |
+| 30 | listed | 60 | Verus stops on a stack overflow | — | 2,588 verified | 1 min 56 s, 4.2 GB |
+| 50 | plain | 50 | not measured | — | 2,788 verified | 6 min 55 s, 3.7 GB |
+| 50 | listed | 100 | not measured | — | 4,288 verified | 6 min 45 s, 8.4 GB |
+| 100 | plain | 100 | not measured | — | 5,538 verified | 9 min 20 s, 9.4 GB |
+| 100 | listed | 200 | not measured | — | more than 16 GB, stopped | — |
+
+- **What failed before was `written`, the function of `Over` that gives the port what a unit of
+  work wrote.** It held a loop over the writes of each table, one after the other in one function,
+  each with an invariant over the whole context: a function whose proof grew with the square of the
+  tables. Verus stopped on its stack at 30 tables; in an earlier measurement, of a context of a
+  line of sixteen commands each on a table of its own, the solver met its limit there at 17. Each table's loop is now a
+  function of its own (`write_order`), whose `ensures` names its table, and `written` calls them
+  in turn: no proof reads the writes of two tables.
+- **The cost now follows the commands, not the tables.** The verified count grows by some 55 a
+  table of the plain shape and 85 of the listed one, and the peak memory by some 70 to 95 MB a
+  command, a little faster towards a hundred; a hundred commands take 8 to 9.5 GB, whatever the
+  shape, as in the table above of the lender's shape. That is the limit `bounded_context!` holds.
 
 ## Not built yet
 

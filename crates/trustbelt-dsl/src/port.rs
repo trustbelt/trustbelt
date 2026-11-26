@@ -30,6 +30,9 @@ pub(crate) struct Named {
     pub(crate) singular: String,
     /// The function of the working set that reads it as the unit of work sees it: `read_order`.
     pub(crate) seen: Ident,
+    /// The function of the working set that gives the port what the unit of work wrote of it:
+    /// `write_order`.
+    pub(crate) write: Ident,
 }
 
 /// A name written in Rust's way for a function: `OrderLine` is `order_line`.
@@ -71,6 +74,7 @@ pub(crate) fn names(tables: &[Table]) -> Vec<Named> {
                 read: Ident::new(&read, span),
                 put: Ident::new(&format!("put_{singular}"), span),
                 seen: Ident::new(&format!("read_{singular}"), span),
+                write: Ident::new(&format!("write_{singular}"), span),
                 singular,
             }
         })
@@ -377,8 +381,96 @@ impl Ported<'_> {
         quote! { #(#fns)* }
     }
 
+    /// The functions of the working set that give the port what the unit of work wrote of one
+    /// table, each a function of its own (`write_order`): so that `written` reads one `ensures`
+    /// for each table, and the loop over a table's writes, with what it states of the lists of
+    /// writes, is proved once in a function that names no other table. Proved in `written`, the
+    /// loops of every table weighed on each other, and a context of seventeen tables met the
+    /// solver's limit there.
+    pub(crate) fn writes(&self) -> TokenStream {
+        let (name, port) = (self.name, self.port);
+        let the_port = own("port");
+        let written = own("written");
+        let (at, key, value) = (own("at"), own("key"), own("aggregate"));
+        let fns = self.each().map(|(t, n)| {
+            let (table, aggregate, put, write) = (&t.name, &t.aggregate, &n.put, &n.write);
+            let start = own("before");
+            match &t.key {
+                Some(key_type) => {
+                    let (keys, listed, wrote) = match &t.list {
+                        Some(list) => (
+                            quote! { #start.#list },
+                            quote! { #list: ::trustbelt_domain::table::listed_through(#start.#list, #start.#table, #written.rows@.take(#at as ::vstd::prelude::int)), },
+                            quote! { #list: ::trustbelt_domain::table::listed_through(::vstd::prelude::old(#the_port).shows().#list, ::vstd::prelude::old(#the_port).shows().#table, #written.rows@), },
+                        ),
+                        None => (quote! { ::vstd::prelude::Seq::empty() }, quote! {}, quote! {}),
+                    };
+                    let doc = format!(
+                        " Gives the port each `{aggregate}` the unit of work wrote of `{table}`, in \
+                         the order written."
+                    );
+                    quote! {
+                        #[doc = #doc]
+                        fn #write(#the_port: &mut R, #written: &::trustbelt_domain::table::Table<#key_type, #aggregate>)
+                            ensures
+                                final(#the_port).shows() == (#name {
+                                    #table: ::trustbelt_domain::table::over(::vstd::prelude::old(#the_port).shows().#table, #written@),
+                                    #wrote
+                                    ..::vstd::prelude::old(#the_port).shows()
+                                }),
+                        {
+                            let ghost #start = #the_port.shows();
+                            proof {
+                                ::trustbelt_domain::table::lemma_nothing_written(#keys, #start.#table, #written.rows@);
+                            }
+                            let mut #at: usize = 0;
+                            while #at < #written.rows.len()
+                                invariant
+                                    #at <= #written.rows@.len(),
+                                    #the_port.shows() == (#name {
+                                        #table: ::trustbelt_domain::table::over(#start.#table, ::trustbelt_domain::table::shown(#written.rows@.take(#at as ::vstd::prelude::int))),
+                                        #listed
+                                        ..#start
+                                    }),
+                                decreases #written.rows@.len() - #at,
+                            {
+                                proof {
+                                    ::trustbelt_domain::table::lemma_written_up_to(#keys, #start.#table, #written.rows@, #at as ::vstd::prelude::int);
+                                }
+                                let (#key, #value) = #written.rows[#at];
+                                <R as #port>::#put(#the_port, #key, #value);
+                                #at += 1;
+                            }
+                        }
+                    }
+                }
+                None => {
+                    let doc =
+                        format!(" Gives the port the `{aggregate}` the unit of work wrote, if it wrote one.");
+                    quote! {
+                        #[doc = #doc]
+                        fn #write(#the_port: &mut R, #written: Option<#aggregate>)
+                            ensures
+                                final(#the_port).shows() == match #written {
+                                    Some(#value) => #name { #table: #value, ..::vstd::prelude::old(#the_port).shows() },
+                                    None => ::vstd::prelude::old(#the_port).shows(),
+                                },
+                        {
+                            match #written {
+                                Some(#value) => <R as #port>::#put(#the_port, #value),
+                                None => {}
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        quote! { #(#fns)* }
+    }
+
     /// `Over` for the working set over every port of the context: made over a port with nothing
-    /// written, and giving the port each write, table by table, in the order written.
+    /// written, and giving the port each write, table by table, in the order written, through
+    /// the function of each table (`writes`).
     pub(crate) fn over(&self) -> TokenStream {
         let (name, working, port) = (self.name, self.working, self.port);
         let the_port = own("port");
@@ -400,53 +492,13 @@ impl Ported<'_> {
             .iter()
             .map(|t| own(&format!("written_{}", t.name)))
             .collect();
-        let (at, key, value) = (own("at"), own("key"), own("aggregate"));
-        let mut loops = Vec::new();
-        for ((t, n), written) in self.each().zip(bound.iter()) {
-            let (table, put) = (&t.name, &n.put);
-            let start = own(&format!("before_{table}"));
+        let calls = self.each().zip(bound.iter()).map(|((t, n), written)| {
+            let write = &n.write;
             match &t.key {
-                Some(_) => {
-                    let (keys, listed) = match &t.list {
-                        Some(list) => (
-                            quote! { #start.#list },
-                            quote! { #list: ::trustbelt_domain::table::listed_through(#start.#list, #start.#table, #written.rows@.take(#at as ::vstd::prelude::int)), },
-                        ),
-                        None => (quote! { ::vstd::prelude::Seq::empty() }, quote! {}),
-                    };
-                    loops.push(quote! {
-                        let ghost #start = #the_port.shows();
-                        proof {
-                            ::trustbelt_domain::table::lemma_nothing_written(#keys, #start.#table, #written.rows@);
-                        }
-                        let mut #at: usize = 0;
-                        while #at < #written.rows.len()
-                            invariant
-                                #at <= #written.rows@.len(),
-                                #the_port.shows() == (#name {
-                                    #table: ::trustbelt_domain::table::over(#start.#table, ::trustbelt_domain::table::shown(#written.rows@.take(#at as ::vstd::prelude::int))),
-                                    #listed
-                                    ..#start
-                                }),
-                            decreases #written.rows@.len() - #at,
-                        {
-                            proof {
-                                ::trustbelt_domain::table::lemma_written_up_to(#keys, #start.#table, #written.rows@, #at as ::vstd::prelude::int);
-                            }
-                            let (#key, #value) = #written.rows[#at];
-                            <R as #port>::#put(&mut #the_port, #key, #value);
-                            #at += 1;
-                        }
-                    });
-                }
-                None => loops.push(quote! {
-                    match #written {
-                        Some(#value) => <R as #port>::#put(&mut #the_port, #value),
-                        None => {}
-                    }
-                }),
+                Some(_) => quote! { Self::#write(&mut #the_port, &#written); },
+                None => quote! { Self::#write(&mut #the_port, #written); },
             }
-        }
+        });
         quote! {
             impl<R: #port> ::trustbelt_domain::work::Over for #working<R> {
                 type Port = R;
@@ -465,7 +517,7 @@ impl Ported<'_> {
 
                 fn written(self) -> (#the_port: R) {
                     let #working { port: mut #the_port, #(#tables: #bound),* } = self;
-                    #(#loops)*
+                    #(#calls)*
                     #the_port
                 }
             }

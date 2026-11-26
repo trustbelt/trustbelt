@@ -943,7 +943,11 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "None => <R as ShopPort>::order(port, key),",
             "open spec fn view(&self) -> Shop { Shop { orders: ::trustbelt_domain::table::over(self.port.shows().orders, self.orders@), parcels: ::trustbelt_domain::table::over(self.port.shows().parcels, self.parcels@) } }",
             "impl<R: ShopPort> ::trustbelt_domain::work::Over for ShopWorking<R>",
-            "<R as ShopPort>::put_order(&mut port, key, aggregate);",
+            // Each table's writes are given to the port by a function of its own, which
+            // `written` calls, so that no proof reads the loops of every table at once.
+            "fn write_order(port: &mut R, written: &::trustbelt_domain::table::Table<OrderId, Order>)",
+            "<R as ShopPort>::put_order(port, key, aggregate);",
+            "Self::write_order(&mut port, &written_orders); Self::write_parcel(&mut port, &written_parcels);",
             "impl ShopPort for ShopInMemory",
             "impl ::trustbelt_domain::memory::Whole for ShopWorking<ShopInMemory>",
             // Each invariant is named, kept on its own, and refuses its own context, which every
@@ -977,6 +981,29 @@ fn context_without_an_invariant_refuses_no_context() {
         ],
     );
     assert!(!out.contains("ShopInvariant"), "{out}");
+}
+
+#[test]
+fn context_refuses_more_commands_than_verify_and_says_to_split_it() {
+    let row = "        internal Pack(id) creates parcels;\n";
+    // The sample's two commands, and `more` besides.
+    let with = |more: usize| {
+        let rows: String = (1..=more)
+            .map(|n| format!("        internal Pack{n}(id) creates parcels;\n"))
+            .collect();
+        CONTEXT.replacen(row, &format!("{row}{rows}"), 1)
+    };
+    let most = crate::bounded_context::MOST_COMMANDS;
+    let _accepted = becomes(crate::expand_bounded_context, &with(most - 2));
+    says(
+        &refused(crate::expand_bounded_context, &with(most - 1)),
+        &[
+            "`Shop` holds 101 commands, and a bounded context holds at most 100",
+            "a context of 100 commands needs some 9 GB and one of 200 did not verify in 16 GB",
+            "Split it in two bounded contexts",
+            "`example/pair`",
+        ],
+    );
 }
 
 /// The context with the actors and the permit of `RecordPayment` replaced.
