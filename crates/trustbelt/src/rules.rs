@@ -273,7 +273,7 @@ fn inclusion_reason(name: &str) -> String {
 /// neither rename an item to or from one of these names nor declare an item of its own so named.
 /// A test of the tool reads the frame's source and fails when a trait of the frame is missing
 /// here, or a name here is no trait of the frame.
-pub const FRAME_TRAITS: [&str; 24] = [
+pub const FRAME_TRAITS: [&str; 25] = [
     "Aggregate",
     "BoundedContext",
     "Chained",
@@ -286,6 +286,7 @@ pub const FRAME_TRAITS: [&str; 24] = [
     "Happens",
     "Key",
     "Meets",
+    "NoFact",
     "NoFieldFromFacts",
     "Outside",
     "Over",
@@ -12937,7 +12938,7 @@ mod known_tests {
         let valued =
             format!("command.card_use == if {walk} {{ CardUse::Taken }} else {{ CardUse::Free }}");
         let branches = format!(
-            "if command.card.is_blank() {{ (command.card_use == CardUse::Taken) == {walk} }} else {{ ((command.card_use == CardUse::Taken) == {walk}) }}"
+            "if command.card <= command.card {{ (command.card_use == CardUse::Taken) == {walk} }} else {{ ((command.card_use == CardUse::Taken) == {walk}) }}"
         );
         for written in [valued.as_str(), branches.as_str()] {
             let found = changed("grammar", "lib.rs", &[(fact, written)], "known");
