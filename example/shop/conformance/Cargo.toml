@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 shop-domain = { path = "../domain" }
 trustbelt-conformance = { path = "../../../crates/trustbelt-conformance" }
+trustbelt-application.workspace = true
 trustbelt-domain.workspace = true
 proptest = "=1.12.0"
 

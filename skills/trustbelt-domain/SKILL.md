@@ -25,9 +25,9 @@ you write a block. Do not guess a form from Rust: a block reads like Rust and is
 ## Start
 
 Everything here comes with the tool (`cargo install trustbelt --locked`): `trustbelt skill
---write` writes this directory, and `trustbelt explain` prints each page of it. The root
-`Cargo.toml` of the repository states the workspace, a lint table and the pins of Verus; any
-command the tool runs there prints what is missing, to copy as it stands.
+--write` writes this directory, `trustbelt explain` prints each page ([store.md](store.md) and
+[application.md](application.md): the plain Rust around the domain, which alone is proved). The
+root `Cargo.toml` states the workspace, lints and pins of Verus; any command prints what it lacks.
 
 ```sh
 trustbelt setup                   # once: the pinned Verus and toolchain

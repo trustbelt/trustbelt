@@ -28,35 +28,15 @@ complete domain. The other examples, and what each is for, are in the [README](.
   who is acting.
 - Everything it wants done leaves as a value: an event, or what its policy issues.
 - Its manifest sets `[package.metadata.verus] verify = true`, so `trustbelt verify` proves it.
-  That one key, which `cargo verus` reads too, makes a crate a domain crate, unless the manifest
-  also names the layer of an application (below).
+  That one key, which `cargo verus` reads too, makes a crate a domain crate.
 
-A crate Verus does not verify that depends on the frame is a plain crate: a crate of tests over
-`execute`, a store, an adapter. It may hold tests and depend on anything. Of the frame's traits it
-implements `Store` and `Stored` alone, beside the port of a context and the ports an application
-crate declares, and it calls none of the blocks (the rule `plain`): there, the obligations would be
-erased and nothing would prove them.
-
-A proved crate whose manifest also says `layer = "application"` is an application crate: the layer
-above the domain, which connects the world to it. Its forms are not built, so it is written by
-hand inside `verus!`, as the frame is, and held to the rules the frame is held to.
-
-```toml
-[package.metadata.verus]
-verify = true
-
-[package.metadata.trustbelt]
-layer = "application"
-```
-
-It depends on `vstd`, the frame and the domain crates of its workspace alone, not on
-`trustbelt-macros`, and no domain crate depends on it (the rule `manifest`). Of the frame's traits
-it implements `application::Said` and `application::Outside` alone, and it calls no block (the
-rule `application`): the domain stays in the blocks of a domain crate. A port it declares, for the
-world, a system outside or a read, a plain crate implements for real, beside any reference in
-memory the application crate holds. `trustbelt fmt` leaves its imports as written, `verify` proves
-it as it proves a domain crate, and `document`, `expand` and `new` are for domain crates alone.
-[The application layer](application.md) says what it holds.
+Only the domain is proved. A crate Verus does not verify that depends on the frame is a plain
+crate: a store, an application, an adapter, a crate of tests. It may hold tests and depend on
+anything. It implements no trait of the frame, beside the port of a context, which is the domain's,
+and it calls none of the blocks (the rule `plain`): there, the obligations would be erased and
+nothing would prove them. `trustbelt-application` holds a skeleton of a store and of an
+application in plain Rust, which a plain crate may use or leave ([Writing a
+store](writing-a-store.md), [The application layer](application.md)).
 
 ### The imports
 
@@ -411,7 +391,8 @@ by Verus only where an invariant of the context states the rule, as one the comm
 keep (the lender's `one_person_per_pan` and `Register`), so a rule over a table is stated as an
 invariant as well.
 
-**Who may send a command (`sent by`).** The permit, which `execute` checks before anything else.
+**Who may send a command (`sent by`).** The permit, which whoever carries a command out checks
+before anything else (`Working::permits`).
 An actor that carries who it is is always named with the value it must carry, and one that
 carries nothing never is. In a context of two or more actors, a list that names every actor, each
 without a value, is refused with the advice to write `sent by anyone`, so that a command every
@@ -445,9 +426,10 @@ requests {
 
 What answers a request is a decision, so it is always written, `answered by nothing` too; left
 out, the block refuses the request and shows this form. It becomes `answers`, a `match` with an
-arm for each request, and its code `answering`: `store::answer` carries a command out under the
-identifier of a request's place only where the command answers that request, and refuses any other
-(`Unavailable::NotAnAnswer`), so what the delivery brings back is what the block says. The tie is
+arm for each request, and its code `answering`: whoever carries an answer out asks it first
+(`answer` of `trustbelt-application` carries a command out under the identifier of a request's
+place only where the command answers that request, and refuses any other,
+`Unavailable::NotAnAnswer`), so what the delivery brings back is what the block says. The tie is
 by the kind of command, not by its key: as far as the frame knows, `RecordPayment(OrderId(8))`
 answers `AskPayment(OrderId(7))`. A name after `answered by` is an external command of the context,
 each named once: an internal command only a reaction issues, so it is refused there. A row of
@@ -669,7 +651,7 @@ or a `forall` binds. A binding that would hide `command` or the key is refused. 
 |---|---|
 | the block | the context's struct (a `Map` for each table, in specifications only), the enums `External`, `Internal`, `ExternalKind`, `DomainEvent`, `Request`, `Actor`, `Rejection`, `Awaited`, and `BoundedContext`, `Chained` and `Sound` for it |
 | `sent by` | `permitted` (a formula) and `permits` (its code) |
-| `facts` | `truthful`, and `checks` through the context's port, each fact in a function of its own whose one `ensures` says it gives `truthful` of the context the store showed; a question of the port for each walk of a whole table the fact makes, each walk of a list that reads a table, and each question written by hand; `NoFact` for each external command of `facts: none`; `ReadsFacts` of the working set for each command with a fact, its reading through the same reads and questions |
+| `facts` | `truthful`, and `checks` through the context's port, each fact in a function of its own whose one `ensures` says it gives `truthful` of the context the store showed; a question of the port for each walk of a whole table the fact makes, each walk of a list that reads a table, and each question written by hand; `ReadsFacts` of the working set for each command with a fact, its reading through the same reads and questions |
 | `waiting` | `awaited` (and `awaiting`, its code) and `asked_for` |
 | `commands` | `step`, an arm for each command, each the frame's one step on a table (`context::stepped_in`); `Meets` for each external command, the aggregate it decides on; for each external command without `proved by`, the lemma of its one step; `example_is_carried` from each `shown by` |
 | `policies` | the reaction, as formula and as code, and the weight of each command, so that a cycle of reactions is refused at the block |
@@ -909,23 +891,19 @@ store, what the store must do.
 | `process::Step` | `aggregate!`, for each command of a process | every event lowers the rank |
 | `decider::Decider` | `command!` | `decide` equals `decided` and `occurred` equals `aggregate_event`; `event_lands`; `example_walks_its_arrow`; `example_gives_its_error` |
 | `decider::Creates`, `decider::Changes` | `command!`, for a command that `creates` its aggregate or `changes` one | nothing: a command is created in a table (`created_in`, decided on the aggregate's initial value) only if it implements `Creates`, and handled in one or alone (`handled_in`, `handled_alone`) only if it implements `Changes` |
-| `table::Key` | `value_objects!` for each number, record and text; the frame for its own `store::CommandId` | `same_key` is equality |
+| `table::Key` | `value_objects!` for each number, record and text | `same_key` is equality |
 | `context::BoundedContext` | `bounded_context!` | the commands, the domain events, requests, rejections, actors, `permitted`, `answers`, `awaited`, `asked_for`, `truthful`, `external_kind`, `initial`, `step`, `applied`, `reaction`, `weight`, `steady` and `sound` |
 | `context::Chained` | `bounded_context!` | every step keeps the bounded context steady; every step is the context before it with its one event applied, or as it was where nothing happened, and nothing else changed (`step_is_what_happened`); a command put off carries no fact; a command issued at once weighs less than the command that led to it; the policy of every event that leaves an aggregate in a state that waits sends what `asked_for` names, but a request the aggregate already waited for before a step whose command does not answer it (`waiting_is_asked_for`) |
 | `context::Sound` | `bounded_context!` | a context is sound exactly where it is steady and `keeps` each invariant of `Invariant`; the `unsound_example` of each invariant is steady and does not `keep` it, or (`NoInvariant`) every steady context is sound; the initial bounded context is sound; `command_keeps_sound`: every external command, carried out whole, leaves a sound context sound, and nothing after its own step rejects it; `example_is_carried` for each kind of external command, in a context its example's history reaches from the initial one |
 | `context::Commands` | `bounded_context!`, for `External` | that the context it names has these external commands: a bound the compiler checks |
 | `context::Meets` | `bounded_context!`, for each external command, with the key of its table, or `()` on an aggregate alone | `step` rejects the command where `meets` gives no aggregate, and otherwise exactly where the decision on the aggregate it gives rejects it (`step_decides_on_what_it_meets`) |
-| `context::NoFact` | `bounded_context!`, for each external command whose row says `facts: none` | the command, sent with any key, is `truthful` in every context (`facts_are_true`), so that an application shows it in one line |
 | `table::Happens` | `bounded_context!`, for each table | `made` equals `of` |
 | `work::Working` | `bounded_context!` (the working set) | `apply`, `react`, `permits`, `answering`, `checks` and `awaiting` equal `step`, `reaction`, `permitted`, `answers`, `truthful` (of `opened_on`, the context the store showed) and `awaited`, and none changes `opened_on`; `checks` and `awaiting` leave the view as it was; `same_command` and `same_actor` are equality; `kept_aside` copies the writes and `back_to` returns to them |
 | `work::ReadsFacts` | `bounded_context!`, for the working set, for each external command whose row states a fact | `read_facts` gives the command `sent_alike` the one given, with its fact true of `opened_on`, and changes neither the view nor `opened_on` |
 | `decider::FieldsFromFacts` | `command!`, for a command with a field `from facts` | nothing: `sent_alike` holds two commands alike in every field but those `from facts` |
 | `decider::ChoiceOfTwo` | `value_objects!`, for a choice of two variants that carry nothing | `other` is the variant that is not the one given |
 | `work::Over` | `bounded_context!`, for the working set over every port of the context | `over` shows what the port shows, with nothing written; `written` gives a port that shows the view |
-| `memory::Whole` | `bounded_context!`, for the working set over the port that holds the context in memory | `initial` holds the initial bounded context; `copied` holds what it copies |
-| `store::Stored`, `store::Store` | the author of a store, in a plain crate | the store's contract ([The store](#the-store)) |
-| `application::Said` | an application crate, by hand for now, for what a sender says of each external command | a completion says what was said (`completion_says`); `said_in` equals `says`; `unread` gives a completion; `complete` gives a completion true of `opened_on`, changing neither the view nor `opened_on`; every completion answers the same requests (`completions_answer_alike`) |
-| `application::Outside` | an application crate, by hand for now, once for the systems outside and the clock | an answer `hand` gives at once is one `answers_to` gives to the request handed |
+| `work::Whole` | `bounded_context!`, for the working set over the port that holds the context in memory | `initial` holds the initial bounded context; `copied` holds what it copies |
 
 A part of a bounded context writes none of these: they are written once, for the whole context,
 where the declaring block stands. What the frame assumes of the names the blocks write and Verus
@@ -947,7 +925,7 @@ equal to it.
   of one step states it, and after a lemma by hand the block asserts it at the lemma's name.
 - **A chain ends**, because a command issued at once weighs less than the command that led to it.
 - **A command starts a chain, or happens only inside one, and the two are different types.**
-  `execute` and a `later` take only an external command, `now` and `attempt` only an internal one,
+  Sending a command and a `later` take only an external command, `now` and `attempt` only an internal one,
   so sending an internal command on its own, or putting one off, does not compile.
 - **Facts enter only with an external command.** An internal command carries no fact, and a
   command put off carries none either. What a later link must know, the first link checks, or an
@@ -980,48 +958,28 @@ asked of the store, through the context's port, when something first reads it. I
 read. A rejected `attempt` returns to the writes kept aside before it; what the store showed does
 not change while the unit of work is open.
 
-A fact is never taken on trust. `checks` is `truthful` as code, and `execute` runs it inside the
-unit of work, against what the store shows, through the port: a command whose fact is untrue is
-turned away (`Unavailable::Untrue`) and nothing is written. After a conflict the check runs again,
-so a fact cannot go stale between a read and a write.
-
-Nor is it guessed. With the application layer, a command is sent by what its sender said
-(`application::send`): the unit of work is opened, the fields `from facts` are read on the context
-it was opened on (`read_facts`, of `work::ReadsFacts`, which gives the command back with each of
-them read as the fact says and every other field as it came), and that command is carried out on
-the same context, so its facts are true of what it meets and `Untrue` is never answered; after a
-conflict they are read again. Verus proves it (`application::sent`), and a command whose every
-field is the sender's has nothing to read: its row says `facts: none`, and the frame states that
-it is truthful in every context (`context::NoFact::facts_are_true`, which the block writes and
-Verus proves), so an application's proof shows it in one line and reads nothing the block writes.
-`execute` alone takes the command whole: facts read on a working set apart may be untrue by the
-time it runs, and it turns the command away ([The application layer](application.md)).
+A fact is never taken on trust. `checks` is `truthful` as code, proved so through the port's
+questions, and whoever carries a command out runs it inside the unit of work, against what the
+store shows: a command whose fact is untrue is turned away and nothing is written. Nor is it
+guessed: `read_facts`, of `work::ReadsFacts`, gives a command back with each field `from facts`
+read on the context the unit of work was opened on, as the fact says, and every other field as it
+came, so the command is true of what it meets. What a store answers to a question is trusted to be
+what the question's formula says; the conformance run tests it.
 
 ## The store
 
-`store::Store` is the contract of storage and **the only assumption the proofs make about it**. A
-store may serve many writers at once; the contract says what it promises and the adapter chooses
-how ([Writing a store](writing-a-store.md) states it). A domain reaches a store through the port of
-its context alone, named methods that take parameters, which the block writes and the adapter
-implements: a read and a write for each table, and a question for each walk of a whole table a
-fact makes, each walk of a list that reads a table and each question written by hand, whose answer the store promises equals the fact's condition over the context it shows. `store::execute` carries out a command an
-actor sent, and `store::answer` the answer to a request of the outbox. `answer` refuses a place
-that holds no request (`NoRequest`) and a command that does not answer the request there
-(`NotAnAnswer`, by what the request's row of `requests` names after `answered by`), changing
-nothing. Verus proves of both that
-only a permitted actor is served, that a command sent again gets the reply it got the first time,
-that the facts were true of the context the command met, that the whole chain is written at once or
-a rejection recorded, and that the context stays sound. The actor is told a `Reply`: `Rejected`,
-`Done`, or `Waiting` with what `waiting` names; a failure that is no decision of the context is
-`Unavailable`. `memory::Memory` is the reference store, proved to keep the contract, over the port
-that holds the whole context in memory; no store on a database is built, a store that loads on
-demand over maps is (`example/on-demand`), and the conformance run gives evidence for one
-([conformance.md](conformance.md)).
-
-A command is named by the frame's `store::CommandId`, the same for every context, which a domain
-does not write: `Sent(u128)`, a number the actor chooses, as wide as a UUID, or `Answer(u64)`, the
-answer to the request at a place of the outbox. An answer's identifier is never one an actor sends
-(`lemma_answers_stand_apart`), and `execute` refuses it from an actor (`ReservedForAnswers`).
+A store is plain Rust, not proved: only the domain is. A domain reaches a store through the port of
+its context alone, named methods that take parameters, which the block writes and the store's
+author implements: a read and a write for each table, and a question for each walk of a whole table
+a fact makes, each walk of a list that reads a table and each question written by hand. A store
+opens a working set over its port, checks the command's permit and facts, carries it out
+(`work::carry`, proved: the whole chain, or the rejection) and writes what came of it in one write
+of its own. The domain is consistent given that only its chains write the store's tables.
+`trustbelt-application` holds a skeleton of it, with the reference store in memory
+(`memory::Memory`, over the port that holds the whole context in memory, which the block writes and
+proves), and the conformance run compares a store with it ([Writing a store](writing-a-store.md),
+[conformance.md](conformance.md)). The actor is told a `reply::Reply`, which the domain decides:
+`Rejected`, `Done`, or `Waiting` with what `waiting` names.
 
 ## Several bounded contexts
 
@@ -1105,10 +1063,10 @@ for byte (the rule `macros`), so what the rules read of a block is what the comp
 `trustbelt rules` lists every rule, and `trustbelt explain <rule>` shows a case it accepts and a
 case it rejects.
 
-One thing nothing refuses: a caller in plain Rust. `execute` requires a sound bounded context;
-code outside `verus!`, a test included, can call it on a store built by hand (the fields of
-`Memory` are public), and then it promises nothing. `Memory::new()` holds the initial context, and
-the frame offers no other way to build a store with aggregates in it.
+One thing nothing refuses: a caller in plain Rust. `work::carry` requires a steady context and a
+command whose facts are true of it; a store, an application or a test can call it on a context
+built by hand, or with facts it did not check, and then it promises nothing. That is the line the
+frame draws: the domain is consistent given what is passed in.
 
 ## A worked example: a buyer cancels an order
 

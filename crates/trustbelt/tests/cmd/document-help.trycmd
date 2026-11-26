@@ -2,7 +2,7 @@
 $ trustbelt document --help
 Print the document generated from the blocks of a domain crate: Markdown with Mermaid diagrams of each aggregate, of what happens when each command is sent, and of the whole bounded context.
 
-It is a function of the blocks, as the frame's parser reads them, and of the helper formulas they call (each `spec fn` written by hand that a block calls, directly or through another, printed with its doc comment and as written), and of nothing else; it is read by people and is never an input to a proof or a rule. The crate keeps it in its directory as an index, `DOMAIN.md`, and a file for each aggregate in `DOMAIN/` beside it; printed, each file stands under a line that names it (`==> DOMAIN/order.md <==`). The gate `document` of `check` fails when a file of it is missing, is not what the blocks and their helpers give today, or is the file of no aggregate. An application crate, written by hand, has no blocks and no document: `document` says so, and the gate passes it by.
+It is a function of the blocks, as the frame's parser reads them, and of the helper formulas they call (each `spec fn` written by hand that a block calls, directly or through another, printed with its doc comment and as written), and of nothing else; it is read by people and is never an input to a proof or a rule. The crate keeps it in its directory as an index, `DOMAIN.md`, and a file for each aggregate in `DOMAIN/` beside it; printed, each file stands under a line that names it (`==> DOMAIN/order.md <==`). The gate `document` of `check` fails when a file of it is missing, is not what the blocks and their helpers give today, or is the file of no aggregate.
 
 Usage: trustbelt document [OPTIONS] --package <PACKAGE>
 

@@ -29,61 +29,38 @@ plain, and a nicety get no item: Low is for what few users meet, not for what no
 ## Important: nine users in ten, or more
 
 Nobody ships an application on the domain layer alone, so the layers above it, built in part,
-come first, in the order of items 1 and 3.
+come first, in the order of items 1 and 2.
 
 **Version 0.2, a proposed definition.** 0.1.0 publishes the domain layer alone; 0.2 adds items 1
-to 3, a worked example end to end and versions of stored records. Of these, the frame's part of
-the application layer exists, and the lender goes end to end in memory (its application by hand,
-driven by `example/lender/controller`), on no store for real and with no blocks. The main risk is
-the cost of proofs, not the size: models succeed at Verus about half as often as at Dafny, and
-nobody has checked that a cheap agent can write them alone (the lender's application, written by
-hand, is 100 verified, and most of its lines are what a block would write: item 3).
+and 2, a worked example end to end and versions of stored records. Of these, a skeleton of the
+store and of the application exists in plain Rust (`trustbelt-application`), and the lender goes
+end to end in memory (its application by hand, with its controller), on no store for real and with
+no blocks. Only the domain is proved: what stands around it rests on Rust's types and its tests.
 
-1. **The store for real.** The contract for several writers is in the frame and leaves the means
-   (row locks, serializable transactions, versions) to the adapter, and a unit of work reaches a
-   store through the port of its context alone, asking each aggregate when it first needs it
-   (`example/on-demand` does so over maps). Left: PostgreSQL behind the port, driven against the
-   reference by the conformance run (`crates/trustbelt-conformance`), which has run only stores in
-   memory; and a question of the port takes the command whole where its condition reads a field of
-   it (`join_any_member(command: Join)`, not `card: Card`), since `bounded_context!` does not know
-   the types of a command's fields, which `command!` declares: an adapter reads `command.card`.
-   Real adapters, a database among them, are not built for now, by decision: only references in
-   memory are. So this item waits; when it is taken up again, the maintainers decide.
-2. **Delivery.** One step exists, in the frame and proved (`application::deliver_next`, with what
-   it did in `handed`): a request whose answer was carried out already is marked delivered and not
-   handed over; any other is handed to the application's `Outside`, marked delivered when it is
-   taken or when its answer at once is carried out, and left pending on a failure that left it
-   unanswered. The loop that runs it is the adapter's, by decision. Left: a command put off
-   (`Later`) has nobody to send it; `pending` gives one request not delivered (the reference store
-   the first) and nothing asks for the next, so a request that cannot be taken now, or whose answer
-   at once fails, is handed over again at every step and holds up every request behind it, of every
-   aggregate, until the adapter gives it up (`give_up`; the test
-   `a_request_that_cannot_be_taken_now_holds_up_every_request_behind_it` in
-   `example/lender/controller/tests/controller/delivery.rs` states it); and nothing executable asks
-   a store whether a place is delivered (`Stored::delivered` is a formula, and the controller reads
-   the fields of `Memory`).
-3. **The blocks above the domain: entry, call out, record, read.** The direction is approved
+1. **The store for real.** A store is plain Rust: the skeleton (`trustbelt_application::store`)
+   leaves the means of several writers (row locks, serializable transactions, versions) to the
+   adapter, and a unit of work reaches a store through the port of its context alone, asking each
+   aggregate when it first needs it (`example/on-demand` does so over maps). Left: PostgreSQL
+   behind the port, driven against the reference by the conformance run
+   (`crates/trustbelt-conformance`), which has run only stores in memory; and a question of the
+   port takes the command whole where its condition reads a field of it (`join_any_member(command:
+   Join)`, not `card: Card`), since `bounded_context!` does not know the types of a command's
+   fields, which `command!` declares: an adapter reads `command.card`. Real adapters, a database
+   among them, are not built for now, by decision: only references in memory are. So this item
+   waits; when it is taken up again, the maintainers decide.
+2. **The blocks above the domain: entry, call out, record, read.** The direction is approved
    (`docs/index.md`, "The layers above the domain"), and the details are drawn from a slice
-   written by hand: the lender's application (`example/lender/application`, `layer =
-   "application"`, 100 verified) on the frame's part (`application`), its nine commands and one
-   read, no record, driven end to end in memory by `example/lender/controller` (`docs/application.md`).
-   Until the blocks exist, an application crate is written so, held to the frame's rules and to
-   `application`; `new` writes none. What each block would be, from the slice: entry, the table of
+   written by hand: the lender's application (`example/lender/application`, plain Rust) on the
+   skeleton (`trustbelt-application`), its nine commands and one read, no record, driven end to
+   end in memory by its controller (`docs/application.md`). Until the blocks exist, an application
+   is written so, a plain crate; `new` writes none. What each block would be, from the slice: entry, the table of
    `said.rs` (for each command what the sender says, what is read of the world, which facts are
    read) and a method of `Lending` for each; call out, the table of `outside.rs` (which system and
    which of its methods carries each request, and what answers it, with the key read from the
-   request); read, a formula of what is shown to whom. What writing it by hand costs:
-   - `said.rs`, 669 lines (524 of code) for nine commands, whose table is 34 lines of fields in
-     nine structs. The rest is one shape written nine times: 72 lines list in each `said_in` the
-     eight other commands (the rule `wildcards` refuses `_`); each command is written as a formula
-     and again as code, twice (`says` and `said_in`, 100 lines besides those 72; `completes` and
-     `unread`, 120); 47 lines are proofs, 19 of 20 with nothing in them; 43 build placeholder
-     commands for the three with facts;
-   - `lending.rs`, 750 lines (665 of code): its six methods for commands an actor sends take 180
-     lines, 22 of them the table (16 parameters, 6 reads of the world); its three for answers that
-     come later take 338, about 10 of them the table (the request, its key, 7 reads of the world),
-     the rest one condition and one proof written three times, with 18 lines that list the six
-     other requests.
+   request); read, what is shown to whom. What writing it by hand costs: `said.rs`,
+   some 370 lines for nine commands, whose table is 34 lines of fields in nine structs (the rest is
+   `says` and `unread` for each, and the placeholder facts of the three commands with facts);
+   `lending.rs`, some 290 lines, a method of a few lines for each thing the world asks.
 
    Open in them, each met by every application:
    - who sent a request: decided, the adapter's. It establishes who a sender is and hands the
@@ -93,19 +70,17 @@ hand, is 100 verified, and most of its lines are what a block would write: item 
      actor the order of the checks matters (the lender's `AcceptOffer` says "no open offer"
      before "not the applicant") and so does the data an error carries. Proposed with the entry
      block;
-   - what answers a request, beyond its kind: closed in an application. `Outside::answers_to`
-     ties an answer given at once to its request's key, and the lender's `kyc_answered`,
+   - what answers a request, beyond its kind: the lender's `hand`, `kyc_answered`,
      `bureau_answered` and `woken` read the key from the request at the place, so `RecordKyc` of
-     application 8 is never carried out at the place of `AskKyc(7)` through them (each proved).
-     The frame's `answers` is still by kind, so a caller of `store::answer` or `send_answer` with
-     a command of its own can (`RecordPayment(8)` as the answer to `AskPayment(7)`). Which system
+     application 8 is never carried out at the place of `AskKyc(7)` through them (tested, not
+     proved). The domain's `answers` is by kind, so a caller of `answer` or `send_answer` with a
+     command of its own can (`RecordPayment(8)` as the answer to `AskPayment(7)`). Which system
      carries a request out is the application's `Outside`, by hand; the call-out block is to
      state it;
-   - writing `Said` by hand: `sent_alike` compares two whole commands, so an application builds
-     one with placeholder facts, in formula and in code (`as_said` and `said` of `Registering`,
-     `Accepting`, `Repaying`); `ReadsFacts` exists only for a command with a fact, so `complete`
-     has two shapes, and `truthful` of a command without facts holds there only by unfolding. It
-     goes with the entry block;
+   - writing `Said` by hand: an application builds the command with placeholder facts, which
+     `read_facts` replaces (`said` of `Registering`, `Accepting`, `Repaying`), and `complete` has
+     two shapes, `read_facts` for a command with a fact and `unread` for one with none. It goes
+     with the entry block;
    - a field that is the sender itself (`by` of `Decide`, `AcceptOffer`, `Repay` and `Adjust`,
      `applicant` of `Apply`) is a parameter of `Lending` beside the actor, and a mismatch is
      refused by the permit (`NotPermitted`); the entry block could say "the actor's own value";
@@ -114,7 +89,8 @@ hand, is 100 verified, and most of its lines are what a block would write: item 
    - who sent a command and when, for an audit trail: the journal names neither, and the reply
      kept names the actor but not when. Proposed: who sent a command, with its identifier, in the
      journal.
-4. **After the first release.** The five crates are on crates.io at 0.1.0, each naming the
+3. **After the first release.** The five crates are on crates.io at 0.1.0 (`trustbelt-application`
+   joins them at the next release), each naming the
    others at exactly that version; how a release is rehearsed and made is in
    [docs/release.md](docs/release.md). Left: `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0 are
    still there as placeholders that say no licence is granted (whether to yank them, the
@@ -125,10 +101,8 @@ hand, is 100 verified, and most of its lines are what a block would write: item 
    the release refuses those of a checkout (the rule `macros` holds `trustbelt-dsl`'s manifest
    byte for byte, and cargo rewrites it when it packages), so a contributor cannot try a change
    of the tool on a workspace of their own; no test holds the rehearsal, which packages and
-   installs the tool in more time than the gate `test` allows; and a proved crate with no line
-   `layer` is a domain crate, so that the workspaces of 0.1.0 build as they are: whether every
-   proved crate states its layer from the next release on, the maintainers decide.
-5. **No list is kept in order or without repeats, and one capacity serves every list.** A list
+   installs the tool in more time than the gate `test` allows.
+4. **No list is kept in order or without repeats, and one capacity serves every list.** A list
    reads one element by a condition (`first`), takes one off and replaces one (`without`,
    `replacing`), in a decision and in an arrow, as the tool hire's rack does. Left:
    - a statement that a list is in order (instalments in the order of their days) or holds no
@@ -155,7 +129,7 @@ hand, is 100 verified, and most of its lines are what a block would write: item 
      invariant past `u8`;
    - the capacity is copied whole wherever a list is, since Verus derives no structural equality
      for a type with a constant parameter.
-6. **A full ledger inside a domain** (the maintainers decide each form). A probe on the release
+5. **A full ledger inside a domain** (the maintainers decide each form). A probe on the release
    0.1.0 built, in one bounded context with applications and loans, a journal of entries written
    once, a chart of accounts as rows, the trial balance, each account equal to its entries added
    up, each loan owing what its own account says, an entry reversed at most once by its key, and a
@@ -185,14 +159,13 @@ hand, is 100 verified, and most of its lines are what a block would write: item 
      state that keeps its invariant;
    - a choice is no key of a table (numbers, records and texts are), and no block makes an
      account's number of a loan's, so the chart's names are a record the domain's values hold.
-7. **Reads.** One read by key exists, by hand: what a person is shown of an application
-   (`example/lender/application/src/reads.rs`). Not built: a read of a list in pages (the direction
-   is decided: a page along the list of a table `listed in`, after a key, in the order of
-   creation; it needs that list, today a ghost in the port in memory, to be held by a store, and
-   `moved` says nothing of lists); sums and reports; a conformance run for a read port, so a real
-   read adapter is held by nothing, and a real store's `FreshReads` is the word of a plain crate,
-   where its two proofs are erased; and a read takes exclusive access to what it reads (`&mut
-   self`), as every method of a store does.
+6. **Reads.** One read by key exists, by hand, in plain Rust: what a person is shown of an
+   application (`example/lender/application/src/reads.rs`). Not built: **a read of a list in
+   pages** (the direction is decided: a page along the list of a table `listed in`, after a key,
+   in the order of creation; it needs that list, today a ghost in the port in memory, to be held
+   by a store); sums and reports; a conformance run for a read port, so a real read adapter is
+   held by nothing; and a read takes exclusive access to what it reads (`&mut self`), as every
+   method of a store does.
 
 
 ## Medium: one user in ten, or more
@@ -284,17 +257,10 @@ Where "it verifies" says less than it seems:
   since its `match` names each, but it takes a request into nothing as easily as into a system
   (the lender's `AskUnderwriter` is taken with no system behind it), and nothing states an
   invariant across the boundary.
-- **An answer that changes nothing spends its request** (the maintainers decide: the domain, or
-  an obligation of the frame). The lender asks the clock for the due day (`WakeOn(id,
-  application.due)`) and `Expire` decides only after it (`command.today > application.due`), so
-  an application woken on its due day never expires: that wake-up is the one answer of its place,
-  a later one there is given the reply kept, and nothing asks again, since the frame's
-  `waiting_is_asked_for` speaks of an event and `Expire` gave none. The tests of
-  `example/lender/controller/tests/controller/clock.rs` record it as it is.
 - **A command that changes nothing is answered as one carried out.** The reply is what the
-  aggregate waits for after the command, or `Done` (`store::reply_to`), so it does not say that
+  aggregate waits for after the command, or `Done` (`reply::reply_to`), so it does not say that
   nothing happened: the lender's early wake-up is told `Waiting`, as a command that moved the
-  application would be (`a_wake_before_the_due_day_changes_nothing`), and a command to an
+  application would be (`an_early_wake_changes_nothing_and_spends_no_place`), and a command to an
   aggregate in a state that waits for nothing is told `Done`.
 - **A field that carries a fact and is not marked `from facts` is missed by nothing.** With the
   mark, `facts: none` is refused and the working set reads the field (`work::ReadsFacts`); without
@@ -341,7 +307,7 @@ aggregate, a loan from its application to its closure, on the release 0.1.0):
   that differ in case alone (`PayOut`, `Payout`), and an event and a state of one name, are taken
   without a word.
 
-What the same domain met when it grew a ledger (the probe of item 6 of "Important"):
+What the same domain met when it grew a ledger (the probe of item 5 of "Important"):
 
 - **A fact that a key is free must count the initial state as taken.** `Some(Written) => true,
   Some(NotWritten) | None => false` passes the rules, and a proof by hand then fails on a
@@ -384,36 +350,24 @@ What an author of a proof by hand, or a person in an editor, meets:
 
 The store, for whoever writes or runs one:
 
-- **What the conformance run counts** (the maintainers decide). It compares how many writes and
-  attempts `execute` asked for, so a real store that conflicts on its own (a serialization
-  failure) fails the run even when the repeat hides it. Whether that is right.
 - **The conformance tests of a domain depend on the draw.** `a_dropped_reply_is_caught` and
   `a_dropped_aggregate_is_caught` (shop, lender) accept one way a dropped write is caught ("the
   replies differ", "the aggregates differ"), but such a store is also caught as "the answers
   differ", and which the shrunk case shows depends on the weights: an author who adds a command to
   the model picks its weight so that the tests still pass (the worked example draws `Cancel` one
   in five for that).
-- **What the frame assumes of a store and its caller, and nothing checks.** A caller in plain Rust
-  is not held to `execute`'s condition (a sound context, no unit of work open), nor to that of
-  `application::send` or of a method of `Lending` (`ready`): the fields of `Memory` are public,
-  and a store filled by hand need not be sound. `moved` assumes that every other writer goes
-  through `execute` and `answer`, or `send` and `send_answer`. `Stored::alone` is the store's own
-  statement, made in a plain crate to nobody, and so is each `ensures` of the port of a context it
-  implements (a question answered from an index equals the fact's condition, a read gives what is
-  stored). For a real store these rest on the conformance run, which plays other writers only
-  through `Misbehaving`.
-- **The contract does not tie a store's context to its journal.** Each step is its event
-  replayed, but `moved` lets other writers change the context without a word about the journal,
-  and no lemma says of a store that is alone that its context is the initial one with its journal
-  replayed: the frame's `context::journal` is what happened along a history of commands, and
-  nothing ties it to what a store journals (`store::carried_out`). Needed before a store that
-  keeps only the events.
-
-- **The guides of a store's author are only in the repository.** The tool carries the skill of a
-  domain's author (`trustbelt skill`); `docs/conformance.md` and `docs/writing-a-store.md`, which
-  the author of a store or an adapter reads, come with no crate, and the README of
-  `trustbelt-conformance` sends them to the repository. Ship them with the crate that needs them
-  (`trustbelt-conformance`, or `trustbelt explain`) once a store is built for real (item 1).
+- **The frame's code is synchronous.** `carry`, the working set and the port are synchronous
+  Rust, as Verus accepts it, and so is the skeleton around them: an author with an asynchronous
+  driver (a web server, a database client of `async` methods) wraps the call, on a blocking task
+  or behind a lock, and writes the port's bodies so. Nothing shows how, beyond a sentence of
+  `docs/application.md`.
+- **Nothing forgets a reply kept.** A store keeps the reply of every command for ever, so that a
+  repeat gets it; nothing says how long an identifier must stay answerable, or lets a store drop
+  old replies.
+- **A store's own failure has no case.** `Store` has no error of its own (a lost connection, a
+  full disk): the skeleton's `open` cannot fail, and `commit` and `reject` fail only with
+  `Conflict`, which `execute` tries again. A store on a database has to answer such a failure as a
+  conflict or panic, or be written without the skeleton.
 
 ## Low: everything else
 
@@ -437,7 +391,7 @@ The store, for whoever writes or runs one:
 
 - **`requests: none` does not verify.** The block writes `enum Request {}`, which Verus refuses at
   the block as "datatype must have at least one non-recursive variant"; a context that asks
-  nothing of the outside (a ledger alone, met in the probe of item 6) declares a request no row
+  nothing of the outside (a ledger alone, met in the probe of item 5) declares a request no row
   sends instead.
 
 - **A context of some hundreds of commands meets the solver's limit.** A hundred pass every gate
@@ -470,20 +424,16 @@ The store, for whoever writes or runs one:
   stays inside its integer where it is the whole body or the result of a branch; `(self - ONE) *
   TWO`, or `MOST - self` in a condition that can pass below 0, meets Verus's bare "possible
   arithmetic underflow/overflow" at the operator.
-- **The frame does not verify quietly.** Verus warns of the derived `Clone` of `store::Reply`,
-  `store::Receipt`, `application::Asked` and `application::Delivery`, and of the lender
-  application's `systems::Answering` (it writes no specification of `clone` for any), and prints
-  the triggers it chose for three quantifiers of `table.rs`.
-- **What the rule `application` cannot see.** It knows a frame trait by the last segment of its
-  name, against a list (`FRAME_TRAITS` in `crates/trustbelt/src/rules.rs`): implementing a trait
-  of the application's own that bears a frame trait's name is refused, and a trait added to the
-  frame but not to the list passes. A macro or an attribute whose tokens name a frame trait the
-  crate may not implement is refused, whatever it does with the name. And nothing asks
-  `#[diagnostic::on_unimplemented]` of an application's own ports, as every trait of the frame
-  has, so an adapter that misses a method of `LenderWorld` is told in rustc's words.
-- **Smaller, in the layer above.** `Request` and `DomainEvent`, which `bounded_context!` writes,
-  derive no `Clone`, and `store::Receipt` no `PartialEq`, so a test that keeps what a store held
-  to compare it later goes through `Debug` (`everything` in the controller's tests). Who may give
+- **The frame does not verify quietly.** Verus warns of the derived `Clone` of `reply::Reply`
+  (it writes no specification of `clone` for it), and prints the triggers it chose for three
+  quantifiers of `table.rs`.
+- **What the rule `plain` cannot see.** It knows a frame trait by the last segment of its name,
+  against a list (`FRAME_TRAITS` in `crates/trustbelt/src/rules.rs`): implementing a trait of a
+  plain crate's own that bears a frame trait's name is refused, and a trait added to the frame but
+  not to the list passes, until the test that reads the frame's source fails.
+- **Smaller, in the layer above.** `DomainEvent`, which `bounded_context!` writes, derives no
+  `Clone`, so a test that keeps what a store held to compare it later goes through `Debug`
+  (`everything` in the controller's tests). Who may give
   a request up, or run a step of delivery, is the adapter's to decide, and nothing in the layer
   says so (the controller's `Message::GiveUp` and `Message::Deliver` take no actor).
 - **To report to Verus and verusfmt.** A message (`custom_err`, `proof_note`) on a clause of
@@ -532,6 +482,13 @@ The repository's own gates:
 
 Do not propose these again without a new reason:
 
+- moving the check of a command's facts out of the blocks into plain code: it stays as the blocks
+  write it, generated from the fact's text and proved against the port's questions, and what a
+  store answers is trusted; an author writes only the fact's formula and a store's author one
+  method for a question, so moving it would change nothing for either;
+- proving what stands beyond the domain (the store, the outbox, delivery, the application): it
+  made the frame rigid and bulky, and an author could not build what they needed without a change
+  of the frame. The domain is proved, consistent given the data passed in;
 - a formal proof of the macros, or a rule that compares what a block becomes with the author's
   text (the macros' tests are enough);
 - one command both `external` and `internal` (two commands);

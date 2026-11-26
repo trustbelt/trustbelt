@@ -2,9 +2,9 @@
 
 #[cfg(verus_only)]
 use crate::aggregate::Aggregate;
+use crate::decider::Decider;
 #[cfg(verus_only)]
 use crate::decider::{AggregateEventOf, Changes, Creates, lemma_handled, rejected_by};
-use crate::decider::{Decider, NoFieldFromFacts};
 use crate::policy::{Deferral, Then};
 #[cfg(verus_only)]
 use crate::table::Happens;
@@ -92,16 +92,18 @@ pub trait BoundedContext: Sized {
 
     /// Whether this actor may send this external command at all: the general permit, a `match`
     /// with one arm for each external command. It is the one place that says who may send what;
-    /// `store::execute` checks it, through `Working::permits`, before anything else. A rule that
-    /// depends on the aggregate is a decider's.
+    /// whoever carries a command out checks it, through `Working::permits`, before anything else
+    /// (`execute` of `trustbelt-application` does). A rule that depends on the aggregate is a
+    /// decider's.
     spec fn permitted(actor: &Self::Actor, routed: &Self::External) -> bool;
 
     /// Whether this external command answers this request: a `match` with one arm for each
     /// request, which holds for the kinds of command its row of `requests` names after `answered
     /// by` and for no other, and for none where it says `nothing`. It is the one place that says
-    /// what comes back from the outside; `store::answer` checks it, through `Working::answering`,
-    /// before anything else, and refuses any other command under an answer's identifier. It
-    /// speaks of the kind of command, not of its key.
+    /// what comes back from the outside; whoever carries an answer out checks it, through
+    /// `Working::answering`, before anything else, and refuses any other command under an
+    /// answer's identifier (`answer` of `trustbelt-application` does). It speaks of the kind of
+    /// command, not of its key.
     spec fn answers(request: Self::Request, routed: Self::External) -> bool;
 
     /// What the actor of an external command still waits for once the command is carried out, in
@@ -2558,7 +2560,7 @@ pub trait Sound: Chained {
 
     /// No command that starts a chain breaks an invariant, once everything it leads to at once is
     /// done; and nothing after its own step rejects it. Where the context is sound and the facts
-    /// are true, as `store::execute` has found them before it carries the command out, a command
+    /// are true, as whoever carries it out has found them (`Working::checks`), a command
     /// whose own step is carried out is carried out whole: every command its policies issue `now`
     /// is carried out too, and an `attempt`, which may be rejected, is skipped. So the one
     /// rejection a command meets is one its own block writes (`decide`), never one hidden inside
@@ -2780,23 +2782,6 @@ pub trait Meets<D: Decider>: BoundedContext {
                 Some(aggregate) => (self.step(Routed::External(Self::routed(key, command))) is Err)
                     == rejected_by::<D>(&aggregate, &command),
             },
-    ;
-}
-
-/// An external command whose row in `bounded_context!` says `facts: none`: it claims nothing of
-/// the context, so its facts are true in every context. `bounded_context!` writes it for each such
-/// command and Verus proves it from the block's `truthful`, so that an application shows such a
-/// command truthful in one line (`context.facts_are_true(key, command)`), and needs no formula the
-/// block writes.
-#[diagnostic::on_unimplemented(
-    message = "`{D}` is no external command of `{Self}` whose row says `facts: none`",
-    note = "`bounded_context!` writes `NoFact` for each `external` command whose row says `facts: none`; a command whose row states a fact is read with `work::ReadsFacts`, which gives it with its facts true"
-)]
-pub trait NoFact<D: NoFieldFromFacts>: Meets<D> {
-    /// The command, sent with any key, is truthful in this context.
-    proof fn facts_are_true(self, key: Self::Key, command: D)
-        ensures
-            self.truthful(&Self::routed(key, command)),
     ;
 }
 

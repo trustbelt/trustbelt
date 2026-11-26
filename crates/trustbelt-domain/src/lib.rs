@@ -8,23 +8,24 @@
 //! `aggregate` holds aggregates and their events, `decider` commands and decisions, `process`
 //! aggregates that move towards an end, and `policy` what the policy of an event issues, a type
 //! and no trait: the policies of a context are its `reaction`. `context` is the whole bounded
-//! context as one state machine, with the command carried out as a chain.
-//! `table` and `work` carry a chain out in memory, `store` is the contract of storage and the
-//! command carried out against it, and `memory` the reference store. `text` and `list` are the two
-//! kinds of value a domain holds that are not numbers, choices or records: a text it stores and
-//! compares and never looks into, and a list with a closed set of operations proved here.
-//! `application` is what every application layer above a domain shares: a command sent by what
-//! its sender said, the answer to a request the same way, and one step of delivering the outbox.
+//! context as one state machine, with the command carried out as a chain. `table` and `work` carry
+//! a chain out in memory, and `reply` is what the actor of a command is told. `text` and `list`
+//! are the two kinds of value a domain holds that are not numbers, choices or records: a text it
+//! stores and compares and never looks into, and a list with a closed set of operations proved
+//! here.
+//!
+//! Only the domain is proved. The store, the outbox and its delivery, and the application that
+//! turns what someone sent into a command are plain Rust above it: `trustbelt-application` holds a
+//! skeleton of them, which calls `work` (`carry`, `checks`, `permits`, `awaiting`) and keeps its
+//! preconditions.
 
 pub mod aggregate;
-pub mod application;
 pub mod context;
 pub mod decider;
 pub mod list;
-pub mod memory;
 pub mod policy;
 pub mod process;
-pub mod store;
+pub mod reply;
 pub mod table;
 pub mod text;
 pub mod work;

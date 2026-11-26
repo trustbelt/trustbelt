@@ -4,19 +4,20 @@ use crate::given::{
     APPLICATION, ASK_KYC, OTHER, SYSTEM, TELL_APPLICANT, WAKE_ON, applied, apply, borrower,
     everything, today, waiting,
 };
-use lender_application::lending::Lending;
-use lender_application::systems::Answering;
-use lender_controller::{
+use lender_application::controller::{
     Answer, BureauSays, Controller, KycSays, Message, Party, TRIES, Told, delivered,
 };
+use lender_application::lending::Lending;
+use lender_application::systems::Answering;
 use lender_domain::application::aggregate::{Application, ApplicationEvent};
 use lender_domain::application::record_kyc::{RecordKyc, RecordKycEvent};
 use lender_domain::context::{Actor, DomainEvent, External};
 use lender_domain::facts::Kyc;
 use lender_domain::value_objects::{ApplicationId, Day, Days};
+use trustbelt_application::store::CommandId;
+use trustbelt_application::store::Place;
 use trustbelt_conformance::port::{Between, Misbehaving, Under};
-use trustbelt_domain::memory::Sent;
-use trustbelt_domain::store::{CommandId, Reply};
+use trustbelt_domain::reply::Reply;
 
 const ID: ApplicationId = ApplicationId(APPLICATION);
 
@@ -187,7 +188,7 @@ fn a_request_whose_answer_came_later_is_delivered_and_not_handed_to_the_outside_
     assert_eq!(later, Answer::Command(Told::Done));
     lender.lending.outside.kyc.next = Answering::Answered(Kyc::Verified);
     let journal = format!("{:?}", lender.store().journal);
-    let outbox = format!("{:?}", lender.store().outbox);
+    let outbox = lender.requests();
     assert_eq!(
         deliver(&mut lender),
         Answer::AlreadyAnswered { place: ASK_KYC }
@@ -199,7 +200,7 @@ fn a_request_whose_answer_came_later_is_delivered_and_not_handed_to_the_outside_
         "asked once, before the answer came"
     );
     assert_eq!(format!("{:?}", lender.store().journal), journal);
-    assert_eq!(format!("{:?}", lender.store().outbox), outbox);
+    assert_eq!(lender.requests(), outbox, "no request was written");
     assert_eq!(deliver(&mut lender), Answer::Taken { place: WAKE_ON });
     assert!(matches!(
         lender.store().held.applications.get(&ID),
@@ -244,7 +245,7 @@ fn an_answer_given_at_once_that_disagrees_with_one_that_came_in_between_changes_
         },
     );
     lending.store.between(Between {
-        under: Under::Answer(ASK_KYC),
+        under: Under::Answer(Place(ASK_KYC)),
         actor: Actor::System,
         routed: mismatch,
         tries: TRIES,
@@ -258,13 +259,13 @@ fn an_answer_given_at_once_that_disagrees_with_one_that_came_in_between_changes_
     );
     assert_eq!(lending.store.calm(), Some(Ok(Reply::Done)));
     let store = &lending.store.store;
-    assert_eq!(store.sent.get(1), Some(&Sent::Delivered));
+    assert!(store.delivered(Place(1)));
     // Only the answer that came in between was written: the reply kept is its own, and the
     // application is declined.
     assert_eq!(
         store
             .replies
-            .get(&CommandId::Answer(ASK_KYC))
+            .get(&CommandId::Answer(Place(ASK_KYC)))
             .map(|kept| kept.routed),
         Some(mismatch)
     );
@@ -354,10 +355,8 @@ fn an_answer_given_at_once_that_meets_a_conflict_leaves_the_request_pending_and_
             told: Told::TryAgain,
         }
     );
-    let marks = &lending.store.store.sent;
-    assert_ne!(
-        marks.get(1),
-        Some(&Sent::Delivered),
+    assert!(
+        !lending.store.store.delivered(Place(1)),
         "the request is still pending"
     );
     let journal = lending.store.store.journal.len();
@@ -373,7 +372,7 @@ fn an_answer_given_at_once_that_meets_a_conflict_leaves_the_request_pending_and_
             },
         }
     );
-    assert_eq!(lending.store.store.sent.get(1), Some(&Sent::Delivered));
+    assert!(lending.store.store.delivered(Place(1)));
     assert_eq!(lending.store.store.journal.len(), journal + 1);
     assert_eq!(
         lending.outside.kyc.asked,

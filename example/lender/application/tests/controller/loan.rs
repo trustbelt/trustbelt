@@ -5,9 +5,9 @@ use crate::given::{
     SYSTEM, TELL_APPLICANT, UNDERWRITER, WAKE_ON, apply, borrower, borrowing, deliver_all, lender,
     offered, register, registered, today, waiting,
 };
+use lender_application::controller::{Answer, BureauSays, Message, Party, Shown, Told, Verdict};
 use lender_application::said::Accepting;
 use lender_application::systems::Answering;
-use lender_controller::{Answer, BureauSays, Message, Party, Shown, Told, Verdict};
 use lender_domain::application::accept_offer::{AcceptOffer, AcceptOfferEvent};
 use lender_domain::application::aggregate::{Application, ApplicationEvent, DeclinedApplication};
 use lender_domain::application::apply::ApplyEvent;
@@ -26,8 +26,10 @@ use lender_domain::value_objects::{
     Account, ApplicationId, Day, DigestHalf, LoanId, Notice, Paise, PanDigest, PersonId, Score,
     Terms, Total, Turnover,
 };
-use trustbelt_domain::application::Said;
-use trustbelt_domain::store::{CommandId, Opened, Reply, Store};
+use trustbelt_application::application::Said;
+use trustbelt_application::store::Place;
+use trustbelt_application::store::{CommandId, Opened, Store};
+use trustbelt_domain::reply::Reply;
 
 const ID: ApplicationId = ApplicationId(APPLICATION);
 
@@ -36,7 +38,7 @@ const LOAN: LoanId = LoanId { application: ID };
 /// What a repayment repays: ten thousand rupees.
 const REPAID: u64 = 1_000_000;
 
-fn deliver(controller: &mut lender_controller::Controller) -> Answer {
+fn deliver(controller: &mut lender_application::controller::Controller) -> Answer {
     controller.handle(SYSTEM, Message::Deliver)
 }
 
@@ -58,13 +60,13 @@ fn a_loan_goes_from_registering_the_person_to_a_repayment_step_by_step() {
     // The system registers the person: nothing is asked of the outside.
     let registered = lender.handle(SYSTEM, register(REGISTERING, PERSON, PAN));
     assert_eq!(registered, Answer::Command(Told::Done));
-    assert!(lender.store().outbox.is_empty());
+    assert!(lender.requests().is_empty());
 
     // They apply on day 100, and are told the application waits for the KYC provider until 107.
     let applied = lender.handle(borrower(PERSON), apply(APPLYING, APPLICATION, PERSON));
     assert_eq!(applied, waiting(APPLICATION, Party::KycProvider, KYC_DUE));
     assert_eq!(
-        lender.store().outbox,
+        lender.requests(),
         vec![
             Request::TellApplicant(ID, Notice::ApplicationReceived),
             Request::AskKyc(ID),
@@ -115,7 +117,10 @@ fn a_loan_goes_from_registering_the_person_to_a_repayment_step_by_step() {
     );
     assert_eq!(lender.lending.outside.kyc.asked, vec![(ASK_KYC, ID)]);
     assert!(lender.delivered(ASK_KYC));
-    let answer = lender.store().replies.get(&CommandId::Answer(ASK_KYC));
+    let answer = lender
+        .store()
+        .replies
+        .get(&CommandId::Answer(Place(ASK_KYC)));
     assert_eq!(
         answer.map(|kept| (kept.actor, kept.reply)),
         Some((
@@ -124,7 +129,7 @@ fn a_loan_goes_from_registering_the_person_to_a_repayment_step_by_step() {
         ))
     );
     assert_eq!(
-        lender.store().outbox[3..],
+        lender.requests()[3..],
         [Request::AskBureau(ID), Request::WakeOn(ID, Day(103))]
     );
     assert_eq!(
@@ -162,7 +167,7 @@ fn a_loan_goes_from_registering_the_person_to_a_repayment_step_by_step() {
     );
     assert_eq!(scored, waiting(APPLICATION, Party::Applicant, 109));
     assert_eq!(
-        lender.store().outbox[5..],
+        lender.requests()[5..],
         [
             Request::TellApplicant(ID, Notice::OfferMade),
             Request::WakeOn(ID, Day(109)),
@@ -232,7 +237,7 @@ fn a_loan_goes_from_registering_the_person_to_a_repayment_step_by_step() {
         }
     );
     assert_eq!(
-        lender.store().outbox[7..],
+        lender.requests()[7..],
         [
             Request::PayOut(LOAN, Paise(ASKED)),
             Request::TellBorrower(LOAN, Notice::LoanOpened),
@@ -354,14 +359,14 @@ fn a_loan_goes_from_registering_the_person_to_a_repayment_step_by_step() {
         ]
     );
     assert_eq!(
-        lender.store().replies.keys(),
+        lender.store().replies.keys().copied().collect::<Vec<_>>(),
         vec![
             CommandId::Sent(REGISTERING),
             CommandId::Sent(APPLYING),
-            CommandId::Answer(ASK_KYC),
-            CommandId::Answer(3),
             CommandId::Sent(ACCEPTING),
             CommandId::Sent(REPAYING),
+            CommandId::Answer(Place(ASK_KYC)),
+            CommandId::Answer(Place(3)),
         ]
     );
     assert!((0..10).all(|place| lender.delivered(place)));
@@ -388,9 +393,9 @@ fn repaying_all_that_is_owed_closes_the_loan_and_the_borrower_is_told_twice() {
             owed: Paise(0),
         }))
     );
-    let sent = lender.store().outbox.len();
+    let sent = lender.requests().len();
     assert_eq!(
-        lender.store().outbox[sent - 2..],
+        lender.requests()[sent - 2..],
         [
             Request::TellBorrower(LOAN, Notice::RepaymentReceived),
             Request::TellBorrower(LOAN, Notice::LoanClosed),
@@ -402,7 +407,7 @@ fn repaying_all_that_is_owed_closes_the_loan_and_the_borrower_is_told_twice() {
 fn repaying_more_than_is_owed_is_rejected_and_nothing_changes() {
     let mut lender = borrowing();
     let journal = lender.store().journal.len();
-    let outbox = lender.store().outbox.len();
+    let outbox = lender.requests().len();
     let book = lender.store().held.book;
     let repaid = lender.handle(
         borrower(PERSON),
@@ -416,7 +421,7 @@ fn repaying_more_than_is_owed_is_rejected_and_nothing_changes() {
     assert_eq!(repaid, Answer::Command(Told::Rejected));
     // The rejection is kept under its identifier, and nothing else changed.
     assert_eq!(lender.store().journal.len(), journal);
-    assert_eq!(lender.store().outbox.len(), outbox);
+    assert_eq!(lender.requests().len(), outbox);
     assert_eq!(lender.store().held.book, book);
     assert_eq!(
         lender
@@ -443,7 +448,7 @@ fn a_borrower_with_an_open_loan_who_accepts_another_offer_is_rejected() {
     let mut lender = borrowing();
     offered(&mut lender, 5, 20);
     let journal = lender.store().journal.len();
-    let outbox = lender.store().outbox.len();
+    let outbox = lender.requests().len();
     let accepted = lender.handle(
         borrower(PERSON),
         Message::AcceptOffer {
@@ -470,7 +475,7 @@ fn a_borrower_with_an_open_loan_who_accepts_another_offer_is_rejected() {
         "{kept:?}"
     );
     assert_eq!(lender.store().journal.len(), journal);
-    assert_eq!(lender.store().outbox.len(), outbox);
+    assert_eq!(lender.requests().len(), outbox);
     assert_eq!(lender.store().held.loans.keys(), vec![LOAN]);
     assert!(matches!(
         lender.store().held.applications.get(&ApplicationId(20)),
@@ -560,7 +565,7 @@ fn a_middling_score_goes_to_an_underwriter_who_approves_it() {
         }),
         "{steps:?}"
     );
-    assert_eq!(lender.store().outbox[5], Request::AskUnderwriter(ID));
+    assert_eq!(lender.requests()[5], Request::AskUnderwriter(ID));
     assert!(lender.delivered(5));
     let decided = lender.handle(
         UNDERWRITER,

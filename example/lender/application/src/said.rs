@@ -4,10 +4,8 @@
 //! Each command has a struct here: its key, the fields its sender chose, and the fields read of the
 //! world, but never a fact, which the unit of work reads. `says` compares the key and the sender's
 //! fields alone, so a command sent again on another day is the same command and gets the reply it
-//! got the first time; `completes` compares the fields read of the world too, whatever the facts
-//! hold (`FieldsFromFacts::sent_alike`, where the command has a fact); `complete` reads the facts
-//! on the unit of work (`ReadsFacts::read_facts`, which `bounded_context!` writes), and a command
-//! with no fact is complete as it is said.
+//! got the first time; `complete` reads the facts on the unit of work (`ReadsFacts::read_facts`,
+//! which `bounded_context!` writes), and a command with no fact is complete as it is said.
 //!
 //! | Command | The sender says | Read of the world | Facts, read |
 //! |---|---|---|---|
@@ -30,8 +28,6 @@ use lender_domain::application::decide::Decide;
 use lender_domain::application::expire::Expire;
 use lender_domain::application::record_kyc::RecordKyc;
 use lender_domain::application::record_score::RecordScore;
-#[cfg(verus_only)]
-use lender_domain::context::Request;
 use lender_domain::context::{External, Lender};
 use lender_domain::facts::{BookRoom, Bureau, Decision, Kyc, OpenLoans, PanUse};
 use lender_domain::ledger::Adjust;
@@ -40,13 +36,8 @@ use lender_domain::person::Register;
 use lender_domain::value_objects::{
     Adjustment, ApplicationId, Day, Days, LoanId, Paise, PanDigest, PersonId, Score, StaffId,
 };
-use trustbelt_domain::application::Said;
-#[cfg(verus_only)]
-use trustbelt_domain::decider::FieldsFromFacts;
+use trustbelt_application::application::Said;
 use trustbelt_domain::work::{ReadsFacts, Working};
-use vstd::prelude::*;
-
-verus! {
 
 /// What the system says when it registers a person: who, and the digest of their PAN. Whether
 /// the PAN is taken is a fact.
@@ -57,58 +48,28 @@ pub struct Registering {
 }
 
 impl Registering {
-    /// The command as it was said, with nothing read: whether the PAN is taken is as it comes
-    /// (`Free`) until the unit of work reads it.
-    pub open spec fn as_said(&self) -> Register {
-        Register { pan: self.pan, taken: PanUse::Free }
-    }
-
-    /// `as_said`, as code.
-    fn said(&self) -> (command: Register)
-        ensures
-            command == self.as_said(),
-    {
-        Register { pan: self.pan, taken: PanUse::Free }
+    /// The command as it was said: whether the PAN is taken is as it comes (`Free`) until the unit
+    /// of work reads it.
+    fn said(&self) -> Register {
+        Register {
+            pan: self.pan,
+            taken: PanUse::Free,
+        }
     }
 }
 
 impl<W: Working<Context = Lender> + ReadsFacts<Register>> Said<W> for Registering {
-    open spec fn says(&self, routed: External) -> bool {
-        routed matches External::Register(person, command) && person == self.person && command.pan
-            == self.pan
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::Register(person, command)
+            if person == self.person && command.pan == self.pan)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed matches External::Register(person, command) && person == self.person
-            && command.sent_alike(self.as_said())
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::Register(person, command) => person == self.person && command.pan == self.pan,
-            External::Apply(..)
-            | External::RecordKyc(..)
-            | External::RecordScore(..)
-            | External::Decide(..)
-            | External::AcceptOffer(..)
-            | External::Expire(..)
-            | External::Repay(..)
-            | External::Adjust(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         External::Register(self.person, self.said())
     }
 
-    fn complete(&self, working: &mut W) -> (routed: External) {
+    fn complete(&self, working: &mut W) -> External {
         External::Register(self.person, working.read_facts(&self.person, self.said()))
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
     }
 }
 
@@ -125,43 +86,14 @@ pub struct Applying {
 }
 
 impl<W: Working<Context = Lender>> Said<W> for Applying {
-    open spec fn says(&self, routed: External) -> bool {
-        routed matches External::Apply(application, command) && application == self.application
-            && command.applicant == self.applicant && command.asked == self.asked
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::Apply(application, command)
+            if application == self.application
+                && command.applicant == self.applicant
+                && command.asked == self.asked)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed == External::Apply(
-            self.application,
-            Apply {
-                applicant: self.applicant,
-                asked: self.asked,
-                maximum: self.maximum,
-                today: self.today,
-                wait: self.wait,
-            },
-        )
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::Apply(application, command) => application == self.application
-                && command.applicant == self.applicant && command.asked == self.asked,
-            External::Register(..)
-            | External::RecordKyc(..)
-            | External::RecordScore(..)
-            | External::Decide(..)
-            | External::AcceptOffer(..)
-            | External::Expire(..)
-            | External::Repay(..)
-            | External::Adjust(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         External::Apply(
             self.application,
             Apply {
@@ -174,11 +106,8 @@ impl<W: Working<Context = Lender>> Said<W> for Applying {
         )
     }
 
-    fn complete(&self, _working: &mut W) -> (routed: External) {
-        <Applying as Said<W>>::unread(self)
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
+    fn complete(&self, _working: &mut W) -> External {
+        <Self as Said<W>>::unread(self)
     }
 }
 
@@ -193,53 +122,29 @@ pub struct RecordingKyc {
 }
 
 impl<W: Working<Context = Lender>> Said<W> for RecordingKyc {
-    open spec fn says(&self, routed: External) -> bool {
-        routed matches External::RecordKyc(application, command) && application == self.application
-            && command.answer == self.answer
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::RecordKyc(application, command)
+            if application == self.application && command.answer == self.answer)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed == External::RecordKyc(
-            self.application,
-            RecordKyc { answer: self.answer, today: self.today, wait: self.wait },
-        )
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::RecordKyc(application, command) => application == self.application
-                && command.answer == self.answer,
-            External::Register(..)
-            | External::Apply(..)
-            | External::RecordScore(..)
-            | External::Decide(..)
-            | External::AcceptOffer(..)
-            | External::Expire(..)
-            | External::Repay(..)
-            | External::Adjust(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         External::RecordKyc(
             self.application,
-            RecordKyc { answer: self.answer, today: self.today, wait: self.wait },
+            RecordKyc {
+                answer: self.answer,
+                today: self.today,
+                wait: self.wait,
+            },
         )
     }
 
-    fn complete(&self, _working: &mut W) -> (routed: External) {
-        <RecordingKyc as Said<W>>::unread(self)
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
+    fn complete(&self, _working: &mut W) -> External {
+        <Self as Said<W>>::unread(self)
     }
 }
 
-/// What the credit bureau says of the applicant of an application: its answer; with the two
-/// thresholds of the score, the day, and how long the next party has, read of the world.
+/// What the credit bureau says of the applicant of an application: its answer; with the scores
+/// the lender offers and refers from, the day, and how long the next party has, read of the world.
 #[derive(Clone, Copy, Debug)]
 pub struct RecordingScore {
     pub application: ApplicationId,
@@ -251,43 +156,12 @@ pub struct RecordingScore {
 }
 
 impl<W: Working<Context = Lender>> Said<W> for RecordingScore {
-    open spec fn says(&self, routed: External) -> bool {
-        routed matches External::RecordScore(application, command) && application
-            == self.application && command.answer == self.answer
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::RecordScore(application, command)
+            if application == self.application && command.answer == self.answer)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed == External::RecordScore(
-            self.application,
-            RecordScore {
-                answer: self.answer,
-                offer_from: self.offer_from,
-                refer_from: self.refer_from,
-                today: self.today,
-                wait: self.wait,
-            },
-        )
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::RecordScore(application, command) => application == self.application
-                && command.answer == self.answer,
-            External::Register(..)
-            | External::Apply(..)
-            | External::RecordKyc(..)
-            | External::Decide(..)
-            | External::AcceptOffer(..)
-            | External::Expire(..)
-            | External::Repay(..)
-            | External::Adjust(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         External::RecordScore(
             self.application,
             RecordScore {
@@ -300,16 +174,13 @@ impl<W: Working<Context = Lender>> Said<W> for RecordingScore {
         )
     }
 
-    fn complete(&self, _working: &mut W) -> (routed: External) {
-        <RecordingScore as Said<W>>::unread(self)
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
+    fn complete(&self, _working: &mut W) -> External {
+        <Self as Said<W>>::unread(self)
     }
 }
 
-/// What an underwriter says of an application: who decides, and the decision; with the day, and
-/// how long the applicant has to accept an offer, read of the world.
+/// What an underwriter says when they decide an application: who decides, and what; with the day,
+/// and how long the applicant has to accept an offer, read of the world.
 #[derive(Clone, Copy, Debug)]
 pub struct Deciding {
     pub application: ApplicationId,
@@ -320,48 +191,27 @@ pub struct Deciding {
 }
 
 impl<W: Working<Context = Lender>> Said<W> for Deciding {
-    open spec fn says(&self, routed: External) -> bool {
-        routed matches External::Decide(application, command) && application == self.application
-            && command.by == self.by && command.decision == self.decision
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::Decide(application, command)
+            if application == self.application
+                && command.by == self.by
+                && command.decision == self.decision)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed == External::Decide(
-            self.application,
-            Decide { by: self.by, decision: self.decision, today: self.today, wait: self.wait },
-        )
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::Decide(application, command) => application == self.application && command.by
-                == self.by && command.decision == self.decision,
-            External::Register(..)
-            | External::Apply(..)
-            | External::RecordKyc(..)
-            | External::RecordScore(..)
-            | External::AcceptOffer(..)
-            | External::Expire(..)
-            | External::Repay(..)
-            | External::Adjust(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         External::Decide(
             self.application,
-            Decide { by: self.by, decision: self.decision, today: self.today, wait: self.wait },
+            Decide {
+                by: self.by,
+                decision: self.decision,
+                today: self.today,
+                wait: self.wait,
+            },
         )
     }
 
-    fn complete(&self, _working: &mut W) -> (routed: External) {
-        <Deciding as Said<W>>::unread(self)
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
+    fn complete(&self, _working: &mut W) -> External {
+        <Self as Said<W>>::unread(self)
     }
 }
 
@@ -376,23 +226,9 @@ pub struct Accepting {
 }
 
 impl Accepting {
-    /// The command as it was said, with nothing read: whether the borrower has a loan open and
-    /// whether the book has room are as they come (`HasNone`, `HasRoom`) until the unit of work
-    /// reads them.
-    pub open spec fn as_said(&self) -> AcceptOffer {
-        AcceptOffer {
-            by: self.by,
-            today: self.today,
-            open_loans: OpenLoans::HasNone,
-            room: BookRoom::HasRoom,
-        }
-    }
-
-    /// `as_said`, as code.
-    fn said(&self) -> (command: AcceptOffer)
-        ensures
-            command == self.as_said(),
-    {
+    /// The command as it was said: whether the borrower has a loan open and whether the book has
+    /// room are as they come (`HasNone`, `HasRoom`) until the unit of work reads them.
+    fn said(&self) -> AcceptOffer {
         AcceptOffer {
             by: self.by,
             today: self.today,
@@ -403,48 +239,25 @@ impl Accepting {
 }
 
 impl<W: Working<Context = Lender> + ReadsFacts<AcceptOffer>> Said<W> for Accepting {
-    open spec fn says(&self, routed: External) -> bool {
-        routed matches External::AcceptOffer(application, command) && application
-            == self.application && command.by == self.by
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::AcceptOffer(application, command)
+            if application == self.application && command.by == self.by)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed matches External::AcceptOffer(application, command) && application
-            == self.application && command.sent_alike(self.as_said())
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::AcceptOffer(application, command) => application == self.application
-                && command.by == self.by,
-            External::Register(..)
-            | External::Apply(..)
-            | External::RecordKyc(..)
-            | External::RecordScore(..)
-            | External::Decide(..)
-            | External::Expire(..)
-            | External::Repay(..)
-            | External::Adjust(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         External::AcceptOffer(self.application, self.said())
     }
 
-    fn complete(&self, working: &mut W) -> (routed: External) {
-        External::AcceptOffer(self.application, working.read_facts(&self.application, self.said()))
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
+    fn complete(&self, working: &mut W) -> External {
+        External::AcceptOffer(
+            self.application,
+            working.read_facts(&self.application, self.said()),
+        )
     }
 }
 
-/// What the clock says when it wakes an application: nothing but which; with the day, read of the
-/// world.
+/// What the clock says when it wakes an application: nothing but which application, from its
+/// request; with the day, read of the world.
 #[derive(Clone, Copy, Debug)]
 pub struct Expiring {
     pub application: ApplicationId,
@@ -452,40 +265,16 @@ pub struct Expiring {
 }
 
 impl<W: Working<Context = Lender>> Said<W> for Expiring {
-    open spec fn says(&self, routed: External) -> bool {
-        routed matches External::Expire(application, ..) && application == self.application
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::Expire(application, _) if application == self.application)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed == External::Expire(self.application, Expire { today: self.today })
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::Expire(application, ..) => application == self.application,
-            External::Register(..)
-            | External::Apply(..)
-            | External::RecordKyc(..)
-            | External::RecordScore(..)
-            | External::Decide(..)
-            | External::AcceptOffer(..)
-            | External::Repay(..)
-            | External::Adjust(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         External::Expire(self.application, Expire { today: self.today })
     }
 
-    fn complete(&self, _working: &mut W) -> (routed: External) {
-        <Expiring as Said<W>>::unread(self)
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
+    fn complete(&self, _working: &mut W) -> External {
+        <Self as Said<W>>::unread(self)
     }
 }
 
@@ -499,60 +288,29 @@ pub struct Repaying {
 }
 
 impl Repaying {
-    /// The command as it was said, with nothing read: whether the book has room is as it comes
-    /// (`HasRoom`) until the unit of work reads it.
-    pub open spec fn as_said(&self) -> Repay {
-        Repay { by: self.by, amount: self.amount, room: BookRoom::HasRoom }
-    }
-
-    /// `as_said`, as code.
-    fn said(&self) -> (command: Repay)
-        ensures
-            command == self.as_said(),
-    {
-        Repay { by: self.by, amount: self.amount, room: BookRoom::HasRoom }
+    /// The command as it was said: whether the book has room is as it comes (`HasRoom`) until the
+    /// unit of work reads it.
+    fn said(&self) -> Repay {
+        Repay {
+            by: self.by,
+            amount: self.amount,
+            room: BookRoom::HasRoom,
+        }
     }
 }
 
 impl<W: Working<Context = Lender> + ReadsFacts<Repay>> Said<W> for Repaying {
-    open spec fn says(&self, routed: External) -> bool {
-        routed matches External::Repay(loan, command) && loan == self.loan && command.by == self.by
-            && command.amount == self.amount
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::Repay(loan, command)
+            if loan == self.loan && command.by == self.by && command.amount == self.amount)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed matches External::Repay(loan, command) && loan == self.loan && command.sent_alike(
-            self.as_said(),
-        )
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::Repay(loan, command) => loan == self.loan && command.by == self.by
-                && command.amount == self.amount,
-            External::Register(..)
-            | External::Apply(..)
-            | External::RecordKyc(..)
-            | External::RecordScore(..)
-            | External::Decide(..)
-            | External::AcceptOffer(..)
-            | External::Expire(..)
-            | External::Adjust(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         External::Repay(self.loan, self.said())
     }
 
-    fn complete(&self, working: &mut W) -> (routed: External) {
+    fn complete(&self, working: &mut W) -> External {
         External::Repay(self.loan, working.read_facts(&self.loan, self.said()))
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
     }
 }
 
@@ -566,45 +324,23 @@ pub struct Adjusting {
 }
 
 impl<W: Working<Context = Lender>> Said<W> for Adjusting {
-    open spec fn says(&self, routed: External) -> bool {
-        routed == External::Adjust(
-            Adjust { by: self.by, adjustment: self.adjustment, amount: self.amount },
-        )
+    fn says(&self, routed: &External) -> bool {
+        matches!(*routed, External::Adjust(command)
+            if command.by == self.by
+                && command.adjustment == self.adjustment
+                && command.amount == self.amount)
     }
 
-    open spec fn completes(&self, routed: External) -> bool {
-        routed == External::Adjust(
-            Adjust { by: self.by, adjustment: self.adjustment, amount: self.amount },
-        )
+    fn unread(&self) -> External {
+        External::Adjust(Adjust {
+            by: self.by,
+            adjustment: self.adjustment,
+            amount: self.amount,
+        })
     }
 
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        match *routed {
-            External::Adjust(command) => command.by == self.by && command.adjustment
-                == self.adjustment && command.amount == self.amount,
-            External::Register(..)
-            | External::Apply(..)
-            | External::RecordKyc(..)
-            | External::RecordScore(..)
-            | External::Decide(..)
-            | External::AcceptOffer(..)
-            | External::Expire(..)
-            | External::Repay(..) => false,
-        }
-    }
-
-    fn unread(&self) -> (routed: External) {
-        External::Adjust(Adjust { by: self.by, adjustment: self.adjustment, amount: self.amount })
-    }
-
-    fn complete(&self, _working: &mut W) -> (routed: External) {
-        <Adjusting as Said<W>>::unread(self)
-    }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
+    fn complete(&self, _working: &mut W) -> External {
+        <Self as Said<W>>::unread(self)
     }
 }
 
@@ -617,53 +353,24 @@ pub enum AnsweredAtOnce {
 }
 
 impl<W: Working<Context = Lender>> Said<W> for AnsweredAtOnce {
-    open spec fn says(&self, routed: External) -> bool {
-        match *self {
-            AnsweredAtOnce::Kyc(said) => <RecordingKyc as Said<W>>::says(&said, routed),
-            AnsweredAtOnce::Score(said) => <RecordingScore as Said<W>>::says(&said, routed),
-        }
-    }
-
-    open spec fn completes(&self, routed: External) -> bool {
-        match *self {
-            AnsweredAtOnce::Kyc(said) => <RecordingKyc as Said<W>>::completes(&said, routed),
-            AnsweredAtOnce::Score(said) => <RecordingScore as Said<W>>::completes(&said, routed),
-        }
-    }
-
-    proof fn completion_says(&self, routed: External) {
-        match *self {
-            AnsweredAtOnce::Kyc(said) => <RecordingKyc as Said<W>>::completion_says(&said, routed),
-            AnsweredAtOnce::Score(said) => <RecordingScore as Said<W>>::completion_says(
-                &said,
-                routed,
-            ),
-        }
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
+    fn says(&self, routed: &External) -> bool {
         match self {
-            AnsweredAtOnce::Kyc(said) => <RecordingKyc as Said<W>>::said_in(said, routed),
-            AnsweredAtOnce::Score(said) => <RecordingScore as Said<W>>::said_in(said, routed),
+            AnsweredAtOnce::Kyc(said) => <RecordingKyc as Said<W>>::says(said, routed),
+            AnsweredAtOnce::Score(said) => <RecordingScore as Said<W>>::says(said, routed),
         }
     }
 
-    fn unread(&self) -> (routed: External) {
+    fn unread(&self) -> External {
         match self {
             AnsweredAtOnce::Kyc(said) => <RecordingKyc as Said<W>>::unread(said),
             AnsweredAtOnce::Score(said) => <RecordingScore as Said<W>>::unread(said),
         }
     }
 
-    fn complete(&self, working: &mut W) -> (routed: External) {
+    fn complete(&self, working: &mut W) -> External {
         match self {
             AnsweredAtOnce::Kyc(said) => <RecordingKyc as Said<W>>::complete(said, working),
             AnsweredAtOnce::Score(said) => <RecordingScore as Said<W>>::complete(said, working),
         }
     }
-
-    proof fn completions_answer_alike(&self, first: External, second: External, request: Request) {
-    }
 }
-
-} // verus!

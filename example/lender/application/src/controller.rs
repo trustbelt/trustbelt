@@ -3,9 +3,9 @@
 //! An adapter is what stands between the world and the application: it takes something from the
 //! outside in its own form (a request over a network, a line typed at a command line, a message
 //! taken off a queue), establishes who sent it, calls one method of the application
-//! (`lender_application::lending::Lending`) with values of the domain, and turns whatever comes
+//! (`crate::lending::Lending`) with values of the domain, and turns whatever comes
 //! back into something the outside understands. It decides nothing: what happens is the domain's,
-//! and what may be retried, refused or waited for is the frame's.
+//! and what may be retried, refused or waited for is the application's.
 //!
 //! This one stands in for a real adapter, which is not this repository's to write. It takes a
 //! `Message` and a `Sender` in plain data, as an adapter gets them, and gives an `Answer` in plain
@@ -14,7 +14,7 @@
 //! application and sees what it did.
 //!
 //! The point of the crate is `told`, `delivered` and `shown`: every outcome the domain and the
-//! frame can give, matched by name with no wildcard arm, so that a new outcome fails the build
+//! application can give, matched by name with no wildcard arm, so that a new outcome fails the build
 //! here and not in front of a borrower.
 //!
 //! | Outcome | The sender is told |
@@ -37,26 +37,28 @@
 //! | `Delivery::NotNow { place }` | `Answer::NotTakenNow { place }` |
 //! | `Delivery::Taken { place }` | `Answer::Taken { place }` |
 //! | `Delivery::Answered { place, outcome }` | `Answer::AnsweredAtOnce { place, told }`, `told` as above |
+//! | `Delivery::Sent { place, outcome }` | `Answer::SentLater { place, told }`, `told` as above |
 //! | a request given up | `Answer::GivenUp { place }` |
 //! | `Some(ApplicationView::..)` | `Answer::Shown(Shown::..)` |
 //! | `None` | `Answer::NotShown` |
 
-use lender_application::lending::Lending;
-use lender_application::outside::LenderOutside;
-use lender_application::reads::{ApplicationView, Reviewer};
-use lender_application::systems::{
+use crate::lending::Lending;
+use crate::outside::LenderOutside;
+use crate::reads::{ApplicationView, Reviewer};
+use crate::systems::{
     Answering, BureauInMemory, ClockInMemory, KycInMemory, NoticesInMemory, PaymentsInMemory,
     Taking,
 };
-use lender_application::world::WorldInMemory;
-use lender_domain::context::{Actor, Awaited, LenderInMemory, LenderWorking, Rejection};
+use crate::world::WorldInMemory;
+use lender_domain::context::{Actor, Awaited, LenderInMemory, LenderWorking, Rejection, Request};
 use lender_domain::facts::{Bureau, Decision, Kyc};
 use lender_domain::value_objects::{
     Adjustment, ApplicationId, DigestHalf, LoanId, Paise, PanDigest, PersonId, Score, StaffId,
 };
-use trustbelt_domain::application::Delivery;
-use trustbelt_domain::memory::{Memory, Sent};
-use trustbelt_domain::store::{Reply, Tries, Unavailable};
+use trustbelt_application::application::Delivery;
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::{Outgoing, Place, Tries, Unavailable};
+use trustbelt_domain::reply::Reply;
 
 /// The reference store, over the lender's context held whole in memory.
 pub type Store = Memory<LenderWorking<LenderInMemory>>;
@@ -72,7 +74,7 @@ pub type InMemory = Lending<
     PaymentsInMemory,
 >;
 
-/// What the frame gives a command or an answer: the reply of the domain, or why it was not
+/// What the application gives a command or an answer: the reply of the domain, or why it was not
 /// carried out.
 pub type Outcome = Result<Reply<Rejection, Awaited>, Unavailable>;
 
@@ -221,9 +223,9 @@ pub enum Told {
     /// This sender may not send it; nothing was written.
     Forbidden,
     /// What it carries of the lender is not true of what is stored; nothing was written. Never
-    /// told through the application: the frame reads the facts on the unit of work it carries the
-    /// command out on, so they are true of it. The frame's type has it, for a command sent whole
-    /// (`store::execute`).
+    /// told through the application: the application reads the facts on the unit of work it carries the
+    /// command out on, so they are true of it. The type has it, for a command sent whole
+    /// (`trustbelt_application::store::execute`).
     FactsUntrue,
     /// The identifier already names another message, or the same one from another sender.
     /// Nothing was written; a new message takes a new identifier.
@@ -281,6 +283,9 @@ pub enum Answer {
     /// before it (`Told::IdentifierReused`, and nothing of this one was written). It is pending
     /// otherwise, and the next step hands it over again.
     AnsweredAtOnce { place: u64, told: Told },
+    /// The command the lender put off at `place` was sent, and came to `told`. The lender puts
+    /// nothing off today; the case is named so that one put off is told when it comes.
+    SentLater { place: u64, told: Told },
     /// The request at `place` is marked delivered though nothing answered it.
     GivenUp { place: u64 },
     /// What the sender is shown of the application.
@@ -339,12 +344,21 @@ impl Controller {
         &self.lending.store
     }
 
-    /// Whether the request at `place` of the outbox was delivered.
+    /// The requests of the outbox, in the order the store gave their places.
+    pub fn requests(&self) -> Vec<Request> {
+        self.store()
+            .outbox
+            .iter()
+            .filter_map(|entry| match entry.outgoing {
+                Outgoing::Request(request) => Some(request),
+                Outgoing::Later(..) => None,
+            })
+            .collect()
+    }
+
+    /// Whether the entry at `place` of the outbox was delivered.
     pub fn delivered(&self, place: u64) -> bool {
-        let store = self.store();
-        usize::try_from(place).is_ok_and(|place| {
-            place < store.outbox.len() && store.sent.get(place) == Some(&Sent::Delivered)
-        })
+        self.store().delivered(Place(place))
     }
 
     /// Takes a message from a sender, calls the application, and says what came of it.
@@ -425,17 +439,17 @@ impl Controller {
                 Paise(amount),
             ))),
             Message::KycAnswered { place, answer } => {
-                Answer::Command(told(lending.kyc_answered(place, actor, kyc(answer))))
+                Answer::Command(told(lending.kyc_answered(Place(place), actor, kyc(answer))))
             }
-            Message::BureauAnswered { place, answer } => {
-                Answer::Command(told(lending.bureau_answered(place, actor, bureau(answer))))
-            }
-            Message::Woken { place } => Answer::Command(told(lending.woken(place, actor))),
+            Message::BureauAnswered { place, answer } => Answer::Command(told(
+                lending.bureau_answered(Place(place), actor, bureau(answer)),
+            )),
+            Message::Woken { place } => Answer::Command(told(lending.woken(Place(place), actor))),
             // Delivery and giving a request up take no actor: the application does them for
             // itself. A real adapter lets only the lender's own workers and operators send them.
             Message::Deliver => delivered(lending.deliver()),
             Message::GiveUp { place } => {
-                lending.give_up(place);
+                lending.give_up(Place(place));
                 Answer::GivenUp { place }
             }
             Message::ApplicationOf { application } => {
@@ -487,7 +501,7 @@ fn bureau(answer: BureauSays) -> Bureau {
 }
 
 /// What the sender of a command, or of an answer, is told of its outcome: every reply of the
-/// domain and every failure of the frame, by name.
+/// domain and every failure of the application, by name.
 pub fn told(outcome: Outcome) -> Told {
     match outcome {
         Ok(Reply::Done) => Told::Done,
@@ -522,11 +536,15 @@ fn waiting(awaited: Awaited) -> Told {
 pub fn delivered(delivery: Delivery<Reply<Rejection, Awaited>>) -> Answer {
     match delivery {
         Delivery::Idle => Answer::NothingPending,
-        Delivery::AlreadyAnswered { place } => Answer::AlreadyAnswered { place },
-        Delivery::NotNow { place } => Answer::NotTakenNow { place },
-        Delivery::Taken { place } => Answer::Taken { place },
+        Delivery::AlreadyAnswered { place } => Answer::AlreadyAnswered { place: place.0 },
+        Delivery::NotNow { place } => Answer::NotTakenNow { place: place.0 },
+        Delivery::Taken { place } => Answer::Taken { place: place.0 },
         Delivery::Answered { place, outcome } => Answer::AnsweredAtOnce {
-            place,
+            place: place.0,
+            told: told(outcome),
+        },
+        Delivery::Sent { place, outcome } => Answer::SentLater {
+            place: place.0,
             told: told(outcome),
         },
     }

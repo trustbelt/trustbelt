@@ -87,7 +87,7 @@ bounded_context! {
         AskBureau(ApplicationId), answered by RecordScore;
         /// Put the application in an underwriter's queue.
         AskUnderwriter(ApplicationId), answered by Decide;
-        /// Wake the application on this day, to expire it if it still waits.
+        /// Wake the application on this day, its due day: it expires then if it still waits.
         WakeOn(ApplicationId, Day), answered by Expire;
         /// Tell the applicant of an application.
         TellApplicant(ApplicationId, Notice), answered by AcceptOffer;

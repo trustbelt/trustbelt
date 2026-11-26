@@ -60,7 +60,7 @@ What the lender asks of the outside, and the external commands that answer each 
 | Ask kyc | Ask the KYC provider to check the applicant's documents. | `ApplicationId` | Record kyc |
 | Ask bureau | Ask the credit bureau for the applicant's score. | `ApplicationId` | Record score |
 | Ask underwriter | Put the application in an underwriter's queue. | `ApplicationId` | Decide |
-| Wake on | Wake the application on this day, to expire it if it still waits. | `ApplicationId`, `Day` | Expire |
+| Wake on | Wake the application on this day, its due day: it expires then if it still waits. | `ApplicationId`, `Day` | Expire |
 | Tell applicant | Tell the applicant of an application. | `ApplicationId`, `Notice` | Accept offer |
 | Pay out | Pay the principal out to the borrower's bank account. | `LoanId`, `Paise` | nothing |
 | Tell borrower | Tell the borrower of a loan. | `LoanId`, `Notice` | nothing |

@@ -158,8 +158,9 @@ pub trait Working: Sized {
 /// and the command whole, whatever its fields `from facts` hold, and gives the command `sent_alike`
 /// the one given, whose facts are true of the context the store showed when this unit of work was
 /// opened. A command whose every field is the sender's has nothing to read, and no implementation.
-/// `execute` still checks what it is given: where another writer changed the context between the
-/// reading and the command, the command is answered `Untrue`, and the application reads again.
+/// Whoever carries the command out still checks what it is given (`checks`): where another writer
+/// changed the context between the reading and the command, the command is untrue, and the
+/// application reads again.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` reads no facts of `{D}`",
     note = "`bounded_context!` writes `ReadsFacts` for the working set of its context, `<Context>Working<R>`, for each `external` command whose row states a fact (`facts: (command.card_use == CardUse::Taken) == members.any(..)`); a command of `facts: none` has every field from its sender, and is sent as it is"
@@ -208,6 +209,29 @@ pub trait Over: Working {
     fn written(self) -> (port: Self::Port)
         ensures
             Self::shows(&port) == self.view(),
+    ;
+}
+
+/// A working set over the port that holds its whole bounded context in memory, the port
+/// `bounded_context!` writes beside the context's port (`ShopInMemory`, which answers each named
+/// method from the whole context it holds, each proved against its `ensures`), with `Whole` for
+/// the working set over it. The reference store of `trustbelt-application` holds a context so.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a working set over the port that holds its context in memory",
+    note = "`bounded_context!` writes `<Context>InMemory`, the port that holds the whole context in memory, and `Whole` for `<Context>Working<<Context>InMemory>` (the shop's `ShopWorking<ShopInMemory>`); use that type"
+)]
+pub trait Whole: Over {
+    /// A port that holds the bounded context before anything happened.
+    fn initial() -> (port: Self::Port)
+        ensures
+            Self::shows(&port) == <Self::Context as BoundedContext>::initial(),
+    ;
+
+    /// A copy of the context a port holds: what a store in memory hands a unit of work, so that
+    /// it keeps its own until the unit of work is written.
+    fn copied(port: &Self::Port) -> (copy: Self::Port)
+        ensures
+            Self::shows(&copy) == Self::shows(port),
     ;
 }
 

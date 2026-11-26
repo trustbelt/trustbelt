@@ -711,7 +711,7 @@ Nothing is by default: a field left out is refused with its name, what it decide
       shown by accepting_an_offer_opens_the_loan_and_posts_it_in_the_same_unit_of_work;
   ```
 
-- What the context asks of the outside: each request with a doc comment and the types it carries, then `answered by` and the external commands that may answer it, joined by `|`, or `nothing` where nothing comes back. It is a decision, so it is always written. An answer comes back through `store::answer` under the place of its request, and a command the request does not name there is refused (`NotAnAnswer`); the tie is by the kind of command, not by its key. A name there is an external command of the context, each once, and a row of `waiting` is asked only by a request something answers. From `example/shop/domain/src/lib.rs`:
+- What the context asks of the outside: each request with a doc comment and the types it carries, then `answered by` and the external commands that may answer it, joined by `|`, or `nothing` where nothing comes back. It is a decision, so it is always written. An answer comes back as a command under the place of its request (`answer` of `trustbelt-application` refuses a command the request does not name there, `NotAnAnswer`, through `Working::answering`); the tie is by the kind of command, not by its key. A name there is an external command of the context, each once, and a row of `waiting` is asked only by a request something answers. From `example/shop/domain/src/lib.rs`:
 
   ```rust
   requests {

@@ -70,14 +70,14 @@ the rule `provenance` reads it.
 |---|---|
 | `trustbelt setup` | installs the pinned Verus into `$TRUSTBELT_HOME/verus/<release>/verus-<platform>` (`~/.trustbelt` unless set), checked by its sha256, records the sha256 of each of its files, and installs the pinned Rust toolchain |
 | `trustbelt verify [--explain] [-p <package>]...` | proves the proved crates with `--no-cheating`, from a clean state, and fails unless each verifies something with no error; before Verus runs, it refuses a file of Verus that is not the one `setup` recorded, and a finding of the rules, as the gate `rules` of `check` does: every rule on the crates to prove, and on every other plain crate those a proof depends on, `unparsed`, `plain` and `declared` |
-| `trustbelt fmt [--check]` | writes the imports of each domain crate, then runs `cargo fmt`, and verusfmt inside `verus!` of each proved crate; the text of a block is left as written, and so are the imports of the frame and of an application crate, written by hand |
+| `trustbelt fmt [--check]` | writes the imports of each domain crate, then runs `cargo fmt`, and verusfmt inside `verus!` of each proved crate; the text of a block is left as written, and so are the imports of the frame, written by hand |
 | `trustbelt check [-p <package>]...` | the six gates in order, stopping at the first that fails: format, rules, Clippy, document, test, verify |
-| `trustbelt expand -p <crate> [<block>]` | what each block of a domain crate becomes, as formatted Rust: what Verus is given; an application crate has no blocks |
+| `trustbelt expand -p <crate> [<block>]` | what each block of a domain crate becomes, as formatted Rust: what Verus is given |
 | `trustbelt document -p <crate> [--write \| --check]` | the document generated from the blocks of a domain crate and the helper formulas they call: `DOMAIN.md`, and a file for each aggregate in `DOMAIN/` |
 | `trustbelt rules` | every rule, and what it holds |
 | `trustbelt explain <rule>` | one rule: what it holds in full, why, and a case it accepts and one it rejects |
 | `trustbelt explain <block>` | every form of a block, each one its macro expands |
-| `trustbelt explain proofs\|failures\|changes` | a page of the skill: writing a proof by hand, where Verus refuses a domain and what to do, what each release changed and what to write now |
+| `trustbelt explain proofs\|failures\|changes\|store\|application` | a page of the skill: writing a proof by hand, where Verus refuses a domain and what to do, what each release changed and what to write now, writing a store, writing an application |
 | `trustbelt skill [--write [<dir>]]` | the skill an agent follows to write a domain: its page printed, or its directory written (`skills/trustbelt-domain` unless named), each file named; write it again after installing another release |
 | `trustbelt new <name>` | a new domain crate that passes every gate as written: on the frame and its macros from crates.io at the tool's version, or by path in a checkout of the TrustBelt repository |
 
@@ -116,12 +116,11 @@ Each member of the workspace is of one kind, and the kind decides the rules it i
 | the frame | `trustbelt-domain`; it must be proved |
 | the frame's macros | `trustbelt-macros`, the procedural macros a domain is written in, and `trustbelt-dsl`, the library that parses and expands them, which the macros and this tool share |
 | domain crate | a proved crate other than the frame, written in the blocks |
-| application crate | a proved crate whose manifest also says `[package.metadata.trustbelt] layer = "application"`: the layer above the domain crates it depends on, written by hand inside `verus!` (its forms are not built) |
-| plain crate | a crate Verus does not verify that reaches the frame through its dependencies: a crate of tests, a store, an adapter |
+| plain crate | a crate Verus does not verify that reaches the frame through its dependencies: a store, an application, an adapter, a crate of tests |
 
 A crate is proved when its manifest sets `[package.metadata.verus] verify = true`, the key `cargo
-verus` reads; the tool reads the same key. An application crate is held to the rules the frame is
-held to, and to `application`. A crate that does not reach the frame, such as this tool, is held to
+verus` reads; the tool reads the same key. Only the domain is proved: what stands around it is a
+plain crate. A crate that does not reach the frame, such as this tool, is held to
 no rule. In a domain crate the rules read what is written by hand and what each block becomes,
 expanded by the frame's own `trustbelt-dsl`; a finding names the block and the author's line.
 `patches`, `provenance` and `macros` hold for the workspace as a whole.
@@ -143,10 +142,9 @@ expanded by the frame's own `trustbelt-dsl`; a finding names the block and the a
 | `known` | each name one block uses of another is one the other declares |
 | `parts` | every part is named by its context's `parts`, and every name there is a part |
 | `unstated` | in what a block becomes, the kinds the frame counts are the things themselves, by name |
-| `manifest` | a domain crate depends on the frame, `vstd` and crates of shared values alone, an application crate on the frame, `vstd` and domain crates alone, no domain crate on an application crate, each with one target and the workspace's lints |
-| `declared` | `[package.metadata.verus]` holds `verify` alone, and `layer = "application"` stands only beside `verify = true` |
-| `plain` | a plain crate implements no frame trait but `Store` and `Stored`, and calls no block |
-| `application` | an application crate implements no frame trait but `Said` and `Outside`, and calls no block |
+| `manifest` | a domain crate depends on the frame, `vstd` and crates of shared values alone, with one target and the workspace's lints |
+| `declared` | `[package.metadata.verus]` holds `verify` alone, and the line `layer` of a kind of crate that is gone is refused with what to write now |
+| `plain` | a plain crate implements no frame trait, and calls no block |
 | `patches` | the root manifest has no `[patch]` and no `[replace]` |
 | `provenance` | every package a proved crate builds on is of the workspace or from crates.io with a checksum, and `vstd` is at its pin |
 | `macros` | the frame's macros are, byte for byte, the ones this tool was built with |

@@ -6,12 +6,13 @@ use shop_conformance::{ShopModel, address, reference};
 use shop_domain::{
     Actor, Awaited, BuyerId, External, ItemId, Line, Lines, Order, OrderId, PlaceOrder, Quantity,
 };
+use trustbelt_application::store::CommandId;
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port;
 use trustbelt_domain::aggregate::Aggregate;
 use trustbelt_domain::decider::Decider;
 use trustbelt_domain::list::List;
-use trustbelt_domain::store::{CommandId, Reply};
+use trustbelt_domain::reply::Reply;
 
 fn line(item: u64, quantity: u16) -> Line {
     Line {

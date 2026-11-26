@@ -763,7 +763,7 @@ fn fields_of(
             "`Done`, or `Waiting(..)` and what the actor waits for",
         )?;
         let reply = if reply_word == "Done" {
-            quote_spanned! {reply_word.span()=> ::trustbelt_domain::store::Reply::<Rejection, Awaited>::Done }
+            quote_spanned! {reply_word.span()=> ::trustbelt_domain::reply::Reply::<Rejection, Awaited>::Done }
         } else if reply_word == "Waiting" {
             place.group(
                 input,
@@ -774,7 +774,7 @@ fn fields_of(
             syn::parenthesized!(inside in input);
             let waited = place.name(&inside, "what the actor waits for")?;
             let arguments: TokenStream = inside.parse()?;
-            quote_spanned! {reply_word.span()=> ::trustbelt_domain::store::Reply::<Rejection, Awaited>::Waiting(Awaited::#waited #arguments) }
+            quote_spanned! {reply_word.span()=> ::trustbelt_domain::reply::Reply::<Rejection, Awaited>::Waiting(Awaited::#waited #arguments) }
         } else {
             return Err(syn::Error::new(
                 reply_word.span(),
@@ -1822,7 +1822,7 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                 ),
                 (
                     reply_key,
-                    quote! { ::trustbelt_domain::store::reply_to(#done.context, #command_fn()) == #reply },
+                    quote! { ::trustbelt_domain::reply::reply_to(#done.context, #command_fn()) == #reply },
                     format!(
                         "{rejected} `reply:` says: write what the actor is told, `Done`, or what \
                          the aggregate then waits for as `waiting` names it"
@@ -2230,7 +2230,7 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                             && #done.happened == ::vstd::prelude::seq![#(#happened_values),*]
                             && #done.outbox == ::vstd::prelude::seq![#(#outside_values),*]
                             && #done.later == ::vstd::prelude::seq![#(#later_values),*]
-                            && ::trustbelt_domain::store::reply_to(#done.context, #command_fn()) == #reply,
+                            && ::trustbelt_domain::reply::reply_to(#done.context, #command_fn()) == #reply,
                 {
                     #apart
                     #facts_call

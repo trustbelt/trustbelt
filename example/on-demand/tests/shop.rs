@@ -4,10 +4,10 @@
 use on_demand::shop::{Asked, store};
 use shop_conformance::{ShopModel, address, lines, reference};
 use shop_domain::{Actor, BuyerId, External, OrderId, Payment, PlaceOrder, RecordPayment};
+use trustbelt_application::store::CommandId;
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port;
 use trustbelt_conformance::run::{Settings, run};
-use trustbelt_domain::store::CommandId;
 
 fn placing(number: u64) -> External {
     External::PlaceOrder(

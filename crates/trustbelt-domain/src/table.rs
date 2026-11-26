@@ -15,7 +15,7 @@ verus! {
 /// are the same key, proved to be equality, so it needs no hashing and no order it cannot prove.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is used as a key, but no block makes it one",
-    note = "`value_objects!` writes `Key` for a number of the domain (`OrderId(u64);`), and the frame for its own `store::CommandId`; key a table with such a type, as `orders: Order by OrderId` does"
+    note = "`value_objects!` writes `Key` for a number of the domain (`OrderId(u64);`); key a table with such a type, as `orders: Order by OrderId` does"
 )]
 pub trait Key: Copy {
     /// Whether two keys are the same key.

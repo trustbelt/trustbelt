@@ -14,8 +14,7 @@ that are carried out as a chain in one unit of work.
 | Crate | Package | What it is |
 |---|---|---|
 | `domain` | `lender-domain` | the domain layer, in the blocks, proved; this page is about it |
-| `application` | `lender-application` | the application layer, written by hand in `verus!` and proved: a named method for each thing the world may ask of the lender (`Lending`), the world and each system outside as a trait with a reference in memory, what answers each request, and one read ([docs/application.md](../../docs/application.md)) |
-| `controller` | `lender-controller` | a plain crate: the application driven in memory, as an adapter drives it, a message in plain data in and an answer in plain data out, every outcome matched by name; its tests show the layer end to end, a loan from registering to a repayment and every way a message is refused |
+| `application` | `lender-application` | a plain crate, not proved: the application layer, a named method for each thing the world may ask of the lender (`Lending`), the world and each system outside as a trait with a reference in memory, what answers each request, and one read ([docs/application.md](../../docs/application.md)); and the controller, which drives it in memory as an adapter does, a message in plain data in and an answer in plain data out, every outcome matched by name; its tests show the layer end to end, a loan from registering to a repayment and every way a message is refused |
 | `conformance` | `lender-conformance` | a plain crate: the lender's model for the conformance run against the reference store, and the tests of `execute` over a store that misbehaves on purpose |
 
 ## What it models
@@ -24,10 +23,10 @@ that are carried out as a chain in one unit of work.
   PAN itself). A PAN registered to someone else is rejected.
 - **An application** is a process. The borrower asks for an amount, the KYC provider checks the
   documents, and the credit bureau scores the applicant. Then the score settles it (offer or
-  decline), or an underwriter decides. The applicant accepts the offer before its due day, and only
-  while they have no other open loan. Every waiting state has a due day, and `Expire` sent
-  after it expires the application; the clock is asked to wake it on the day itself, where `Expire`
-  changes nothing ([BACKLOG.md](../../BACKLOG.md)).
+  decline), or an underwriter decides. The applicant accepts the offer until its due day, and only
+  while they have no other open loan. Every waiting state has a due day, and `Expire` sent on it
+  or later expires the application; the clock is asked to wake it on that day. A wake-up before it
+  changes nothing.
   - Unreadable KYC documents may be sent again, at most three times in all; unreadable on the
     last attempt, the application is declined and the applicant told. This is the bounded loop:
     the steps left count the attempts left.

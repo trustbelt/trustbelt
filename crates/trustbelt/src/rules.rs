@@ -124,25 +124,15 @@ pub const SCENARIO: &str = "state what it would show as a `scenario!`, in which 
                             ends in, its events, its requests and its reply (`trustbelt explain \
                             scenario` shows its forms)";
 
-/// The refusal of a test in a proved crate of a kind, after what is refused: in a domain crate a
-/// scenario stands for it; in a crate written by hand, a plain crate that depends on it holds it.
-fn no_test(kind: Kind) -> String {
-    match kind {
-        Kind::Application => "an application crate holds no test, since what it does is \
-                              proved: delete it, and test what the proofs leave open in a plain \
-                              crate that depends on it"
-            .into(),
-        Kind::Domain | Kind::Frame | Kind::Plain | Kind::Macros => {
-            format!("a domain crate holds no test: delete it, and {SCENARIO}")
-        }
-    }
+/// The refusal of a test in a proved crate, after what is refused: a scenario stands for it.
+fn no_test(_kind: Kind) -> String {
+    format!("a domain crate holds no test: delete it, and {SCENARIO}")
 }
 
 /// How the tool names a crate of a kind in a message: `a domain crate`.
 fn crate_called(kind: Kind) -> &'static str {
     match kind {
         Kind::Domain => "a domain crate",
-        Kind::Application => "an application crate",
         Kind::Plain => "a plain crate",
         Kind::Frame => "the frame",
         Kind::Macros => "a crate of the frame's macros",
@@ -150,51 +140,9 @@ fn crate_called(kind: Kind) -> &'static str {
 }
 
 /// What a crate of a kind that may not implement a trait of the frame is told to do with an
-/// implementation of it: where it is written, and what the crate implements of the frame's
-/// traits.
-fn implemented_elsewhere(kind: Kind, name: &str) -> String {
-    match kind {
-        Kind::Application => format!(
-            "the domain is written in the blocks of a domain crate, which write every \
-             implementation of the frame's traits but {}: write the aggregate, command or bounded \
-             context in its block there, and let this crate depend on it",
-            APPLICATION_TRAITS
-                .map(|name| format!("`{name}`"))
-                .join(" and ")
-        ),
-        Kind::Plain if APPLICATION_TRAITS.contains(&name) => format!(
-            "move it into an application crate, a proved crate whose manifest says\n{}\n\
-             where Verus proves it; of the frame's traits a plain crate implements only {}, and \
-             beside them the port a `bounded_context!` writes (`ShopPort`) and the ports an \
-             application crate declares",
-            application_lines(),
-            PLAIN_TRAITS.map(|name| format!("`{name}`")).join(", ")
-        ),
-        Kind::Plain | Kind::Domain | Kind::Frame | Kind::Macros => move_to_domain(),
-    }
-}
-
-/// The lines of the manifest of an application crate, each indented as a message shows them.
-fn application_lines() -> String {
-    crate::workspace::APPLICATION_LINES
-        .lines()
-        .map(|line| {
-            if line.is_empty() {
-                String::new()
-            } else {
-                format!("    {line}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// What an application crate is told of a block of the frame, after what names it.
-fn no_block_in_the_application() -> String {
-    "an application crate is written by hand, and the forms of an application are not built; a \
-     block writes the domain, which stands in a domain crate: write the block there, and let this \
-     crate depend on it"
-        .into()
+/// implementation of it: write it in its block, in a domain crate.
+fn implemented_elsewhere(_kind: Kind, _name: &str) -> String {
+    move_to_domain()
 }
 
 /// The macros that make code depend on how it is built: each can give Verus one program and the
@@ -273,7 +221,7 @@ fn inclusion_reason(name: &str) -> String {
 /// neither rename an item to or from one of these names nor declare an item of its own so named.
 /// A test of the tool reads the frame's source and fails when a trait of the frame is missing
 /// here, or a name here is no trait of the frame.
-pub const FRAME_TRAITS: [&str; 25] = [
+pub const FRAME_TRAITS: [&str; 20] = [
     "Aggregate",
     "BoundedContext",
     "Chained",
@@ -286,63 +234,34 @@ pub const FRAME_TRAITS: [&str; 25] = [
     "Happens",
     "Key",
     "Meets",
-    "NoFact",
     "NoFieldFromFacts",
-    "Outside",
     "Over",
     "Process",
     "ReadsFacts",
-    "Said",
     "Sound",
     "Step",
-    "Store",
-    "Stored",
     "Whole",
     "Working",
 ];
 
-/// The frame's traits a plain crate may implement; it implements none of the others.
+/// Whether a plain crate may not implement the trait of this name: every trait of the frame.
 ///
 /// A plain crate is not verified, so the obligations of a trait it implements are erased and
-/// nothing proves them. Every other trait of the frame is a block of a domain, or carries a proof
-/// (a decider's events, a bounded context's reaction and soundness, a key's uniqueness, a working
-/// set's view), and is written by a block of a domain crate. `Store` alone
-/// is the contract the proofs assume of code they do not see: its conditions are what `execute`
-/// relies on, and an adapter that keeps a bounded context in a database implements it, with
-/// `Stored`, which says what the store holds and is the part of that contract `Store` stands on.
-/// Its `Working` is a type of a domain crate, the working set `bounded_context!` writes over the
-/// context's port (`ShopWorking<R: ShopPort>`); the port is a trait of the domain crate, not of
-/// the frame, and the adapter implements it too, a body for each named method; a command's
-/// identifier is the frame's own `store::CommandId`.
-pub const PLAIN_TRAITS: [&str; 2] = ["Store", "Stored"];
-
-/// The frame's traits an application crate implements; it implements none of the others.
-///
-/// `application::Said` is what a sender says of an external command, and `application::Outside`
-/// the application's side of the systems outside a bounded context and of the clock: the two
-/// traits of the layer above the domain, whose obligations Verus proves in the application
-/// crate. Every other trait of the frame is the domain's, written by a block of a domain crate,
-/// or the store's contract, which an adapter implements in a plain crate.
-pub const APPLICATION_TRAITS: [&str; 2] = ["Outside", "Said"];
-
-/// Whether a plain crate may not implement the trait of this name: a trait of the frame not in
-/// [`PLAIN_TRAITS`].
+/// nothing proves them. Every trait of the frame is a block of a domain, or carries a proof (a
+/// decider's events, a bounded context's reaction and soundness, a key's uniqueness, a working
+/// set's view), and is written by a block of a domain crate. What a plain crate implements around
+/// a domain is the port of a context, a trait of the domain crate whose conditions it is trusted
+/// to keep, and traits of its own or of `trustbelt-application`, which prove nothing.
 fn proved_only(name: &str) -> bool {
-    FRAME_TRAITS.contains(&name) && !PLAIN_TRAITS.contains(&name)
-}
-
-/// Whether an application crate may not implement the trait of this name: a trait of the frame
-/// not in [`APPLICATION_TRAITS`].
-fn not_the_applications(name: &str) -> bool {
-    FRAME_TRAITS.contains(&name) && !APPLICATION_TRAITS.contains(&name)
+    FRAME_TRAITS.contains(&name)
 }
 
 /// Whether a crate of a kind may not implement the frame's trait of a name: [`proved_only`] for a
-/// plain crate, [`not_the_applications`] for an application crate.
+/// plain crate.
 type Refused = fn(&str) -> bool;
 
-/// Whether the tool knows an item of the frame by this name: a plain crate and an application
-/// crate may not rename to or from one.
+/// Whether the tool knows an item of the frame by this name: a plain crate may not rename to or
+/// from one.
 fn frame_known(name: &str) -> bool {
     FRAME_TRAITS.contains(&name)
 }
@@ -354,10 +273,6 @@ pub const ALLOWED_DEPENDENCIES: [&str; 3] = [
     crate::workspace::FRAME,
     crate::workspace::BLOCK_MACROS,
 ];
-
-/// The packages an application crate may depend on, besides the domain crates of its workspace:
-/// `vstd` and the frame. It is written by hand, so not on the frame's macros.
-pub const APPLICATION_DEPENDENCIES: [&str; 2] = ["vstd", crate::workspace::FRAME];
 
 /// The packages the frame's macros may depend on outside the frame's workspace, each pinned to
 /// one version with `=`: the parser, the quoter and the tokens of procedural macros.
@@ -385,7 +300,7 @@ pub const PROOF_RULES: [&str; 11] = [
     "provenance",
 ];
 
-pub const RULES: [Rule; 22] = [
+pub const RULES: [Rule; 21] = [
     Rule {
         name: "unparsed",
         holds: "Every .rs file of the crate parses as Verus, and in a domain crate every block \
@@ -393,7 +308,7 @@ pub const RULES: [Rule; 22] = [
         fine: "Every .rs file of the crate parses as Verus, inside and outside `verus!`, and in a \
                domain crate every block expands, with the frame's own `trustbelt-dsl`, into what \
                parses as Verus: a bounded context written in parts, gathered with its parts.",
-        applies: &[Kind::Domain, Kind::Application, Kind::Plain, Kind::Frame],
+        applies: &[Kind::Domain, Kind::Plain, Kind::Frame],
         why: "A file the checker cannot read is a file it cannot check, so it is a finding and \
               never a pass.",
         reads: Reads::Source,
@@ -415,7 +330,7 @@ pub const RULES: [Rule; 22] = [
                root; and the compiler read no file for the library that the rules did not check or \
                that lies outside the crate's directory (`trustbelt check` compares the dep-info of \
                the library Clippy built).",
-        applies: &[Kind::Domain, Kind::Application, Kind::Frame],
+        applies: &[Kind::Domain, Kind::Frame],
         why: "Verus trusts what it does not see, so an implementation of a frame trait outside \
               the macro, or in a file the checker does not read as the compiler does, would be \
               an unproved promise; and a proved crate holds no test, because what a test would \
@@ -511,9 +426,9 @@ pub const RULES: [Rule; 22] = [
                 `returns` on its functions.",
         fine: "The frame's traits own every condition. In a domain crate the blocks write every \
                implementation (`blocks` refuses an `impl` by hand), so there this rule reads what \
-               they become, and a finding of it is a defect of a macro; in the frame and in an \
-               application crate it reads the implementations written by hand.",
-        applies: &[Kind::Frame, Kind::Domain, Kind::Application],
+               they become, and a finding of it is a defect of a macro; in the frame it reads the \
+               implementations written by hand.",
+        applies: &[Kind::Frame, Kind::Domain],
         why: "The frame's traits own every condition; Verus refuses an added `requires` but \
               accepts an added `ensures`, which would let an implementation promise what no \
               caller relies on.",
@@ -535,7 +450,7 @@ pub const RULES: [Rule; 22] = [
                them), and no `#[test]`, `#[bench]`, `#[should_panic]` or `#[ignore]`, with any \
                path; and no `verus!` inside a function or any other body, whose inside no rule \
                reads.",
-        applies: &[Kind::Domain, Kind::Application, Kind::Frame],
+        applies: &[Kind::Domain, Kind::Frame],
         why: "Every other Verus attribute, whatever path it is written with, can make Verus \
               trust instead of prove; this backs `--no-cheating` up in the source, where a \
               reviewer reads it. A test is code no proof covers, and a proved crate holds \
@@ -566,8 +481,7 @@ pub const RULES: [Rule; 22] = [
                lemma, whose `use super::*;` the plain build never reads), so no `#[cfg(test)]` on \
                anything, a block's call among them; that `#[cfg(verus_only)]` imports names \
                without `as` and never `*`, from `vstd`, the frame, a crate of shared values the \
-               crate depends on (in an application crate, a domain crate it depends on), or a \
-               path from `crate`: from `crate` a name the crate declares \
+               crate depends on, or a path from `crate`: from `crate` a name the crate declares \
                once, from the others one it does not declare, in a crate with no `*` import but \
                `vstd::prelude::*` in any file; a name it imports stands, in the file's text and in \
                what the file's blocks become, only where the plain build erases it: in a `spec fn` \
@@ -577,7 +491,7 @@ pub const RULES: [Rule; 22] = [
                them, a struct, an `impl`, the arguments of a macro such as `assert!`); and no \
                `use` or `extern crate` renames `std`, `core` or `alloc`, or imports everything \
                from one with `*`.",
-        applies: &[Kind::Domain, Kind::Application, Kind::Frame],
+        applies: &[Kind::Domain, Kind::Frame],
         why: "A condition of the build, or a value of how, where or on what it is built, can \
               hide code from Verus and ship it in the plain build, so what is proved would not be \
               what runs; code only a test build compiles is a test, which a proved crate does not \
@@ -602,7 +516,7 @@ pub const RULES: [Rule; 22] = [
                a tuple an arm matches is such a pattern, whether the tuple is built on the spot or \
                not; nor is a field of a variant where another arm of the same `match` names a \
                case (`Some(Stage::Open)`, then `Some(_)`).",
-        applies: &[Kind::Domain, Kind::Application, Kind::Frame],
+        applies: &[Kind::Domain, Kind::Frame],
         why: "Every case is named, so a new variant fails the build until someone decides what \
               it means.",
         reads: Reads::Source,
@@ -937,24 +851,21 @@ pub const RULES: [Rule; 22] = [
                only target, with no test, bench, example or binary, no build script and no \
                features; takes its lints from the workspace with `[lints] workspace = true` and \
                nothing else; and has no key in `[package.metadata.trustbelt]` but `layer`, which \
-               the rule `declared` holds, since the tool reads no other. No domain crate depends \
-               on an application crate. An application crate is held to the same, but depends on \
-               `vstd`, `trustbelt-domain` and the domain crates of its workspace alone, crates of \
-               shared values among them, and not on `trustbelt-macros`: it is written by hand, \
-               and the forms of an application are not built. The frame is held to the same, but \
+               the rule `declared` refuses, since the tool reads no other. So no domain crate \
+               depends on a store, an application or `trustbelt-application`, which are plain. \
+               The frame is held to the same, but \
                depends on `vstd` alone; the frame's macros too, but depend on `proc-macro2`, \
                `quote` and `syn` alone, each pinned with `=`, and `trustbelt-macros` on \
                `trustbelt-dsl`.",
-        applies: &[Kind::Domain, Kind::Application, Kind::Frame, Kind::Macros],
+        applies: &[Kind::Domain, Kind::Frame, Kind::Macros],
         why: "A domain needs no I/O, clock or randomness, a build script, a feature or a \
               dependency of some builds only would let the build differ from what Verus proved, \
               a domain crate holds no test (what a test would show is proved as a scenario), a \
               bounded context reads nothing of another but the values both share (what one \
               wants of the other leaves as a request, which an external command of the other \
-              answers), the layers stand one way, an application above the domains it connects \
-              to the world and no domain on an application, so that no rule of the business rests \
-              on the code that connects it, a \
-              lint loosened in the crate is loosened where no one looks, and a key the tool \
+              answers), the layers stand one way, what connects a domain to the world above it \
+              and never under it, so that no rule of the business rests on plain code, a lint \
+              loosened in the crate is loosened where no one looks, and a key the tool \
               does not read promises a check that does not run.",
         reads: Reads::Manifest,
         accepted: MANIFEST_ACCEPTED,
@@ -966,85 +877,49 @@ pub const RULES: [Rule; 22] = [
                 or `false`; the frame's sets `verify = true`, and the frame's macros' do not.",
         fine: "`[package.metadata.verus]` of a crate's manifest holds `verify` alone, as `true` or \
                `false`; the frame's sets `verify = true`, and the frame's macros' do not. The line \
-               `layer` of `[package.metadata.trustbelt]`, which makes a proved crate an \
-               application crate, says `\"application\"` or is not written, and stands only beside \
-               `verify = true`, in a crate other than the frame and its macros.",
-        applies: &[
-            Kind::Domain,
-            Kind::Application,
-            Kind::Plain,
-            Kind::Frame,
-            Kind::Macros,
-        ],
+               `layer` of `[package.metadata.trustbelt]`, which made a proved crate an \
+               application crate until only the domain was proved, is not written: an \
+               application is a plain crate.",
+        applies: &[Kind::Domain, Kind::Plain, Kind::Frame, Kind::Macros],
         why: "`cargo verus` reads this table to decide which crates it verifies, and how, and the \
               rules read the same key to decide which crates are proved; any other key (such \
               as `is-vstd` or `no-vstd`) would change what Verus does with the crate behind the \
               rules' back, and a frame that is not verified proves nothing a domain relies on. \
-              The line `layer` decides which rules hold a proved crate: one that names no layer \
-              the tool knows, or stands in a crate nothing proves, would promise a kind the crate \
-              does not have.",
+              The line `layer` named a kind of crate that is gone, and would promise proofs \
+              nothing makes: it is refused with what to write now.",
         reads: Reads::Manifest,
         accepted: DECLARED_ACCEPTED,
         rejected: DECLARED_REJECTED,
     },
     Rule {
         name: "plain",
-        holds: "A plain crate implements no trait of the frame but `Store` and `Stored`, and calls \
-                none of the frame's blocks, under any name or path.",
-        fine: "A plain crate, one Verus does not verify that reaches the frame, implements no \
-               trait of the frame but `Store` and `Stored`, and beside them the port of a \
-               bounded context, the trait of named methods its `bounded_context!` writes \
-               (`ShopPort`), which is the domain's and holds no proof, and the traits an \
-               application crate declares, its ports to the world, the systems outside and the \
-               reads; not the frame's `Said` and `Outside`, which an application crate \
-               implements, where Verus proves them; it may call what a domain or an application \
-               crate offers; calls no block of the frame (each \
-               writes such implementations) and reaches none under any name: no dependency on \
-               `trustbelt-macros`, under any name, and `trustbelt_macros` in no `use`, `extern \
-               crate`, path or macro, at any depth of modules; and writes nothing that would hide \
-               such an implementation from the rules: no `as` rename of an item of the frame or to \
-               or from a frame trait's name, no `#[path]` on a `mod`, no `include!`, and no \
-               attribute or macro that names a frame trait it may not implement.",
+        holds: "A plain crate implements no trait of the frame, and calls none of the frame's \
+                blocks, under any name or path.",
+        fine: "A plain crate, one Verus does not verify that reaches the frame (a store, an \
+               application, an adapter, a crate of tests), implements no trait of the frame; it \
+               may implement the port of a bounded context, the trait of named methods its \
+               `bounded_context!` writes (`ShopPort`), which is the domain's and holds no proof, \
+               and any trait of its own or of `trustbelt-application`, which proves nothing; it \
+               may call what a domain crate offers, the working set and `work::carry` among \
+               them; calls no block of the frame (each writes implementations of the frame's \
+               traits) and reaches none under any name: no dependency on `trustbelt-macros`, \
+               under any name, and `trustbelt_macros` in no `use`, `extern crate`, path or macro, \
+               at any depth of modules; and writes nothing that would hide such an implementation \
+               from the rules: no `as` rename of an item of the frame or to or from a frame \
+               trait's name, no `#[path]` on a `mod`, no `include!`, and no attribute or macro \
+               that names a frame trait.",
         applies: &[Kind::Plain],
-        why: "In a crate Verus does not verify, the obligations of a trait are erased and nothing \
-              proves them, so a block of the domain written there would pass for proved; `Store` \
-              is the one contract the proofs assume of code they do not see, which an adapter \
-              implements, with the port of its context, each named method held to its `ensures` \
-              by the conformance run as the rest of the contract is, and a port an application \
-              crate declares is such a contract too, which the application's proofs assume of \
-              the adapter that implements it. A crate of tests, a store or an adapter may otherwise depend on the \
-              frame, hold tests and depend on any crate.",
+        why: "Only the domain is proved. In a crate Verus does not verify, the obligations of a \
+              trait are erased and nothing proves them, so a block of the domain, or an \
+              implementation of a trait of the frame, written there would pass for proved. What \
+              stands around a domain rests on Rust's types and on whoever builds it: the port of \
+              a context a store implements is trusted to keep its conditions, which the \
+              conformance run tests and nothing proves. A crate of tests, a store, an \
+              application or an adapter may otherwise depend on the frame, hold tests and depend \
+              on any crate.",
         reads: Reads::Source,
         accepted: PLAIN_ACCEPTED,
         rejected: PLAIN_REJECTED,
-    },
-    Rule {
-        name: "application",
-        holds: "An application crate implements no trait of the frame but `Said` and `Outside`, \
-                and calls none of the frame's blocks, under any name or path.",
-        fine: "An application crate, written by hand inside `verus!` above the domain crates it \
-               depends on, implements of the frame's traits `application::Said`, what a sender \
-               says of an external command, and `application::Outside`, its side of the systems \
-               outside and of the clock, alone, and beside them any trait of its own, such as a \
-               port it declares for the world, the systems outside or the reads, which a plain \
-               crate implements; calls no block of the frame and reaches none under any name: \
-               `trustbelt_macros` in no `use`, `extern crate`, path or macro, and no macro named \
-               as a block (`aggregate!`) by any path, at the top of a file, inside `verus!` or in \
-               a body; and writes nothing that would hide such an implementation from the rules: \
-               no `as` rename of an item of the frame or to or from a frame trait's name, and no \
-               attribute or macro that names a frame trait it may not implement. That it does not \
-               depend on `trustbelt-macros` the rule `manifest` holds.",
-        applies: &[Kind::Application],
-        why: "The domain is written in the blocks of a domain crate, where the rules read every \
-              implementation of the frame's traits as a block writes it and the document shows \
-              it: an `impl Decider` or a block in an application crate would be a second domain, \
-              which Verus proves and no rule of the domain reads and no document shows. The forms \
-              of an application are not built, so it is written by hand, as the frame is, and \
-              held to the rules the frame is held to; of the frame's traits `Said` and `Outside` \
-              are its own, and Verus proves their obligations there.",
-        reads: Reads::Source,
-        accepted: APPLICATION_ACCEPTED,
-        rejected: APPLICATION_REJECTED,
     },
     Rule {
         name: "patches",
@@ -1365,12 +1240,7 @@ pub fn scan(source: &Source) -> Scanned {
                 ),
             );
         }
-        // A block called at the top of an application crate's file is the rule `application`'s,
-        // told where its macro is visited.
-        let block_of_the_application = source.kind == Kind::Application
-            && matches!(item, Item::Macro(macro_) if macro_.mac.path.segments.last()
-                .is_some_and(|last| crate::blocks::is_block_name(&last.ident.to_string())));
-        if !outside_allowed(item) && !block_of_the_application {
+        if !outside_allowed(item) {
             let message = if marks_a_test(item) {
                 format!(
                     "this test stands outside `verus!`, where Verus does not see it; {}",
@@ -1783,7 +1653,7 @@ impl Scan<'_> {
     fn hiding_rule(&self) -> &'static str {
         match self.kind {
             Kind::Plain => "plain",
-            Kind::Frame | Kind::Domain | Kind::Application | Kind::Macros => "unverified",
+            Kind::Frame | Kind::Domain | Kind::Macros => "unverified",
         }
     }
 
@@ -1792,22 +1662,21 @@ impl Scan<'_> {
     fn user(&self) -> &'static str {
         match self.kind {
             Kind::Domain => "a domain",
-            Kind::Application | Kind::Plain | Kind::Frame | Kind::Macros => crate_called(self.kind),
+            Kind::Plain | Kind::Frame | Kind::Macros => crate_called(self.kind),
         }
     }
 
     /// The rule that holds which of the frame's traits the crate implements, and the traits it
-    /// may not: `plain` in a plain crate, `application` in an application crate; none in a crate
-    /// of another kind, where every implementation is a block's (`blocks`) or the frame's own.
+    /// may not: `plain` in a plain crate; none in a crate of another kind, where every
+    /// implementation is a block's (`blocks`) or the frame's own.
     fn implementing(&self) -> Option<(&'static str, Refused)> {
         match self.kind {
             Kind::Plain => Some(("plain", proved_only)),
-            Kind::Application => Some(("application", not_the_applications)),
             Kind::Frame | Kind::Domain | Kind::Macros => None,
         }
     }
 
-    /// In a plain crate or an application crate, refuses tokens of an attribute or a macro that
+    /// In a plain crate, refuses tokens of an attribute or a macro that
     /// name a frame trait the crate may not implement: a derive or a macro could implement it out
     /// of the rules' sight.
     fn names_proved_only(&mut self, tokens: proc_macro2::TokenStream, line: usize, what: &str) {
@@ -1827,29 +1696,20 @@ impl Scan<'_> {
         }
     }
 
-    /// In a plain crate or an application crate, refuses a name of the frame's macros' crate
-    /// where it stands: in a `use`, an `extern crate`, a path, or the tokens of a macro. A block
-    /// under any name, or by any path, would write implementations of the frame's traits that
-    /// Verus does not verify in a plain crate, and a second domain in an application crate.
+    /// In a plain crate, refuses a name of the frame's macros' crate where it stands: in a `use`,
+    /// an `extern crate`, a path, or the tokens of a macro. A block under any name, or by any
+    /// path, would write implementations of the frame's traits that Verus does not verify there.
     fn names_the_macros(&mut self, line: usize, what: &str) {
         let Some((rule, _)) = self.implementing() else {
             return;
         };
-        let message = match self.kind {
-            Kind::Application => format!(
-                "{what} names `{}`, the crate of the frame's blocks; {}",
-                crate::blocks::BLOCK_CRATE,
-                no_block_in_the_application()
-            ),
-            Kind::Plain | Kind::Frame | Kind::Domain | Kind::Macros => format!(
-                "{what} names `{}`, the crate of the frame's blocks; a block writes \
-                 implementations of the frame's traits, which in a plain crate Verus does not \
-                 verify, so their obligations are erased and nothing proves them, under any name \
-                 or path; {}",
-                crate::blocks::BLOCK_CRATE,
-                move_to_domain()
-            ),
-        };
+        let message = format!(
+            "{what} names `{}`, the crate of the frame's blocks; a block writes implementations \
+             of the frame's traits, which in a plain crate Verus does not verify, so their \
+             obligations are erased and nothing proves them, under any name or path; {}",
+            crate::blocks::BLOCK_CRATE,
+            move_to_domain()
+        );
         // A block called at the top of the file is told already, at the same line.
         let told = self
             .findings
@@ -2358,28 +2218,21 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     }
 
     fn visit_item_impl(&mut self, node: &'ast verus_syn::ItemImpl) {
-        // In a plain crate and in an application crate, a frame trait is known by the last
-        // segment of its path. That is sound because `plain` and `application` refuse there an
-        // `as` rename of an item of the frame or to or from a frame trait's name: the name can
-        // stand for the frame's trait alone, or for a trait of another crate, which is refused
-        // too.
+        // In a plain crate, a frame trait is known by the last segment of its path. That is
+        // sound because `plain` refuses there an `as` rename of an item of the frame or to or
+        // from a frame trait's name: the name can stand for the frame's trait alone, or for a
+        // trait of another crate, which is refused too.
         if let Some((_, path, _)) = &node.trait_
             && let Some(last) = path.segments.last()
             && let Some((rule, refused)) = self.implementing()
         {
             let name = last.ident.to_string();
             if refused(&name) {
-                let message = match self.kind {
-                    Kind::Application => format!(
-                        "implements the frame's `{name}` in an application crate; {}",
-                        implemented_elsewhere(self.kind, &name)
-                    ),
-                    Kind::Plain | Kind::Frame | Kind::Domain | Kind::Macros => format!(
-                        "implements the frame's `{name}` in a plain crate, which Verus does not \
-                         verify, so its obligations are erased and nothing proves them; {}",
-                        implemented_elsewhere(self.kind, &name)
-                    ),
-                };
+                let message = format!(
+                    "implements the frame's `{name}` in a plain crate, which Verus does not \
+                     verify, so its obligations are erased and nothing proves them; {}",
+                    implemented_elsewhere(self.kind, &name)
+                );
                 self.found(rule, node.impl_token.span.start().line, message);
             }
         }
@@ -2505,21 +2358,6 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     }
 
     fn visit_macro(&mut self, node: &'ast verus_syn::Macro) {
-        // In an application crate, a macro named as a block, by any path, wherever it stands.
-        if self.kind == Kind::Application
-            && let Some(last) = node.path.segments.last()
-            && crate::blocks::is_block_name(&last.ident.to_string())
-        {
-            self.found(
-                "application",
-                node.span().start().line,
-                format!(
-                    "`{}!` is named as a block of the frame; {}",
-                    last.ident,
-                    no_block_in_the_application()
-                ),
-            );
-        }
         let mut named = Vec::new();
         idents_in(node.tokens.clone(), &mut named);
         if node
@@ -2535,7 +2373,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         // another `verus!`; inside a body it is read by no rule.
         if self.in_body
             && !self.emitted
-            && matches!(self.kind, Kind::Domain | Kind::Application | Kind::Frame)
+            && matches!(self.kind, Kind::Domain | Kind::Frame)
             && is_verus(&node.path)
         {
             self.found(
@@ -3128,12 +2966,11 @@ pub fn workspace(
 
 /// What a plain crate is told to do with a block of the domain.
 fn move_to_domain() -> String {
-    format!(
-        "move the code into a domain crate, one that sets `[package.metadata.verus] verify = \
-         true`; of the frame's traits a plain crate implements only {}, and beside them the port \
-         a `bounded_context!` writes (`ShopPort`) and the ports an application crate declares",
-        PLAIN_TRAITS.map(|name| format!("`{name}`")).join(", ")
-    )
+    "move the code into a domain crate, one that sets `[package.metadata.verus] verify = \
+     true`, and write it in its block there; a plain crate implements no trait of the frame, but \
+     may implement the port a `bounded_context!` writes (`ShopPort`), which is the domain's, and \
+     any trait of its own or of `trustbelt-application`"
+        .into()
 }
 
 /// Every identifier in the tokens, at any depth.
@@ -3248,8 +3085,7 @@ fn ghost_imports(files: &[(&Path, &Facts)], shared: &BTreeSet<String>) -> Vec<Fi
                     Some(format!(
                         "`use {written}` imports from `{}` under `#[cfg(verus_only)]`; {under}; \
                          import from `vstd`, `trustbelt_domain`, a crate of shared values the \
-                         crate depends on (in an application crate, a domain crate it depends \
-                         on), or a path from `crate`",
+                         crate depends on, or a path from `crate`",
                         import.first()
                     ))
                 }
@@ -3656,41 +3492,22 @@ pub fn declared(package: &Package, kind: Kind) -> Vec<Finding> {
 }
 
 /// The findings of the rule `declared` about the line `layer` of `[package.metadata.trustbelt]`,
-/// which makes a proved crate an application crate: its one value is `"application"`, and it
-/// stands only beside `verify = true`, in a crate other than the frame and its macros.
-fn layer(package: &Package, kind: Kind, path: &Path, text: &str) -> Vec<Finding> {
-    let (key, application) = crate::workspace::LAYER;
+/// which made a proved crate an application crate until the release that proved the domain alone:
+/// it is refused in every crate, with what to write now.
+fn layer(package: &Package, _kind: Kind, path: &Path, text: &str) -> Vec<Finding> {
+    let key = crate::workspace::LAYER;
     let written = &package.metadata["trustbelt"][key];
     if written.is_null() {
         return Vec::new();
     }
-    let lines = application_lines();
-    let means = "the line `layer` makes a proved crate an application crate, the layer above the \
-                 domain, written by hand";
-    let message = match (written.as_str(), kind) {
-        (Some(value), Kind::Application) if value == application => return Vec::new(),
-        (Some(value), Kind::Plain) if value == application => format!(
-            "`[package.metadata.trustbelt] layer = \"{application}\"` stands in a crate Verus \
-             does not verify; {means}, and nothing proves this one: write both lines of an \
-             application crate,\n{lines}\nor delete the line, for a plain crate"
-        ),
-        (Some(value), Kind::Frame | Kind::Macros) if value == application => format!(
-            "`[package.metadata.trustbelt] layer = \"{application}\"` stands in `{}`, {}; \
-             {means}, and this crate is none: delete the line",
-            package.name,
-            crate_called(kind)
-        ),
-        (
-            Some(_) | None,
-            Kind::Domain | Kind::Application | Kind::Plain | Kind::Frame | Kind::Macros,
-        ) => {
-            format!(
-                "`[package.metadata.trustbelt] layer = {written}` names no layer the tool knows; \
-                 {means}, and `\"{application}\"` is its one value: write both lines of an \
-                 application crate,\n{lines}\nor delete the line"
-            )
-        }
-    };
+    let message = format!(
+        "`[package.metadata.trustbelt] layer = {written}` names a kind of crate that is gone: \
+         only the domain is proved, and an application is a plain crate, which Verus does not \
+         verify, above the domain crates it depends on; delete `[package.metadata.trustbelt]`, \
+         and in an application crate `[package.metadata.verus] verify = true` too, and write its \
+         code as plain Rust, outside `verus!` (`trustbelt explain changes` says what else \
+         changed, and `trustbelt explain application` how an application is written now)"
+    );
     vec![Finding {
         rule: "declared",
         path: path.to_path_buf(),
@@ -3700,13 +3517,8 @@ fn layer(package: &Package, kind: Kind, path: &Path, text: &str) -> Vec<Finding>
 }
 
 /// The findings of the manifest rule for a proved crate of a kind; `domain` names the workspace's
-/// domain crates, and `applications` its application crates.
-pub fn manifest(
-    package: &Package,
-    kind: Kind,
-    domain: &BTreeSet<&str>,
-    applications: &BTreeSet<&str>,
-) -> Vec<Finding> {
+/// domain crates.
+pub fn manifest(package: &Package, kind: Kind, domain: &BTreeSet<&str>) -> Vec<Finding> {
     let path = package.manifest_path.as_std_path();
     let dir = path.parent().unwrap_or(Path::new(""));
     let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -3734,39 +3546,11 @@ pub fn manifest(
             for_tests.push(key);
             continue;
         }
-        // The layers stand one way: a domain crate depends on no application crate.
-        if kind == Kind::Domain && applications.contains(name) {
-            found(
-                line_of(key),
-                format!(
-                    "depends on `{name}`, an application crate; the layers stand one way, the \
-                     application above the domain, so that no rule of the business rests on the \
-                     code that connects it to the world: delete the dependency, move what both \
-                     need into this crate or a crate of shared values, and let `{name}` depend \
-                     on it"
-                ),
-            );
-            continue;
-        }
-        // An application crate is written by hand: it calls no block.
-        if kind == Kind::Application && name == crate::workspace::BLOCK_MACROS {
-            found(
-                line_of(key),
-                format!(
-                    "depends on `{name}`, the crate of the frame's blocks; an application crate \
-                     is written by hand inside `verus!`, and the forms of an application are not \
-                     built: delete the dependency, and write the domain it needs in the blocks \
-                     of a domain crate it depends on"
-                ),
-            );
-            continue;
-        }
         let allowed = match kind {
             Kind::Frame => FRAME_DEPENDENCIES.contains(&name),
             Kind::Domain | Kind::Plain => {
                 ALLOWED_DEPENDENCIES.contains(&name) || domain.contains(name)
             }
-            Kind::Application => APPLICATION_DEPENDENCIES.contains(&name) || domain.contains(name),
             Kind::Macros => {
                 MACRO_DEPENDENCIES.contains(&name)
                     || (package.name.as_str() == crate::workspace::BLOCK_MACROS
@@ -3781,23 +3565,15 @@ pub fn manifest(
                     "a domain crate depends only on vstd, trustbelt-domain, trustbelt-macros and \
                      the workspace's crates of shared values"
                 }
-                Kind::Application => {
-                    "an application crate depends only on vstd, trustbelt-domain and the \
-                     workspace's domain crates: let what it needs of the world arrive through a \
-                     trait it declares, which a plain crate implements"
-                }
                 Kind::Macros => {
                     "the frame's macros depend only on proc-macro2, quote and syn, each pinned \
                      with `=`, and trustbelt-macros on trustbelt-dsl"
                 }
             };
-            let then = match kind {
-                Kind::Application => "",
-                Kind::Domain | Kind::Plain | Kind::Frame | Kind::Macros => {
-                    ": let what it needs arrive as a value"
-                }
-            };
-            found(line_of(key), format!("depends on `{name}`; {only}{then}"));
+            found(
+                line_of(key),
+                format!("depends on `{name}`; {only}: let what it needs arrive as a value"),
+            );
         } else if kind == Kind::Macros && MACRO_DEPENDENCIES.contains(&name) && !exact(dependency) {
             found(
                 line_of(key),
@@ -3852,7 +3628,7 @@ pub fn manifest(
     let who = crate_called(kind);
     let run_from_outside = match kind {
         Kind::Domain => "the domain",
-        Kind::Application | Kind::Plain | Kind::Frame | Kind::Macros => "it",
+        Kind::Plain | Kind::Frame | Kind::Macros => "it",
     };
     let one_target = no_test(kind);
     for target in &package.targets {
@@ -3913,8 +3689,8 @@ pub fn manifest(
     // document generated from the blocks is always `DOMAIN.md` and `DOMAIN/`, and no setting
     // names it.
     if let Some(keys) = package.metadata["trustbelt"].as_object() {
-        // `layer` says which kind a proved crate is, and the rule `declared` holds it.
-        for key in keys.keys().filter(|key| *key != crate::workspace::LAYER.0) {
+        // `layer` named a kind of crate that is gone, and the rule `declared` refuses it.
+        for key in keys.keys().filter(|key| *key != crate::workspace::LAYER) {
             found(
                 line_of("[package.metadata.trustbelt]"),
                 format!(
@@ -3998,7 +3774,6 @@ pub fn check_crate(
     package: &Package,
     kind: Kind,
     domain: &BTreeSet<&str>,
-    applications: &BTreeSet<&str>,
     dependencies: &[&Package],
     root: &Path,
 ) -> anyhow::Result<Vec<Finding>> {
@@ -4006,7 +3781,7 @@ pub fn check_crate(
         // The frame's macros are plain Rust, held by their manifest: what they write is read
         // where a domain crate calls them.
         let mut found = declared(package, kind);
-        found.extend(manifest(package, kind, domain, applications));
+        found.extend(manifest(package, kind, domain));
         for finding in &mut found {
             if let Ok(relative) = finding.path.strip_prefix(root) {
                 finding.path = relative.to_path_buf();
@@ -4055,21 +3830,11 @@ pub fn check_crate(
     } else {
         Vec::new()
     };
-    // An application crate imports for proofs alone from the domain crates it depends on, as a
-    // domain crate does from its crates of shared values; it reads nothing else of them.
-    let above: Vec<String> = match kind {
-        Kind::Application => dependencies
-            .iter()
-            .map(|dependency| dependency.name.replace('-', "_"))
-            .collect(),
-        Kind::Domain | Kind::Plain | Kind::Frame | Kind::Macros => Vec::new(),
-    };
     let dependencies = dependencies_read;
     let shared = Shared {
         crates: dependencies
             .iter()
             .map(|dependency| dependency.name.replace('-', "_"))
-            .chain(above)
             .collect(),
         files: dependencies
             .iter()
@@ -4100,12 +3865,8 @@ pub fn check_crate(
     let mut manifest_findings = declared(package, kind);
     match kind {
         Kind::Frame | Kind::Domain | Kind::Macros => {
-            manifest_findings.extend(manifest(package, kind, domain, applications));
+            manifest_findings.extend(manifest(package, kind, domain));
             manifest_findings.extend(crossing(package, &dependencies));
-        }
-        // An application crate stands above the domain crates it depends on, whatever they hold.
-        Kind::Application => {
-            manifest_findings.extend(manifest(package, kind, domain, applications));
         }
         Kind::Plain => manifest_findings.extend(plain_dependencies(package)),
     }
@@ -7302,13 +7063,13 @@ const PLAIN_ACCEPTED: &str = r#"//! A store of the help desk, kept in a database
 
 use desk_application::Calendar;
 use desk_domain::{DeskPort, DeskWorking, Ticket, TicketId};
-use trustbelt_domain::store::Store;
+use trustbelt_application::store::Store;
 
 pub struct DatabaseStore {
     pub connection: Connection,
 }
 
-/// The day, read of the database's clock: a port the desk's application crate declares.
+/// The day, read of the database's clock: a port the desk's application declares.
 impl Calendar for DatabaseStore {
     fn today(&self) -> u64 {
         // SELECT current_date
@@ -7353,84 +7114,9 @@ impl Decider for Reopening {
     // ...
 }
 
-impl trustbelt_domain::application::Said<DeskWorking<Rows>> for Reopening {
+impl trustbelt_domain::work::Whole for DeskWorking<Rows> {
     // ...
 }
-"#;
-
-const APPLICATION_ACCEPTED: &str = r#"//! What a customer of the help desk says. Written by hand inside `verus!`, and proved.
-
-use desk_domain::{DeskPort, DeskWorking, External, Reopen, TicketId};
-use trustbelt_domain::application::Said;
-#[cfg(verus_only)]
-use trustbelt_domain::work::{ExternalOf, RequestOf};
-use vstd::prelude::*;
-
-verus! {
-
-/// What a customer says when they reopen a ticket: which one.
-pub struct Reopening {
-    pub ticket: TicketId,
-}
-
-/// The day, as the application reads it of the world: a port, which a plain crate implements.
-pub trait Calendar {
-    fn today(&self) -> u64;
-}
-
-impl<R: DeskPort> Said<DeskWorking<R>> for Reopening {
-    open spec fn says(&self, routed: ExternalOf<DeskWorking<R>>) -> bool {
-        routed == External::Reopen(self.ticket, Reopen {})
-    }
-
-    open spec fn completes(&self, routed: ExternalOf<DeskWorking<R>>) -> bool {
-        self.says(routed)
-    }
-
-    proof fn completion_says(&self, routed: ExternalOf<DeskWorking<R>>) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        *routed == External::Reopen(self.ticket, Reopen {})
-    }
-
-    fn unread(&self) -> (routed: External) {
-        External::Reopen(self.ticket, Reopen {})
-    }
-
-    fn complete(&self, _working: &mut DeskWorking<R>) -> (routed: External) {
-        External::Reopen(self.ticket, Reopen {})
-    }
-
-    proof fn completions_answer_alike(
-        &self,
-        first: ExternalOf<DeskWorking<R>>,
-        second: ExternalOf<DeskWorking<R>>,
-        request: RequestOf<DeskWorking<R>>,
-    ) {
-    }
-}
-
-} // verus!
-"#;
-
-const APPLICATION_REJECTED: &str = r#"//! The help desk's application, with a decision of the domain it should not hold.
-
-use desk_domain::Ticket;
-use trustbelt_domain::decider::Decider;
-use vstd::prelude::*;
-
-verus! {
-
-/// Reopening a ticket, decided here instead of in a `command!` of the domain.
-pub struct Reopening;
-
-impl Decider for Reopening {
-    type Aggregate = Ticket;
-    // ...
-}
-
-} // verus!
 "#;
 
 #[cfg(test)]
@@ -7974,7 +7660,7 @@ pub broadcast proof fn lemma_a_desk_of_one_ticket_holds_it(id: TicketId, ticket:
                 let kind = crate::workspace::kind(package, true, false).context("no kind")?;
                 let mut found = declared(package, kind);
                 if rule.name == "manifest" {
-                    found.extend(manifest(package, kind, &BTreeSet::new(), &BTreeSet::new()));
+                    found.extend(manifest(package, kind, &BTreeSet::new()));
                 }
                 Ok(found)
             }
@@ -8945,18 +8631,12 @@ pub open spec fn closed(ticket: Ticket) -> bool {
                 .collect();
             let (dir, package) = temporary(&borrowed)?;
             let root = dir.path().canonicalize()?;
-            let found: Vec<(&str, String, usize)> = check_crate(
-                &package,
-                Kind::Domain,
-                &BTreeSet::new(),
-                &BTreeSet::new(),
-                &[],
-                &root,
-            )?
-            .into_iter()
-            .filter(|f| f.rule != "manifest")
-            .map(|f| (f.rule, f.path.display().to_string(), f.line))
-            .collect();
+            let found: Vec<(&str, String, usize)> =
+                check_crate(&package, Kind::Domain, &BTreeSet::new(), &[], &root)?
+                    .into_iter()
+                    .filter(|f| f.rule != "manifest")
+                    .map(|f| (f.rule, f.path.display().to_string(), f.line))
+                    .collect();
             let wanted: Vec<(&str, String, usize)> = wanted
                 .iter()
                 .map(|(rule, path, line)| (*rule, path.to_string(), *line))
@@ -9162,14 +8842,7 @@ mod tests {
             ("tests/it.rs", test),
         ])?;
         let root = dir.path().canonicalize()?;
-        let found = check_crate(
-            &package,
-            Kind::Domain,
-            &BTreeSet::new(),
-            &BTreeSet::new(),
-            &[],
-            &root,
-        )?;
+        let found = check_crate(&package, Kind::Domain, &BTreeSet::new(), &[], &root)?;
         let shown: Vec<(&str, String, usize, bool)> = found
             .iter()
             .filter(|f| !(f.rule == "manifest" && !f.message.contains("test target")))
@@ -9218,12 +8891,7 @@ mod tests {
             .other_options(vec!["--offline".to_string()])
             .exec()?;
         let package = metadata.packages.first().context("no package")?;
-        Ok(manifest(
-            package,
-            Kind::Domain,
-            &BTreeSet::new(),
-            &BTreeSet::new(),
-        ))
+        Ok(manifest(package, Kind::Domain, &BTreeSet::new()))
     }
 
     /// The ways a manifest could hold a test, or what only a test uses: each is refused by
@@ -9330,9 +8998,9 @@ mod tests {
     /// What a plain crate may hold, and each way of writing a block of the domain into one, or
     /// hiding it from the rules.
     #[test]
-    fn a_plain_crate_implements_store_alone_of_the_frames_traits() {
+    fn a_plain_crate_implements_no_trait_of_the_frame() {
         let accepted = r#"
-use trustbelt_domain::store::{Store, execute};
+use trustbelt_application::store::{Store, execute};
 use trustbelt_domain::decider::Decider;
 pub struct Db;
 impl Store for Db { type Working = W; }
@@ -9359,7 +9027,7 @@ include!("generated.rs");
 struct P;
 macro_rules! decide { ($t:ty) => { impl Decider for $t {} } }
 trustbelt_macros::command! { Pack changes Parcel; }
-impl trustbelt_domain::memory::Whole for ShopWorking<Mine> {}
+impl trustbelt_domain::work::Whole for ShopWorking<Mine> {}
 "#;
         let found: Vec<(&str, usize)> = findings_as(rejected, Kind::Plain)
             .iter()
@@ -9385,179 +9053,36 @@ impl trustbelt_domain::memory::Whole for ShopWorking<Mine> {}
             shown,
             "plain: src/lib.rs:1: implements the frame's `Decider` in a plain crate, which Verus \
              does not verify, so its obligations are erased and nothing proves them; move the \
-             code into a domain crate, one that sets `[package.metadata.verus] verify = true`; \
-             of the frame's traits a plain crate implements only `Store`, `Stored`, and beside \
-             them the port a `bounded_context!` writes (`ShopPort`) and the ports an application \
-             crate declares"
+             code into a domain crate, one that sets `[package.metadata.verus] verify = true`, \
+             and write it in its block there; a plain crate implements no trait of the frame, \
+             but may implement the port a `bounded_context!` writes (`ShopPort`), which is the \
+             domain's, and any trait of its own or of `trustbelt-application`"
         );
     }
 
-    /// A plain crate implements the ports an application crate declares, as it implements the
-    /// port of a context, and calls what the application offers; it does not implement the
-    /// frame's `Said` and `Outside`, whose obligations an application crate proves, and is told
-    /// to move them there.
+    /// A plain crate is a store or an application too: it implements the traits of
+    /// `trustbelt-application` and ports of its own, as it implements the port of a context, and
+    /// none of the frame's, `ReadsFacts` among them, which a block writes.
     #[test]
-    fn a_plain_crate_implements_the_ports_of_an_application_and_not_its_traits() {
+    fn a_plain_crate_implements_the_skeleton_and_its_own_ports() {
         let accepted = r#"
-use desk_application::{Calendar, Reopening, deliver};
-use trustbelt_domain::store::Store;
+use desk_application::{Calendar, Reopening};
+use trustbelt_application::application::{Asked, Outside, Said, deliver_next};
+use trustbelt_application::store::{Place, Store};
 pub struct Wall;
 impl Calendar for Wall { fn today(&self) -> u64 { 7 } }
-impl desk_application::Mailer for Wall { fn send(&mut self, to: u64) {} }
-pub fn run<S: Store>(store: &mut S) { deliver(store, &mut Wall); }
+impl Outside<W> for Wall { type Answer = Reopening; }
+impl Said<W> for Reopening { fn says(&self, routed: &External) -> bool { true } }
+pub fn run<S: Store>(store: &mut S) { deliver_next(store, &mut Wall, TRIES); }
 "#;
         assert_eq!(findings_as(accepted, Kind::Plain), []);
         let rejected = r#"
-use trustbelt_domain::application::{Outside, Said};
-pub struct Wall;
-impl Outside<W> for Wall { type Answer = Reopening; }
-impl trustbelt_domain::application::Said<W> for Reopening {}
+use trustbelt_domain::work::ReadsFacts;
+impl<R: DeskPort> ReadsFacts<Reopen> for DeskWorking<R> {}
 "#;
         let found = findings_as(rejected, Kind::Plain);
         let lines: Vec<(&str, usize)> = found.iter().map(|f| (f.rule, f.line)).collect();
-        assert_eq!(lines, [("plain", 4), ("plain", 5)]);
-        assert!(
-            found[0].message.starts_with(
-                "implements the frame's `Outside` in a plain crate, which Verus does not verify, \
-                 so its obligations are erased and nothing proves them; move it into an \
-                 application crate, a proved crate whose manifest says\n    \
-                 [package.metadata.verus]\n    verify = true\n"
-            ),
-            "{}",
-            found[0].message
-        );
-    }
-
-    /// An application crate implements of the frame's traits `Said` and `Outside` alone, and any
-    /// trait of its own; every other trait of the frame, a block by any path and what would hide
-    /// one from the rules is refused at its line, with where the domain is written instead.
-    #[test]
-    fn an_application_crate_implements_said_and_outside_alone() {
-        let accepted = r#"use desk_domain::{DeskPort, DeskWorking, External};
-use trustbelt_domain::application::{Asked, Outside, Said};
-use vstd::prelude::*;
-
-verus! {
-
-pub trait Mailer {
-    fn send(&mut self, to: u64);
-}
-
-pub struct Post;
-
-impl<R: DeskPort> Outside<DeskWorking<R>> for Post {
-    type Answer = Reopening;
-
-    fn hand(&mut self, place: u64, request: &Request) -> Asked<Actor, Reopening> {
-        Asked::Taken
-    }
-}
-
-impl Mailer for Post {
-    fn send(&mut self, to: u64) {
-    }
-}
-
-} // verus!
-"#;
-        assert_eq!(findings_as(accepted, Kind::Application), []);
-        let rejected = r#"use trustbelt_domain::decider::Decider as Judge;
-extern crate trustbelt_domain as frame;
-use trustbelt_macros::aggregate;
-use vstd::prelude::*;
-
-desk_domain::command! { Pack changes Parcel; }
-
-verus! {
-
-impl trustbelt_domain::context::BoundedContext for Desk {}
-
-impl Aggregate for Ticket {}
-
-impl<R: DeskPort> trustbelt_domain::work::Working for Mine<R> {}
-
-impl Store for Rows {}
-
-#[derive(Clone, Decider)]
-pub struct P;
-
-pub fn f() {
-    aggregate! { Ticket { Open } }
-}
-
-} // verus!
-"#;
-        let found = findings_as(rejected, Kind::Application);
-        let lines: Vec<(&str, usize)> = found.iter().map(|f| (f.rule, f.line)).collect();
-        assert_eq!(
-            lines,
-            [
-                ("application", 1),
-                ("application", 2),
-                ("application", 3),
-                ("application", 6),
-                ("application", 10),
-                ("application", 12),
-                ("application", 14),
-                ("application", 16),
-                ("application", 18),
-                ("application", 22),
-            ],
-            "{found:#?}"
-        );
-        assert_eq!(
-            found[4].message,
-            "implements the frame's `BoundedContext` in an application crate; the domain is \
-             written in the blocks of a domain crate, which write every implementation of the \
-             frame's traits but `Outside` and `Said`: write the aggregate, command or bounded \
-             context in its block there, and let this crate depend on it"
-        );
-        assert_eq!(
-            found[3].message,
-            "`command!` is named as a block of the frame; an application crate is written by \
-             hand, and the forms of an application are not built; a block writes the domain, \
-             which stands in a domain crate: write the block there, and let this crate depend on \
-             it"
-        );
-        // Held to the rules the frame is held to: a test, a wildcard, an added condition.
-        let held = r#"use vstd::prelude::*;
-
-verus! {
-
-impl Said<W> for Reopening {
-    fn said_in(&self, routed: &External) -> (said: bool)
-        ensures said,
-    {
-        match routed { _ => true }
-    }
-}
-
-#[test]
-fn reopens() {}
-
-} // verus!
-"#;
-        let found: Vec<(&str, usize)> = findings_as(held, Kind::Application)
-            .iter()
-            .map(|f| (f.rule, f.line))
-            .collect();
-        assert_eq!(
-            found,
-            [("conditions", 7), ("wildcards", 9), ("escapes", 13)],
-            "{found:#?}"
-        );
-        let test = findings_as(held, Kind::Application)
-            .into_iter()
-            .find(|f| f.rule == "escapes")
-            .map(|f| f.message)
-            .unwrap_or_default();
-        assert!(
-            test.ends_with(
-                "an application crate holds no test, since what it does is proved: delete it, \
-                 and test what the proofs leave open in a plain crate that depends on it"
-            ),
-            "{test}"
-        );
+        assert_eq!(lines, [("plain", 3)], "{found:#?}");
     }
 
     /// The table `cargo verus` reads holds `verify` alone, as a boolean, and the frame is proved.
@@ -9603,43 +9128,27 @@ fn reopens() {}
         assert!(text[0].contains("is no boolean"), "{text:?}");
         let other = read("desk-store", "[package.metadata.verus]\nno-vstd = true\n")?;
         assert!(other[0].contains("has the key `no-vstd`"), "{other:?}");
-        // The line `layer`: `"application"` beside `verify = true`, and nowhere else.
-        let application = crate::workspace::APPLICATION_LINES;
-        assert_eq!(read("desk-application", application)?, Vec::<String>::new());
-        let lines = "\n    [package.metadata.verus]\n    verify = true\n\n    \
-                     [package.metadata.trustbelt]\n    layer = \"application\"\nor delete the line";
-        let other = read(
-            "desk-application",
+        // The line `layer` named a kind of crate that is gone: refused wherever it stands, with
+        // what to write now.
+        let gone = "names a kind of crate that is gone: only the domain is proved, and an \
+                    application is a plain crate";
+        for table in [
             "[package.metadata.verus]\nverify = true\n\n[package.metadata.trustbelt]\n\
-             layer = \"app\"\n",
-        )?;
-        assert_eq!(
-            other,
-            [format!(
-                "`[package.metadata.trustbelt] layer = \"app\"` names no layer the tool knows; \
-                 the line `layer` makes a proved crate an application crate, the layer above the \
-                 domain, written by hand, and `\"application\"` is its one value: write both \
-                 lines of an application crate,{lines}"
-            )]
-        );
-        let unproved = read(
-            "desk-application",
+             layer = \"application\"\n",
             "[package.metadata.trustbelt]\nlayer = \"application\"\n",
-        )?;
-        assert_eq!(
-            unproved,
-            [format!(
-                "`[package.metadata.trustbelt] layer = \"application\"` stands in a crate Verus \
-                 does not verify; the line `layer` makes a proved crate an application crate, the \
-                 layer above the domain, written by hand, and nothing proves this one: write both \
-                 lines of an application crate,{lines}, for a plain crate"
-            )]
-        );
-        let frame = read("trustbelt-domain", &format!("{application}\n"))?;
-        assert!(
-            frame[0].contains("stands in `trustbelt-domain`, the frame;"),
-            "{frame:?}"
-        );
+        ] {
+            let found = read("desk-application", table)?;
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(
+                found[0].starts_with("`[package.metadata.trustbelt] layer = \"application\"` "),
+                "{found:?}"
+            );
+            assert!(found[0].contains(gone), "{found:?}");
+            assert!(
+                found[0].contains("`trustbelt explain changes`"),
+                "{found:?}"
+            );
+        }
         Ok(())
     }
 
@@ -11870,7 +11379,7 @@ aggregate! {
             let package = metadata.packages.first().context("no package")?;
             let kind = crate::workspace::kind(package, true, macros).context("no kind")?;
             let mut found = declared(package, kind);
-            found.extend(manifest(package, kind, &BTreeSet::new(), &BTreeSet::new()));
+            found.extend(manifest(package, kind, &BTreeSet::new()));
             Ok(found.into_iter().map(|f| f.message).collect())
         };
         let pinned = "[dependencies]\nproc-macro2 = \"=1.0.107\"\nquote = \"=1.0.47\"\n\
@@ -11965,10 +11474,10 @@ aggregate! {
         Ok((traits, others))
     }
 
-    /// The tool knows the frame's traits by name, in `FRAME_TRAITS`, and which of them a plain
-    /// crate may implement, in `PLAIN_TRAITS`, and an application crate, in `APPLICATION_TRAITS`. A trait added to the frame and to neither list, a
-    /// name that is no longer a trait of the frame, or a name of the frame the tables are read by
-    /// that the frame no longer declares, fails here.
+    /// The tool knows the frame's traits by name, in `FRAME_TRAITS`, none of which a plain crate
+    /// implements. A trait added to the frame and not to the list, a name that is no longer a
+    /// trait of the frame, or a name of the frame the tables are read by that the frame no longer
+    /// declares, fails here.
     #[test]
     fn the_frames_names_written_into_the_tool_are_the_frames() -> Result<()> {
         let (traits, others) = declared_by_the_frame()?;
@@ -11984,27 +11493,13 @@ aggregate! {
         assert!(
             missing.is_empty(),
             "the frame declares the traits {missing:?}, which `FRAME_TRAITS` does not list; add \
-             each to it, and to `PLAIN_TRAITS` only if a crate Verus does not verify may \
-             implement it"
+             each to it"
         );
         let gone: Vec<&String> = listed.difference(&traits).collect();
         assert!(
             gone.is_empty(),
             "`FRAME_TRAITS` lists {gone:?}, which the frame does not declare as traits"
         );
-        for name in PLAIN_TRAITS {
-            assert!(
-                FRAME_TRAITS.contains(&name),
-                "`PLAIN_TRAITS` lists `{name}`, which `FRAME_TRAITS` does not"
-            );
-        }
-        for name in APPLICATION_TRAITS {
-            assert!(
-                FRAME_TRAITS.contains(&name) && !PLAIN_TRAITS.contains(&name),
-                "`APPLICATION_TRAITS` lists `{name}`, which `FRAME_TRAITS` does not, or which a \
-                 plain crate implements too"
-            );
-        }
         Ok(())
     }
 
@@ -13503,7 +12998,7 @@ mod shared_tests {
     use anyhow::{Context, Result};
 
     /// A member of the scratch workspace: its name, its dependencies and its files. Each is
-    /// proved, and a member whose name ends in `-application` is an application crate.
+    /// proved.
     type Member<'a> = (&'a str, &'a [&'a str], &'a [(&'a str, &'a str)]);
 
     /// A workspace of crates in a scratch directory, each `(name, its dependencies, its files)`,
@@ -13529,16 +13024,11 @@ mod shared_tests {
                 .map(|dependency| format!("{dependency} = {{ path = \"../{dependency}\" }}"))
                 .collect();
             std::fs::create_dir_all(&member)?;
-            let layer = if name.ends_with("-application") {
-                "\n[package.metadata.trustbelt]\nlayer = \"application\"\n"
-            } else {
-                ""
-            };
             std::fs::write(
                 member.join("Cargo.toml"),
                 format!(
                     "[package]\nname = \"{name}\"\nversion = \"0.0.1\"\nedition = \"2024\"\n\n\
-                     [dependencies]\n{}\n\n[package.metadata.verus]\nverify = true\n{layer}\n\
+                     [dependencies]\n{}\n\n[package.metadata.verus]\nverify = true\n\n\
                      [lints]\nworkspace = true\n",
                     dependencies.join("\n")
                 ),
@@ -13649,14 +13139,7 @@ aggregate! {
         let values = packages.get("values").context("values")?;
         let desk = packages.get("desk").context("desk")?;
 
-        let found = check_crate(
-            values,
-            Kind::Domain,
-            &BTreeSet::new(),
-            &BTreeSet::new(),
-            &[],
-            &root,
-        )?;
+        let found = check_crate(values, Kind::Domain, &BTreeSet::new(), &[], &root)?;
         let (found, messages) = of_interest(&found);
         assert_eq!(
             found,
@@ -13670,25 +13153,11 @@ aggregate! {
             "{messages:#?}"
         );
 
-        let found = check_crate(
-            desk,
-            Kind::Domain,
-            &BTreeSet::new(),
-            &BTreeSet::new(),
-            &[values],
-            &root,
-        )?;
+        let found = check_crate(desk, Kind::Domain, &BTreeSet::new(), &[values], &root)?;
         let (found, messages) = of_interest(&found);
         assert!(found.is_empty(), "{found:?} {messages:#?}");
 
-        let alone = check_crate(
-            desk,
-            Kind::Domain,
-            &BTreeSet::new(),
-            &BTreeSet::new(),
-            &[],
-            &root,
-        )?;
+        let alone = check_crate(desk, Kind::Domain, &BTreeSet::new(), &[], &root)?;
         let (alone, messages) = of_interest(&alone);
         assert_eq!(
             alone,
@@ -13714,14 +13183,7 @@ aggregate! {
         let root = dir.path().canonicalize()?;
         let desk = packages.get("desk").context("desk")?;
         let help = packages.get("help").context("help")?;
-        let found = check_crate(
-            help,
-            Kind::Domain,
-            &BTreeSet::new(),
-            &BTreeSet::new(),
-            &[desk],
-            &root,
-        )?;
+        let found = check_crate(help, Kind::Domain, &BTreeSet::new(), &[desk], &root)?;
         let manifest: Vec<&Finding> = found
             .iter()
             .filter(|f| f.rule == "manifest" && f.message.starts_with("depends on `desk`, a"))
@@ -13744,189 +13206,6 @@ aggregate! {
         Ok(())
     }
 
-    /// An application crate as its author writes it, by hand inside `verus!`, modelled on the
-    /// frame's own `application.rs`: a `Said` of the desk, a port of its own, and imports for
-    /// proofs alone under `#[cfg(verus_only)]`, from the frame and from the domain crate below it.
-    const DESK_APPLICATION: &str = r#"//! What a customer of the help desk says, and the desk's post.
-
-use desk::{Ticket, TicketId};
-#[cfg(verus_only)]
-use desk::DeskInvariant;
-use trustbelt_domain::application::{Asked, Outside, Said};
-#[cfg(verus_only)]
-use trustbelt_domain::context::BoundedContext;
-use vstd::prelude::*;
-
-verus! {
-
-/// The post of the desk: a port, which a plain crate implements.
-pub trait Post {
-    fn send(&mut self, ticket: TicketId);
-}
-
-/// Whether a desk holds no broken invariant: for proofs alone.
-pub open spec fn kept<C: BoundedContext>(context: C, invariant: DeskInvariant) -> bool {
-    context.sound()
-}
-
-/// A ticket, read: no proof needs more of it.
-pub fn read(ticket: Ticket) -> Ticket {
-    ticket
-}
-
-} // verus!
-"#;
-
-    /// An application crate above a domain crate passes every rule: it depends on the frame and
-    /// on domain crates, whatever they hold, imports for proofs alone from them, and implements
-    /// `Said` and `Outside`; the same files read as a domain crate break `blocks`. Each way its
-    /// manifest goes wrong is refused at its line: the frame's blocks, a crate of the world, and
-    /// a domain crate below an application crate.
-    #[test]
-    fn an_application_crate_stands_above_the_domain_crates_it_depends_on() -> Result<()> {
-        let (dir, packages) = crates(&[
-            ("values", &[], &[("src/lib.rs", VALUES)]),
-            ("desk", &["values"], &[("src/lib.rs", DESK)]),
-            (
-                "desk-application",
-                &["desk", "values"],
-                &[("src/lib.rs", DESK_APPLICATION)],
-            ),
-        ])?;
-        let root = dir.path().canonicalize()?;
-        let values = packages.get("values").context("values")?;
-        let desk = packages.get("desk").context("desk")?;
-        let application = packages.get("desk-application").context("application")?;
-        assert_eq!(
-            crate::workspace::kind(application, true, false),
-            Some(Kind::Application)
-        );
-        let domain = BTreeSet::from(["values", "desk"]);
-        let applications = BTreeSet::from(["desk-application"]);
-        let found = check_crate(
-            application,
-            Kind::Application,
-            &domain,
-            &applications,
-            &[desk, values],
-            &root,
-        )?;
-        // `vstd` and the frame are not members of the scratch workspace, so the dependencies
-        // the crate does not name are all it is told of.
-        assert!(found.is_empty(), "{found:#?}");
-        // Without the domain crates it depends on, its imports for proofs alone come from
-        // nowhere the rule `hidden` knows.
-        let alone = check_crate(
-            application,
-            Kind::Application,
-            &domain,
-            &applications,
-            &[],
-            &root,
-        )?;
-        let hidden: Vec<usize> = alone
-            .iter()
-            .filter(|f| f.rule == "hidden")
-            .map(|f| f.line)
-            .collect();
-        assert_eq!(hidden, [5], "{alone:#?}");
-        // Read as a domain crate, what an application crate writes by hand is refused.
-        let as_domain = check_crate(
-            application,
-            Kind::Domain,
-            &domain,
-            &BTreeSet::new(),
-            &[],
-            &root,
-        )?;
-        assert!(
-            as_domain.iter().any(|f| f.rule == "blocks"),
-            "{as_domain:#?}"
-        );
-
-        // A domain crate below an application crate is refused at the line of the dependency.
-        let (dir, packages) = crates(&[
-            ("desk-application", &[], &[("src/lib.rs", DESK_APPLICATION)]),
-            ("desk", &["desk-application"], &[("src/lib.rs", DESK)]),
-        ])?;
-        let root = dir.path().canonicalize()?;
-        let desk = packages.get("desk").context("desk")?;
-        let found = check_crate(
-            desk,
-            Kind::Domain,
-            &BTreeSet::new(),
-            &applications,
-            &[],
-            &root,
-        )?;
-        let manifest: Vec<&Finding> = found.iter().filter(|f| f.rule == "manifest").collect();
-        assert_eq!(manifest.len(), 1, "{found:#?}");
-        assert_eq!(manifest[0].line, 7, "{found:#?}");
-        assert_eq!(
-            manifest[0].message,
-            "depends on `desk-application`, an application crate; the layers stand one way, the \
-             application above the domain, so that no rule of the business rests on the code \
-             that connects it to the world: delete the dependency, move what both need into this \
-             crate or a crate of shared values, and let `desk-application` depend on it"
-        );
-        Ok(())
-    }
-
-    /// The manifest of an application crate: the frame's blocks are refused with why, and so is
-    /// a crate of the world, with where the world comes in; `layer` is no key `manifest` refuses.
-    #[test]
-    fn an_application_crate_depends_on_the_frame_and_domain_crates_alone() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        std::fs::write(
-            dir.path().join("Cargo.toml"),
-            "[workspace]\nmembers = [\"desk-application\"]\n\n[workspace.lints.rust]\n\
-             unsafe_code = \"forbid\"\n",
-        )?;
-        let member = dir.path().join("desk-application");
-        std::fs::create_dir_all(member.join("src"))?;
-        std::fs::write(member.join("src/lib.rs"), "")?;
-        std::fs::write(
-            member.join("Cargo.toml"),
-            format!(
-                "[package]\nname = \"desk-application\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
-                 [dependencies]\nvstd = \"=0.0.0-2026-11-01-0251\"\ntrustbelt-domain = \"=0.1.0\"\n\
-                 trustbelt-macros = \"=0.1.0\"\nchrono = \"0.4\"\ndesk-domain = \"0.1.0\"\n\n\
-                 {}\n\n[lints]\nworkspace = true\n",
-                crate::workspace::APPLICATION_LINES
-            ),
-        )?;
-        let metadata = cargo_metadata::MetadataCommand::new()
-            .current_dir(&member)
-            .no_deps()
-            .other_options(vec!["--offline".to_string()])
-            .exec()?;
-        let package = metadata.packages.first().context("no package")?;
-        let found = manifest(
-            package,
-            Kind::Application,
-            &BTreeSet::from(["desk-domain"]),
-            &BTreeSet::from(["desk-application"]),
-        );
-        let mut found = found;
-        found.sort_by_key(|f| f.line);
-        let lines: Vec<usize> = found.iter().map(|f| f.line).collect();
-        assert_eq!(lines, [9, 10], "{found:#?}");
-        assert_eq!(
-            found[0].message,
-            "depends on `trustbelt-macros`, the crate of the frame's blocks; an application \
-             crate is written by hand inside `verus!`, and the forms of an application are not \
-             built: delete the dependency, and write the domain it needs in the blocks of a \
-             domain crate it depends on"
-        );
-        assert_eq!(
-            found[1].message,
-            "depends on `chrono`; an application crate depends only on vstd, trustbelt-domain \
-             and the workspace's domain crates: let what it needs of the world arrive through a \
-             trait it declares, which a plain crate implements"
-        );
-        Ok(())
-    }
-
     /// A value of a crate of shared values imported by name into a file whose block declares that
     /// name again is refused at the import, before rustc says it is defined twice.
     #[test]
@@ -13943,14 +13222,7 @@ pub fn read(ticket: Ticket) -> Ticket {
         let root = dir.path().canonicalize()?;
         let values = packages.get("values").context("values")?;
         let desk = packages.get("desk").context("desk")?;
-        let found = check_crate(
-            desk,
-            Kind::Domain,
-            &BTreeSet::new(),
-            &BTreeSet::new(),
-            &[values],
-            &root,
-        )?;
+        let found = check_crate(desk, Kind::Domain, &BTreeSet::new(), &[values], &root)?;
         let taken: Vec<&Finding> = found.iter().filter(|f| f.rule == "taken").collect();
         assert_eq!(taken.len(), 1, "{found:#?}");
         assert_eq!(taken[0].line, 3);

@@ -182,11 +182,11 @@ Examples (`examples`):
 
 ### Expire
 
-*The clock's wake-up. An application that waited past its due day expires, so nobody waits for ever: not the applicant for an answer, and not the lender for an offer to be accepted. A wake-up that comes early, or after the application moved on, changes nothing; a wake-up is never rejected.* Sent by: System. It changes an aggregate of `applications` under the key `id: ApplicationId`. Carries: `today: Day`. Its decision never rejects it (`errors: none`); the frame rejects it where no application stands under its key.
+*The clock's wake-up. An application still waiting on its due day, or later, expires, so nobody waits for ever: not the applicant for an answer, and not the lender for an offer to be accepted. A wake-up that comes before the due day, or after the application moved on, changes nothing; a wake-up is never rejected.* Sent by: System. It changes an aggregate of `applications` under the key `id: ApplicationId`. Carries: `today: Day`. Its decision never rejects it (`errors: none`); the frame rejects it where no application stands under its key.
 
 | In state | Decided in this order | Event or error | Goes to | Policy |
 |---|---|---|---|---|
-| Awaiting kyc, Scoring, Awaiting decision or Offered (`application`) | if `command.today > application.due` | **Expired**: The party the application waited for did not answer by its due day: the KYC provider, the bureau, an underwriter, or the applicant with an offer. | Expired, with `applicant: application.applicant, asked: application.asked` | outside: `TellApplicant(id, Notice::ApplicationExpired)` |
+| Awaiting kyc, Scoring, Awaiting decision or Offered (`application`) | if `command.today >= application.due` | **Expired**: The party the application waited for did not answer before its due day: the KYC provider, the bureau, an underwriter, or the applicant with an offer. | Expired, with `applicant: application.applicant, asked: application.asked` | outside: `TellApplicant(id, Notice::ApplicationExpired)` |
 |  | otherwise | nothing happens | stays |  |
 | Accepted, Declined or Expired | always | nothing happens | stays |  |
 
@@ -194,10 +194,10 @@ Examples (`examples`):
 
 | Gives | In | Command |
 |---|---|---|
-| Expired, from Awaiting kyc | `AwaitingKyc { applicant: PersonId(1), asked: Paise(5000000), attempts: Attempts(3), due: Day(107) }` | `Expire { today: Day(108) }` |
-| Expired, from Scoring | `Scoring { applicant: PersonId(1), asked: Paise(5000000), due: Day(107) }` | `Expire { today: Day(108) }` |
-| Expired, from Awaiting decision | `AwaitingDecision { applicant: PersonId(1), asked: Paise(5000000), due: Day(107) }` | `Expire { today: Day(108) }` |
-| Expired, from Offered | `Offered { applicant: PersonId(1), asked: Paise(5000000), terms: Terms { principal: Paise(5000000) }, due: Day(107) }` | `Expire { today: Day(108) }` |
+| Expired, from Awaiting kyc | `AwaitingKyc { applicant: PersonId(1), asked: Paise(5000000), attempts: Attempts(3), due: Day(107) }` | `Expire { today: Day(107) }` |
+| Expired, from Scoring | `Scoring { applicant: PersonId(1), asked: Paise(5000000), due: Day(107) }` | `Expire { today: Day(107) }` |
+| Expired, from Awaiting decision | `AwaitingDecision { applicant: PersonId(1), asked: Paise(5000000), due: Day(107) }` | `Expire { today: Day(107) }` |
+| Expired, from Offered | `Offered { applicant: PersonId(1), asked: Paise(5000000), terms: Terms { principal: Paise(5000000) }, due: Day(107) }` | `Expire { today: Day(107) }` |
 
 ## What never goes back
 
@@ -394,7 +394,7 @@ The facts it carries about other aggregates, which the unit of work checks again
 
 ### When the system sends Expire
 
-*The clock's wake-up. An application that waited past its due day expires, so nobody waits for ever: not the applicant for an answer, and not the lender for an offer to be accepted. A wake-up that comes early, or after the application moved on, changes nothing; a wake-up is never rejected.*
+*The clock's wake-up. An application still waiting on its due day, or later, expires, so nobody waits for ever: not the applicant for an answer, and not the lender for an offer to be accepted. A wake-up that comes before the due day, or after the application moved on, changes nothing; a wake-up is never rejected.*
 
 ```mermaid
 flowchart TB
@@ -470,10 +470,10 @@ Each story is a `scenario!` that sends a command to an application: one command,
 
 ### An application the kyc provider did not answer expires
 
-*The KYC provider did not answer by day 107: the clock's wake-up on day 108 ends the application, which keeps who applied and what they asked, and the applicant is told.* The example of Expire that the context names (`shown by`).
+*The KYC provider did not answer before day 107: the clock's wake-up on that day, the due day, ends the application, which keeps who applied and what they asked, and the applicant is told.* The example of Expire that the context names (`shown by`).
 
 - Given: where the story "[Applying asks the kyc provider](#applying-asks-the-kyc-provider)" ends (`after applying_asks_the_kyc_provider`)
-- When: System sends `Expire(ApplicationId(10)) { today: Day(108) }`
+- When: System sends `Expire(ApplicationId(10)) { today: Day(107) }`
 - Then, what changes, everything else as it was: `Lender { applications: { ApplicationId(10) => Application::Expired { applicant: PersonId(1), asked: Paise(5000000) } } }`
 - Events, in order: `Application(ApplicationId(10)): Expire::Expired`
 - Requests to the outside: `TellApplicant(ApplicationId(10), Notice::ApplicationExpired)`
@@ -583,12 +583,12 @@ Each story is a `scenario!` that sends a command to an application: one command,
 - Requests to the outside: `TellApplicant(ApplicationId(10), Notice::ApplicationDeclined)`
 - The actor is told: `Done`
 
-### An offer past its day expires
+### An offer on its due day expires
 
-*An offer not accepted by its due day expires on the next, and the applicant is told.*
+*An offer still open on its due day expires when the clock wakes it that day, and the applicant is told.*
 
 - Given: where the story "[A good score makes an offer](#a-good-score-makes-an-offer)" ends (`after a_good_score_makes_an_offer`)
-- When: System sends `Expire(ApplicationId(10)) { today: Day(110) }`
+- When: System sends `Expire(ApplicationId(10)) { today: Day(109) }`
 - Then, what changes, everything else as it was: `Lender { applications: { ApplicationId(10) => Application::Expired { applicant: PersonId(1), asked: Paise(5000000) } } }`
 - Events, in order: `Application(ApplicationId(10)): Expire::Expired`
 - Requests to the outside: `TellApplicant(ApplicationId(10), Notice::ApplicationExpired)`

@@ -2,7 +2,7 @@
 $ trustbelt expand --help
 Print what the blocks of a domain crate become, as formatted Rust: what Verus is given.
 
-Each block is expanded by the frame's own macros, the same expansion the rules read, and formatted inside `verus!`. Without a name, every block of the crate, in the order of its files; with one, the block of that macro (`value_objects`) or that declares that name. A bounded context written in parts is printed gathered with its parts, at the block that declares it; a part, by its name, as the `macro_rules!` that carries its text there. An application crate, written by hand, has no blocks: `expand` says so.
+Each block is expanded by the frame's own macros, the same expansion the rules read, and formatted inside `verus!`. Without a name, every block of the crate, in the order of its files; with one, the block of that macro (`value_objects`) or that declares that name. A bounded context written in parts is printed gathered with its parts, at the block that declares it; a part, by its name, as the `macro_rules!` that carries its text there.
 
 Usage: trustbelt expand --package <PACKAGE> [BLOCK]
 

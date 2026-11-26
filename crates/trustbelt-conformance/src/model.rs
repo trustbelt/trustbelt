@@ -3,10 +3,11 @@
 
 use core::fmt::Debug;
 use proptest::strategy::BoxedStrategy;
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::{Tries, Values};
 use trustbelt_domain::context::Sound;
-use trustbelt_domain::memory::{Memory, Whole};
-use trustbelt_domain::store::Tries;
 use trustbelt_domain::work::Over;
+use trustbelt_domain::work::Whole;
 
 /// The port that holds a domain's whole bounded context in memory (`ShopInMemory`): what the run
 /// compares of the aggregates, read from every store alike (`port::Inspect::whole`).
@@ -42,11 +43,11 @@ pub trait Model: 'static {
     /// The working set of the reference store: over the port that holds the context in memory
     /// (`ShopWorking<ShopInMemory>`). A store under test may have another, over a port of its own,
     /// of the same bounded context.
-    type Working: Whole<Context = Self::Context>;
+    type Working: Whole<Context = Self::Context> + Values;
     type External: Copy + Debug + PartialEq + 'static;
     type Actor: Copy + Debug + PartialEq + 'static;
     type DomainEvent: Debug;
-    type Request: Debug;
+    type Request: Copy + Debug;
     type Rejection: Copy + Debug + PartialEq;
     type Waiting: Copy + Debug + PartialEq;
     /// What the run compares of the aggregates two stores hold.

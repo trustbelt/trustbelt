@@ -12,10 +12,12 @@ use lender_domain::facts::{BookRoom, Bureau, Kyc, OpenLoans, PanUse};
 use lender_domain::loan::aggregate::Loan;
 use lender_domain::person::{Person, Register};
 use lender_domain::value_objects::{ApplicationId, Day, LoanId, PersonId, Score};
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::{CommandId, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port;
-use trustbelt_domain::memory::{Memory, Whole};
-use trustbelt_domain::store::{CommandId, Reply, Unavailable};
+use trustbelt_domain::reply::Reply;
+use trustbelt_domain::work::Whole;
 use trustbelt_domain::work::{Over, ReadsFacts};
 
 type Working = LenderWorking<LenderInMemory>;

@@ -81,7 +81,7 @@
 //! issue `now` or `attempt`.
 //!
 //! A request of `requests` says which external commands may answer it, after `answered by`, joined
-//! by `|`, or `nothing`; it becomes `answers` (and `answering`), which `store::answer` checks
+//! by `|`, or `nothing`; it becomes `answers` (and `answering`), which `answer` of `trustbelt-application` checks
 //! before it carries a command out under the identifier of the request's place. A name there is
 //! an external command of the context, each once, and a row of `waiting` is asked only by a
 //! request something answers.
@@ -189,7 +189,7 @@ pub(crate) const PART_FIELDS: &[Field] = &[COMMANDS, REQUESTS, WAITING, POLICIES
 const DECLARED_ONCE: &[&str] = &["parts", "actors"];
 
 /// Why `identifiers` is not written, and what to write after `actors` instead.
-const NO_IDENTIFIERS: &str = "`identifiers` is not written: the frame names every command with its own `store::CommandId`, a number of up to 128 bits that an actor sends (as wide as a UUID) or the answer to a request, so a context declares nothing for it. Delete `identifiers: ..,`; `commands` follows `actors`, for example:\n    commands { external RecordPayment(id) on orders, sent by PaymentProvider, facts: none, shown by a_paid_order_is_packed_in_the_same_unit_of_work; }";
+const NO_IDENTIFIERS: &str = "`identifiers` is not written: the identifier of a command is no rule of the domain, but the application's (`CommandId` of `trustbelt-application`, a number of up to 128 bits that an actor sends, as wide as a UUID, or the place of a request it answers), so a context declares nothing for it. Delete `identifiers: ..,`; `commands` follows `actors`, for example:\n    commands { external RecordPayment(id) on orders, sent by PaymentProvider, facts: none, shown by a_paid_order_is_packed_in_the_same_unit_of_work; }";
 
 /// Refuses `identifiers`, a field the frame now decides.
 fn identifiers_not_written(input: ParseStream<'_>) -> syn::Result<()> {
@@ -5722,13 +5722,6 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                         }
                     }
                 });
-                if routed.facts.is_none() {
-                    meets.push(quote_spanned! {command_name.span()=>
-                        impl ::trustbelt_domain::context::NoFact<#command_name> for #name {
-                            proof fn facts_are_true(self, _key: (), #the_command: #command_name) {}
-                        }
-                    });
-                }
             }
             let weight = proc_macro2::Literal::u64_unsuffixed(weights[&command_name.to_string()]);
             let ignoring = wrap(quote! { #command_path(_) });
@@ -5858,14 +5851,6 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     }
                 }
             });
-            if routed.facts.is_none() {
-                // A command that claims nothing of the context is truthful in every context.
-                meets.push(quote_spanned! {command_name.span()=>
-                    impl ::trustbelt_domain::context::NoFact<#command_name> for #name {
-                        proof fn facts_are_true(self, #the_id: #key, #the_command: #command_name) {}
-                    }
-                });
-            }
         }
         let weight = proc_macro2::Literal::u64_unsuffixed(weights[&command_name.to_string()]);
         let ignoring = wrap(quote! { #command_path(_, _) });
@@ -7251,7 +7236,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             #(#happens)*
 
             /// What the context asks of the outside.
-            #[derive(Debug, PartialEq, Eq)]
+            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
             pub enum #request { #(#requests),* }
 
             /// Why a command did not happen.

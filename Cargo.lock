@@ -755,8 +755,9 @@ name = "lender-application"
 version = "0.1.0"
 dependencies = [
  "lender-domain",
+ "trustbelt-application",
+ "trustbelt-conformance",
  "trustbelt-domain",
- "vstd",
 ]
 
 [[package]]
@@ -765,16 +766,7 @@ version = "0.1.0"
 dependencies = [
  "lender-domain",
  "proptest",
- "trustbelt-conformance",
- "trustbelt-domain",
-]
-
-[[package]]
-name = "lender-controller"
-version = "0.1.0"
-dependencies = [
- "lender-application",
- "lender-domain",
+ "trustbelt-application",
  "trustbelt-conformance",
  "trustbelt-domain",
 ]
@@ -919,6 +911,7 @@ dependencies = [
  "proptest",
  "shop-conformance",
  "shop-domain",
+ "trustbelt-application",
  "trustbelt-conformance",
  "trustbelt-domain",
 ]
@@ -1404,6 +1397,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "shop-domain",
+ "trustbelt-application",
  "trustbelt-conformance",
  "trustbelt-domain",
 ]
@@ -1751,11 +1745,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "trustbelt-application"
+version = "0.1.0"
+dependencies = [
+ "grammar-domain",
+ "shop-domain",
+ "trustbelt-domain",
+]
+
+[[package]]
 name = "trustbelt-conformance"
 version = "0.1.0"
 dependencies = [
  "proptest",
  "proptest-state-machine",
+ "trustbelt-application",
  "trustbelt-domain",
 ]
 

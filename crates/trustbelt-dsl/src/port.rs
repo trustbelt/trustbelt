@@ -576,7 +576,7 @@ impl Ported<'_> {
         });
         let doc = format!(
             " The port that holds `{name}` whole in memory: the reference store's \
-             (`memory::Memory`). It answers each named method from the whole context it holds, a \
+             (`Memory` of `trustbelt-application`). It answers each named method from the whole context it holds, a \
              question over a whole table by walking every aggregate, each proved against its \
              `ensures`."
         );
@@ -594,7 +594,7 @@ impl Ported<'_> {
                 #(#methods)*
             }
 
-            impl ::trustbelt_domain::memory::Whole for #working<#in_memory> {
+            impl ::trustbelt_domain::work::Whole for #working<#in_memory> {
                 fn initial() -> (#the_port: #in_memory) {
                     #in_memory { #(#initial),* }
                 }

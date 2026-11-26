@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/trustbelt", "crates/trustbelt-conformance", "crates/trustbelt-domain", "crates/trustbelt-dsl", "crates/trustbelt-macros", "example/shop/conformance", "example/shop/domain", "example/grammar/domain", "example/lender/domain", "example/lender/application", "example/lender/controller", "example/lender/conformance", "example/pair/values", "example/pair/ordering", "example/pair/billing", "example/on-demand"]
+members = ["crates/trustbelt", "crates/trustbelt-application", "crates/trustbelt-conformance", "crates/trustbelt-domain", "crates/trustbelt-dsl", "crates/trustbelt-macros", "example/shop/conformance", "example/shop/domain", "example/grammar/domain", "example/lender/domain", "example/lender/application", "example/lender/conformance", "example/pair/values", "example/pair/ordering", "example/pair/billing", "example/on-demand"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,7 @@ publish = false
 # The five crates of the framework are released together at one version, and each names the others
 # at exactly it: the rule `macros` holds the frame's macros to the tool's own copy, byte for byte,
 # and `provenance` holds them to the frame's version.
+trustbelt-application = { path = "crates/trustbelt-application", version = "=0.1.0" }
 trustbelt-domain = { path = "crates/trustbelt-domain", version = "=0.1.0" }
 trustbelt-dsl = { path = "crates/trustbelt-dsl", version = "=0.1.0" }
 vstd = "=0.0.0-2026-11-01-0251"

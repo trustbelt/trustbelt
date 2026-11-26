@@ -18,9 +18,7 @@
 
 use lender_domain::facts::{Bureau, Kyc};
 use lender_domain::value_objects::{ApplicationId, Day, LoanId, Notice, Paise};
-use vstd::prelude::*;
-
-verus! {
+use trustbelt_application::store::Place;
 
 /// What a system that answers did with a request: answered at once, with what it said; took it,
 /// and the answer comes later, sent in answer to the request's place; or could not take it now,
@@ -43,37 +41,42 @@ pub enum Taking {
 /// The KYC provider, which checks an applicant's documents.
 pub trait KycProvider {
     /// Checks the documents of the applicant of an application (`AskKyc`).
-    fn check_documents(&mut self, place: u64, application: ApplicationId) -> Answering<Kyc>;
+    fn check_documents(&mut self, place: Place, application: ApplicationId) -> Answering<Kyc>;
 }
 
 /// The credit bureau, which reports an applicant's score.
 pub trait CreditBureau {
     /// Reports the score of the applicant of an application, or that it knows nothing of them
     /// (`AskBureau`).
-    fn score(&mut self, place: u64, application: ApplicationId) -> Answering<Bureau>;
+    fn score(&mut self, place: Place, application: ApplicationId) -> Answering<Bureau>;
 }
 
 /// The clock, which wakes an application on a day. It answers nothing at once: on the day, the
 /// application sends `Expire` in answer to the request's place (`Lending::woken`).
 pub trait Clock {
     /// Wakes an application on this day (`WakeOn`).
-    fn wake_on(&mut self, place: u64, application: ApplicationId, day: Day) -> Taking;
+    fn wake_on(&mut self, place: Place, application: ApplicationId, day: Day) -> Taking;
 }
 
 /// The notices the lender sends a person. A notice answers nothing: an applicant told of an offer
 /// accepts it with a command of their own.
 pub trait Notices {
     /// Tells the applicant of an application (`TellApplicant`).
-    fn tell_applicant(&mut self, place: u64, application: ApplicationId, notice: Notice) -> Taking;
+    fn tell_applicant(
+        &mut self,
+        place: Place,
+        application: ApplicationId,
+        notice: Notice,
+    ) -> Taking;
 
     /// Tells the borrower of a loan (`TellBorrower`).
-    fn tell_borrower(&mut self, place: u64, loan: LoanId, notice: Notice) -> Taking;
+    fn tell_borrower(&mut self, place: Place, loan: LoanId, notice: Notice) -> Taking;
 }
 
 /// The payments, which move money out of the lender's bank account.
 pub trait Payments {
     /// Pays the principal of a loan out to the borrower's bank account (`PayOut`).
-    fn pay_out(&mut self, place: u64, loan: LoanId, amount: Paise) -> Taking;
+    fn pay_out(&mut self, place: Place, loan: LoanId, amount: Paise) -> Taking;
 }
 
 /// The KYC provider in memory: it records each application it was asked about, at its place, and
@@ -84,8 +87,8 @@ pub struct KycInMemory {
 }
 
 impl KycProvider for KycInMemory {
-    fn check_documents(&mut self, place: u64, application: ApplicationId) -> Answering<Kyc> {
-        self.asked.push((place, application));
+    fn check_documents(&mut self, place: Place, application: ApplicationId) -> Answering<Kyc> {
+        self.asked.push((place.0, application));
         self.next
     }
 }
@@ -98,8 +101,8 @@ pub struct BureauInMemory {
 }
 
 impl CreditBureau for BureauInMemory {
-    fn score(&mut self, place: u64, application: ApplicationId) -> Answering<Bureau> {
-        self.asked.push((place, application));
+    fn score(&mut self, place: Place, application: ApplicationId) -> Answering<Bureau> {
+        self.asked.push((place.0, application));
         self.next
     }
 }
@@ -113,8 +116,8 @@ pub struct ClockInMemory {
 }
 
 impl Clock for ClockInMemory {
-    fn wake_on(&mut self, place: u64, application: ApplicationId, day: Day) -> Taking {
-        self.asked.push((place, application, day));
+    fn wake_on(&mut self, place: Place, application: ApplicationId, day: Day) -> Taking {
+        self.asked.push((place.0, application, day));
         self.next
     }
 }
@@ -128,13 +131,18 @@ pub struct NoticesInMemory {
 }
 
 impl Notices for NoticesInMemory {
-    fn tell_applicant(&mut self, place: u64, application: ApplicationId, notice: Notice) -> Taking {
-        self.to_applicants.push((place, application, notice));
+    fn tell_applicant(
+        &mut self,
+        place: Place,
+        application: ApplicationId,
+        notice: Notice,
+    ) -> Taking {
+        self.to_applicants.push((place.0, application, notice));
         self.next
     }
 
-    fn tell_borrower(&mut self, place: u64, loan: LoanId, notice: Notice) -> Taking {
-        self.to_borrowers.push((place, loan, notice));
+    fn tell_borrower(&mut self, place: Place, loan: LoanId, notice: Notice) -> Taking {
+        self.to_borrowers.push((place.0, loan, notice));
         self.next
     }
 }
@@ -147,10 +155,8 @@ pub struct PaymentsInMemory {
 }
 
 impl Payments for PaymentsInMemory {
-    fn pay_out(&mut self, place: u64, loan: LoanId, amount: Paise) -> Taking {
-        self.asked.push((place, loan, amount));
+    fn pay_out(&mut self, place: Place, loan: LoanId, amount: Paise) -> Taking {
+        self.asked.push((place.0, loan, amount));
         self.next
     }
 }
-
-} // verus!

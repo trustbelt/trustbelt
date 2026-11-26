@@ -6,9 +6,6 @@
 //! takes one of these as a parameter.
 
 use lender_domain::value_objects::{Day, Days, Paise, Score};
-use vstd::prelude::*;
-
-verus! {
 
 /// What the lender reads of the world when a command is said: a named method for each field of a
 /// command that comes neither from its sender nor from the facts. It has no condition: it is the
@@ -87,5 +84,3 @@ impl LenderWorld for WorldInMemory {
         self.acceptance_wait
     }
 }
-
-} // verus!

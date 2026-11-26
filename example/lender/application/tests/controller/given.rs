@@ -1,12 +1,14 @@
 //! What the tests start from: the lender in the world of its scenarios, its senders, and the
 //! messages they send most.
 
+use lender_application::controller::{
+    Answer, Controller, Message, Party, Role, Sender, Shown, Told,
+};
 use lender_application::systems::Answering;
 use lender_application::world::WorldInMemory;
-use lender_controller::{Answer, Controller, Message, Party, Role, Sender, Shown, Told};
 use lender_domain::facts::{Bureau, Kyc};
 use lender_domain::value_objects::{Day, Days, Paise, Score};
-use trustbelt_domain::store::CommandId;
+use trustbelt_application::store::CommandId;
 
 /// The person who registers and applies.
 pub const PERSON: u64 = 1;
@@ -206,14 +208,13 @@ pub fn everything(controller: &Controller) -> String {
         .collect();
     let replies: Vec<String> = store
         .replies
-        .keys()
         .iter()
-        .map(|key| format!("{key:?}: {:?}", store.replies.get(key)))
+        .map(|(key, receipt)| format!("{key:?}: {receipt:?}"))
         .collect();
     format!(
         "people {people:?}\napplications {applications:?}\nloans {loans:?}\nbook {:?}\n\
-         journal {:?}\noutbox {:?}\nlater {:?}\nreplies {replies:?}\nsent {:?}",
-        held.book, store.journal, store.outbox, store.later, store.sent
+         journal {:?}\noutbox {:?}\nreplies {replies:?}",
+        held.book, store.journal, store.outbox
     )
 }
 

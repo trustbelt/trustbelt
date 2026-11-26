@@ -15,9 +15,9 @@ use shop_domain::{
     Actor, Address, Awaited, BuyerId, DomainEvent, External, ItemId, Line, Lines, OrderId, Payment,
     PlaceOrder, Quantity, RecordPayment, Rejection, Request, Shop, ShopInMemory, ShopWorking,
 };
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::Tries;
 use trustbelt_conformance::model::{Call, Model, Unreachable};
-use trustbelt_domain::memory::Memory;
-use trustbelt_domain::store::Tries;
 use trustbelt_domain::text::Text;
 
 /// The shop's model for the conformance run.

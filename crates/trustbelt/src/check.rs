@@ -201,14 +201,12 @@ pub fn rules_findings<'a>(
     held: &[(&'a Package, Kind)],
 ) -> Result<RulesFound<'a>> {
     let names = workspace.domain_names();
-    let applications = workspace.names_of(Kind::Application);
     let whole = workspace.findings()?;
     let root = workspace.root();
     let mut crates = Vec::new();
     for (package, kind) in held {
         let dependencies = workspace.domain_dependencies(package);
-        let findings =
-            rules::check_crate(package, *kind, &names, &applications, &dependencies, root)?;
+        let findings = rules::check_crate(package, *kind, &names, &dependencies, root)?;
         crates.push((*package, *kind, findings));
     }
     Ok((whole, crates))

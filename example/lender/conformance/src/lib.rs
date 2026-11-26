@@ -29,9 +29,9 @@ use proptest::prelude::{Just, any};
 use proptest::prop_oneof;
 use proptest::sample::select;
 use proptest::strategy::{BoxedStrategy, Strategy};
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::Tries;
 use trustbelt_conformance::model::{Call, Model, Unreachable};
-use trustbelt_domain::memory::Memory;
-use trustbelt_domain::store::Tries;
 use trustbelt_domain::table::{Key, Table};
 
 /// The most the lender lends on one application, in the commands the generator draws.

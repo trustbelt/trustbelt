@@ -1,0 +1,21 @@
+[package]
+name = "trustbelt-application"
+description = "What stands around a TrustBelt domain, in plain Rust: a skeleton of a store, of the outbox and its delivery, and of the application that turns what someone sent into a command"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+license.workspace = true
+readme = "README.md"
+keywords = ["domain-driven-design", "cqrs", "outbox", "framework"]
+categories = ["development-tools"]
+publish = true
+
+[dependencies]
+trustbelt-domain.workspace = true
+
+[dev-dependencies]
+shop-domain = { path = "../../example/shop/domain" }
+grammar-domain = { path = "../../example/grammar/domain" }
+
+[lints]
+workspace = true
