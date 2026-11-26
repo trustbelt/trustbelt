@@ -160,6 +160,10 @@ pub(crate) const ERROR_HOLDS: &str = "error_holds";
 pub(crate) const REJECTED_ELSEWHERE: &str = "rejected_elsewhere";
 pub(crate) const THEN_NAMES_WHAT_CHANGED: &str = "then_names_what_changed";
 pub(crate) const ONE_BY_ONE: &str = "_one_by_one";
+pub(crate) const DEPTH_FIRST: &str = "_depth_first";
+pub(crate) const IN_LINE: &str = "_in_line";
+pub(crate) const WALK_ENDS: &str = "walk_ends";
+pub(crate) const ENDED: &str = "ended";
 
 /// The method of a bounded context's own type that compares two contexts field by field, which a
 /// scenario that ends in `then` asserts of what it does not name: a method, so that it takes no

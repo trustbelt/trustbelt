@@ -102,6 +102,11 @@ pub(crate) const FIELDS: &[Field] = &[
         decides: "what the actor is told: `Done`, or what it still waits for",
         example: "reply: Done,",
     },
+    Field {
+        key: "proved by",
+        decides: "the lemma written by hand that proves the ending, written only where no walk of the block takes the chain: it ensures `carried(<scenario>::given(), Routed::External(<scenario>::command())) == Ok(<scenario>::ended())`, and the block asserts each part of the ending from it, at the part's line",
+        example: "proved by lemma_a_voucher_of_five_postings_and_a_fee,",
+    },
 ];
 
 /// The words of the block's grammar that stand where a value may, which no `let` names.
@@ -125,6 +130,7 @@ const WORDS: &[&str] = &[
     "empty",
     "before",
     "because",
+    "proved",
 ];
 
 /// The shape of chain a scenario walks (`expand`): a line of `line` commands at most, each issued
@@ -169,6 +175,25 @@ fn elements_written(event: &TokenStream) -> usize {
 
 /// The things the first event issues that a `rejected:` scenario walks, one at a time.
 const REJECTED_LINKS: usize = 6;
+
+/// The most events of a chain walked depth first: measured on 26 November in `example/grammar`,
+/// the walk of 7 events proves, at under 4% of the solver's limit in each lemma, and Z3 follows
+/// the links of a chain of 8 no further, far within that limit. A scenario whose `events:` lists
+/// more, of a chain neither of the other walks takes, is told so at its name, and not walked: its
+/// ending is proved by a lemma written by hand (`proved by`).
+pub(crate) const DEPTH_FIRST_EVENTS: usize = 7;
+
+/// The links a chain walked depth first takes after the step of its command (the frame's
+/// `walked_on`), for an ending that gives `happened` events, sends `sent` requests and puts off
+/// `later` commands: two for each event but the first (the command that gives it, and the end of
+/// the things its event issues), one for the end of the things the first event issues, one for
+/// each request sent and each command put off, and `BEYOND` more, for a link that leaves no trace
+/// in the ending (a command that decides nothing, an attempt rejected) and so that an ending that
+/// leaves one out is walked as far as the chain goes. Past the end of the chain a link changes
+/// nothing.
+fn links_of_ending(happened: usize, sent: usize, later: usize) -> usize {
+    (2 * happened).saturating_sub(1) + sent + later + BEYOND
+}
 
 impl Walked {
     /// The shapes of a chain that gives `happened` events, sends `sent` requests and puts off
@@ -248,6 +273,9 @@ pub(crate) struct Carried {
     pub(crate) keys: [Ident; 5],
     /// Whether `later` is written.
     pub(crate) puts_off: bool,
+    /// The lemma written by hand that proves the ending (`proved by <lemma>`), for a chain no walk
+    /// of the block takes.
+    pub(crate) proved_by: Option<Ident>,
 }
 
 /// Where a scenario starts.
@@ -763,6 +791,25 @@ fn fields_of(
         .1;
         stated(&reply_written, "reply")?;
         end_of_entry(input, begin, Ends::Comma)?;
+        // `proved by <lemma>`, written only where no walk of the block proves the ending.
+        let proved_by = if crate::fields::is_word(input, "proved") {
+            let begin = input.cursor();
+            let _proved: Ident = input.parse()?;
+            word(
+                input,
+                "by",
+                "a lemma that proves the ending is named after `proved by`: `proved by \
+                 lemma_two_entries_under_one_payment,`",
+            )?;
+            let lemma = block.place("proved by").name(
+                input,
+                "the lemma written by hand that proves the ending, after `proved by`",
+            )?;
+            end_of_entry(input, begin, Ends::Comma)?;
+            Some(lemma)
+        } else {
+            None
+        };
         Ending::Carried(Box::new(Carried {
             then,
             happened,
@@ -777,6 +824,7 @@ fn fields_of(
             ],
             keys: [then_key, happened_key, outside_key, later_key, reply_key],
             puts_off,
+            proved_by,
         }))
     };
     Ok((given_key, given, when, ending))
@@ -1328,6 +1376,43 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
             several,
         }
     };
+    // The chain walked depth first, the order its events happen in, one thing issued at a time,
+    // for `links` links after the step of its command (`lemma_walk_begins`, then `lemma_walk_on`
+    // for each link), never unfolding `carried`: the walk reads the shape of the chain from the
+    // policies of the events it meets, on the scenario's values, each link read by the frame's
+    // `group_walk` for the values it has, so that it is the same walk for a chain of any shape and
+    // calls no lemma under a condition. It is taken where neither of the two walks above is
+    // (`expand`, the parts of an ending), as far as `DEPTH_FIRST_EVENTS`.
+    let walk_depth_first = |links: usize, context: &TokenStream| {
+        let frame = quote! { ::trustbelt_domain::context };
+        let step = |at: usize| crate::fields::own(&format!("walk_{at}"));
+        let first = step(0);
+        let mut out = quote! {
+            #frame::lemma_walk_begins::<#context>(#given_fn(), #routed_sent);
+            let #first = #frame::walk_begun::<#context>(#given_fn(), #routed_sent);
+        };
+        for at in 0..links {
+            let here = step(at);
+            let next = step(at + 1);
+            out.extend(quote! {
+                #frame::lemma_walk_on::<#context>(#here);
+                let #next = #frame::walked_on::<#context>(#here);
+            });
+        }
+        let last = step(links);
+        out.extend(quote! { #frame::lemma_walk_on::<#context>(#last); });
+        out
+    };
+    // The chain walked depth first for `links` links, as one term: `walked_on` of the walk before,
+    // from the step of the command.
+    let walked_for = |links: usize, context: &TokenStream| {
+        let frame = quote! { ::trustbelt_domain::context };
+        let mut term = quote! { #frame::walk_begun::<#context>(#given_fn(), #routed_sent) };
+        for _ in 0..links {
+            term = quote! { #frame::walked_on::<#context>(#term) };
+        }
+        term
+    };
     // The names the block writes beside the author's values, which the author's text does not
     // read: its own, so that a value of the author's never names one, each at the place the
     // plain name had, so that what Verus says of it is said there.
@@ -1554,6 +1639,7 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                 written: _,
                 keys,
                 puts_off,
+                proved_by,
             } = carried_out.as_ref();
             let keys = keys.clone();
             let Started {
@@ -1744,6 +1830,134 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                 ),
             ];
             let mut calls = Vec::new();
+            // Which walk a chain of more than one event takes, read from the events `events:`
+            // writes, as the policy of each says (`issued_one_by_one`, `issues_at_once`): the
+            // things the first event issues, where it issues things one at a time and no other
+            // event issues anything at once; a line, where no event issues anything at once but
+            // one command, first and alone; and depth first otherwise. An `events:` that is not
+            // the chain's fails at that part whatever the walk.
+            let first_event = happened_values.first().cloned().unwrap_or_default();
+            let later_events = happened_values.iter().skip(1);
+            let star_fits = quote! {
+                ((#first_event).issued_one_by_one() > 0 #(&& !(#later_events).issues_at_once())*)
+            };
+            let every_event = happened_values.iter();
+            let line_fits = quote! { (true #(&& (#every_event).issued_one_by_one() == 0)*) };
+            let depth_first = quote! { (!#star_fits && !#line_fits) };
+            let walk_ends_def = at_name(crate::names::WALK_ENDS);
+            let walk_ends_fn = crate::names::of_scenario(name, crate::names::WALK_ENDS);
+            let links = links_of_ending(happened.len(), outside.len(), later.len());
+            let the_walk = walk_depth_first(links, &quote! { #context });
+            let hidden_walk = match &named_context {
+                Some(named_context) => quote! {
+                    hide(<#named_context as ::trustbelt_domain::context::BoundedContext>::step);
+                    broadcast use #group, ::trustbelt_domain::context::group_walk;
+                },
+                None => quote! {
+                    broadcast use #group, ::trustbelt_domain::context::group_walk;
+                },
+            };
+            // A scenario proved by hand states its ending as one value, which the lemma it names
+            // ensures the chain gives.
+            if let Some(lemma) = proved_by {
+                let ended_def = at_name(crate::names::ENDED);
+                let carried_type = quote! { ::trustbelt_domain::context::Carried<#context> };
+                out.extend(quote_spanned! {lemma.span()=>
+                    /// What the chain of the scenario gives, as its ending writes it: what the
+                    /// lemma named after `proved by` ensures carrying the command out gives.
+                    pub open spec fn #ended_def() -> #carried_type {
+                        ::trustbelt_domain::context::Carried {
+                            context: #then_fn(),
+                            happened: ::vstd::prelude::seq![#(#happened_values),*],
+                            outbox: ::vstd::prelude::seq![#(#outside_values),*],
+                            later: ::vstd::prelude::seq![#(#later_values),*],
+                        }
+                    }
+                });
+            }
+            if proved_by.is_none() && crate::names::walked_one_by_one(happened.len()) {
+                let events = happened.len();
+                if events <= DEPTH_FIRST_EVENTS {
+                    // That the walk depth first ends: a lemma of its own at the scenario's name,
+                    // which each part walked so calls, so that a true ending of a chain the walk
+                    // does not carry to its end is told once, there, and no part of it is blamed.
+                    // Where the walk meets a rejection it says nothing: each part then says the
+                    // command is rejected.
+                    let walked = {
+                        let term = walked_for(links, &quote! { #context });
+                        let reached = crate::fields::own("reached");
+                        let implies = crate::formula::implies();
+                        quote_spanned! {name.span()=>
+                            #term matches Ok(#reached) #implies #reached.1 is Nothing
+                        }
+                    };
+                    let ends = crate::told::assert(
+                        name.span(),
+                        &format!(
+                            "the chain of `{sent_name}` is too long for the walk of its shape: it is \
+                             neither a line nor the things its first event issues, none of which \
+                             leads on, so it is walked depth first, in the order its events happen, \
+                             one thing issued at a time, and after {links} links (two for each \
+                             event `events:` lists, one for each request and each command put off, \
+                             and {BEYOND} more) something is still to carry out. Either `events:` \
+                             leaves out events of the chain: check it against the policies of its \
+                             events; or the chain has more links that leave no trace in the ending \
+                             (a command that decides nothing, an attempt rejected) than the walk \
+                             takes: write fewer of them in the scenario's data. Where the chain is as \
+                             `events:` says, prove the ending by hand and name the lemma after the \
+                             ending, `proved by lemma_..,` ([Writing a proof](docs/proofs.md))"
+                        ),
+                        &walked,
+                    );
+                    out.extend(quote_spanned! {name.span()=>
+                        /// The chain of the scenario, walked depth first as far as its ending
+                        /// counts and a few links more, leaves nothing to carry out, unless it is
+                        /// rejected.
+                        #[verifier::spinoff_prover]
+                        pub proof fn #walk_ends_def()
+                            requires
+                                #depth_first,
+                            ensures
+                                #walked,
+                        {
+                            #hidden_walk
+                            #apart
+                            #ends
+                        }
+                    });
+                } else {
+                    // Past the depth the walk reaches: told at the scenario's name.
+                    let ends = crate::told::assert(
+                        name.span(),
+                        &format!(
+                            "the chain of `{sent_name}` is too long for the walk of its shape: it is \
+                             neither a line nor the things its first event issues, none of which \
+                             leads on, and a chain of another shape is walked depth first as far as \
+                             {DEPTH_FIRST_EVENTS} events, and `events:` lists {events}. Write fewer \
+                             elements in a list of the scenario's data where a policy issues a \
+                             command for each (`now each`), or write in `policies` the command that \
+                             leads on first and alone in its row, which makes the chain a line, \
+                             walked as far as 20 events; or prove the ending by hand and name the \
+                             lemma after the ending, `proved by lemma_..,`, which ensures \
+                             `carried({name}::given(), Routed::External({name}::command())) == \
+                             Ok({name}::ended())` ([Writing a proof](docs/proofs.md))"
+                        ),
+                        &quote_spanned! {name.span()=> !#depth_first },
+                    );
+                    out.extend(quote_spanned! {name.span()=>
+                        /// The chain of the scenario is a line, or the things its first event
+                        /// issues, none of which leads on: a chain of another shape this long is
+                        /// not walked.
+                        pub proof fn #walk_ends_def()
+                            ensures
+                                !#depth_first,
+                        {
+                            #apart
+                            #ends
+                        }
+                    });
+                }
+            }
             // What a chain is, which the frame's lemmas say link by link: hidden in each part, so
             // that Verus does not unfold it into the steps of every command; and the step of each
             // command of the chain read where it is carried out (the context's `group_context`).
@@ -1796,6 +2010,12 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                 };
                 let body = if reads_then {
                     quote! { #then_part(); #told }
+                } else if let Some(lemma) = proved_by {
+                    // The lemma written by hand, which ensures the whole ending: each part is
+                    // asserted from it at its line, and no walk is taken.
+                    let mut lemma = lemma.clone();
+                    lemma.set_span(at);
+                    quote! { super::#lemma(); #read #told }
                 } else if star.is_empty() {
                     quote! { #start #line #read #told }
                 } else if !crate::names::walked_one_by_one(happened.len()) {
@@ -1814,7 +2034,7 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                         #[verifier::spinoff_prover]
                         pub proof fn #apart_def()
                             requires
-                                #several,
+                                #star_fits,
                             ensures
                                 #goal,
                         {
@@ -1826,13 +2046,65 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                             #told
                         }
                     });
-                    quote! {
-                        if #several {
-                            #apart_walk();
-                        } else {
+                    // Where the chain is neither of the two shapes, it is walked depth first, in
+                    // a lemma of its own too; or, past `DEPTH_FIRST_EVENTS`, told too long at the
+                    // scenario's name, which leaves the part nothing to prove there.
+                    let deeper = if happened.len() <= DEPTH_FIRST_EVENTS {
+                        let deep_def =
+                            crate::names::form_of_part(&part, crate::names::DEPTH_FIRST, at);
+                        let deep_walk =
+                            crate::names::of_scenario_at(name, &deep_def.to_string(), at);
+                        out.extend(quote_spanned! {key.span()=>
+                            /// One part of the ending of the scenario, where its chain is neither a
+                            /// line nor the things its first event issues, none of which leads
+                            /// on: walked depth first.
+                            #[verifier::spinoff_prover]
+                            pub proof fn #deep_def()
+                                requires
+                                    #depth_first,
+                                ensures
+                                    #goal,
+                            {
+                                #hidden_walk
+                                #apart
+                                #the_walk
+                                #walk_ends_fn();
+                                #read
+                                #told
+                            }
+                        });
+                        quote! { #deep_walk(); }
+                    } else {
+                        quote! { #walk_ends_fn(); }
+                    };
+                    // The line, in a lemma of its own as well, so that the part reads which walk
+                    // the chain takes and none of the walks.
+                    let line_def = crate::names::form_of_part(&part, crate::names::IN_LINE, at);
+                    let line_walk = crate::names::of_scenario_at(name, &line_def.to_string(), at);
+                    out.extend(quote_spanned! {key.span()=>
+                        /// One part of the ending of the scenario, where its chain is a line.
+                        #[verifier::spinoff_prover]
+                        pub proof fn #line_def()
+                            requires
+                                #line_fits,
+                            ensures
+                                #goal,
+                        {
+                            #hidden
+                            #apart
                             #start
                             #line
                             #read
+                            #told
+                        }
+                    });
+                    quote! {
+                        if #star_fits {
+                            #apart_walk();
+                        } else if #line_fits {
+                            #line_walk();
+                        } else {
+                            #deeper
                         }
                         #told
                     }

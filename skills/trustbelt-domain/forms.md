@@ -884,6 +884,8 @@ scenario! {
   reply:   Done,
   ```
 
+- **`proved by`**: the lemma written by hand that proves the ending, written only where no walk of the block takes the chain: it ensures `carried(<scenario>::given(), Routed::External(<scenario>::command())) == Ok(<scenario>::ended())`, and the block asserts each part of the ending from it, at the part's line.
+
 Nothing is by default: a field left out is refused with its name, what it decides and an example, a field whose words above name `none` writes `<field>: none,` where it holds nothing, and one whose words say it is written only in some case is written in that case alone. What follows from another line is not written, and is refused with what to do where it is.
 
 ## Other forms

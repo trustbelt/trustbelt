@@ -458,6 +458,8 @@ fn grammar(kind: &str) -> &'static [&'static str] {
             "because",
             "reply",
             "rejected",
+            "proved",
+            "by",
         ],
         _ => &[],
     }

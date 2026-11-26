@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use grammar_domain::{
-    Actor, Ask, Awaited, Booking, BookingId, Card, CardUse, Course, Day, DomainEvent, External,
-    Hire, HireInMemory, HirePort, HireWorking, Join, Member, MemberId, Membership, Payment, Rack,
-    RackId, Rejection, Request, Till, TillId,
+    Actor, Ask, Awaited, Booking, BookingId, Card, CardUse, Course, Day, Daybook, DomainEvent,
+    External, Hire, HireInMemory, HirePort, HireWorking, Join, Member, MemberId, Membership,
+    Payment, Rack, RackId, Rejection, Request, Till, TillId, Voucher, VoucherId,
 };
 use proptest::prelude::Just;
 use proptest::prop_oneof;
@@ -41,6 +41,10 @@ pub enum Asked {
     Rack(u64),
     /// The safety course, which the shop has one of.
     Course,
+    /// The voucher under this number.
+    Voucher(u64),
+    /// The day book, which the shop has one of.
+    Daybook,
     /// Whether some member holds the card of this number, the question of `Join`.
     JoinAnyMember(u64),
     /// A member written.
@@ -55,6 +59,10 @@ pub enum Asked {
     PutRack(u64),
     /// The safety course written.
     PutCourse,
+    /// A voucher written.
+    PutVoucher(u64),
+    /// The day book written.
+    PutDaybook,
 }
 
 /// The tables, as a database would hold them, with an index of the cards.
@@ -66,6 +74,9 @@ pub struct Tables {
     pub racks: BTreeMap<u64, Rack>,
     /// The safety course: one row, there from the start.
     pub course: Course,
+    pub vouchers: BTreeMap<u64, Voucher>,
+    /// The day book: one row, there from the start.
+    pub daybook: Daybook,
     /// For each card, the members who joined with it and hold it still.
     pub cards: BTreeMap<u64, BTreeSet<u64>>,
     pub asked: Vec<Asked>,
@@ -90,7 +101,9 @@ impl HireRows {
     /// Tables that hold nothing.
     pub fn new() -> Self {
         // The course as the domain says it starts, read from the reference's own beginning.
-        let course = <HireWorking<HireInMemory> as Whole>::initial().course();
+        let mut start = <HireWorking<HireInMemory> as Whole>::initial();
+        let course = start.course();
+        let daybook = start.daybook();
         HireRows {
             tables: Rc::new(RefCell::new(Tables {
                 members: BTreeMap::new(),
@@ -99,6 +112,8 @@ impl HireRows {
                 tills: BTreeMap::new(),
                 racks: BTreeMap::new(),
                 course,
+                vouchers: BTreeMap::new(),
+                daybook,
                 cards: BTreeMap::new(),
                 asked: Vec::new(),
             })),
@@ -148,6 +163,18 @@ impl HirePort for HireRows {
         let mut tables = self.tables.borrow_mut();
         tables.asked.push(Asked::Course);
         tables.course
+    }
+
+    fn voucher(&mut self, key: VoucherId) -> Option<Voucher> {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::Voucher(key.0));
+        tables.vouchers.get(&key.0).copied()
+    }
+
+    fn daybook(&mut self) -> Daybook {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::Daybook);
+        tables.daybook
     }
 
     /// From the index of the cards, with no member read.
@@ -204,6 +231,18 @@ impl HirePort for HireRows {
         tables.asked.push(Asked::PutCourse);
         tables.course = course;
     }
+
+    fn put_voucher(&mut self, key: VoucherId, voucher: Voucher) {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::PutVoucher(key.0));
+        tables.vouchers.insert(key.0, voucher);
+    }
+
+    fn put_daybook(&mut self, daybook: Daybook) {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::PutDaybook);
+        tables.daybook = daybook;
+    }
 }
 
 impl Rows for HireRows {
@@ -228,6 +267,10 @@ impl Rows for HireRows {
             whole.put_rack(RackId(*number), *rack);
         }
         whole.put_course(tables.course);
+        for (number, voucher) in &tables.vouchers {
+            whole.put_voucher(VoucherId(*number), *voucher);
+        }
+        whole.put_daybook(tables.daybook);
         whole
     }
 }
@@ -314,6 +357,11 @@ impl Model for HireModel {
             held.racks.keys().len()
         ));
         seen.push(format!("course: {:?}", held.course));
+        seen.push(format!(
+            "vouchers {}, daybook: {:?}",
+            held.vouchers.keys().len(),
+            held.daybook
+        ));
         seen
     }
 
@@ -366,6 +414,7 @@ impl Model for HireModel {
             External::Reprice(_, _) => "Reprice",
             External::Enrol(_) => "Enrol",
             External::Hold(_) => "Hold",
+            External::Raise(_, _) => "Raise",
         }
     }
 }

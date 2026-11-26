@@ -823,12 +823,14 @@ mod tests {
             let keys: Vec<&str> = reference.fields.iter().map(|f| f.key).collect();
             let mut last = 0;
             for key in &keys {
-                // A part writes only the fields it holds something in, and a scenario `later`
-                // only where its chain puts a command off.
+                // A part writes only the fields it holds something in, a scenario `later` only
+                // where its chain puts a command off, and `proved by` only where no walk of the
+                // block takes its chain.
                 let Some(text) = field_text(&reference.example, key, &keys, reference.indent)
                 else {
                     assert!(
-                        name == "part" || (name == "scenario" && *key == "later"),
+                        name == "part"
+                            || (name == "scenario" && (*key == "later" || *key == "proved by")),
                         "`{key}` is not written in the example of `{name}`"
                     );
                     continue;

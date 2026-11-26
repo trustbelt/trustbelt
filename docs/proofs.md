@@ -126,6 +126,7 @@ anything says it is carried out.
 | `lemma_quiet_command` | a command whose event issues nothing at once: the last of a chain | the command is its one step | its event issues nothing at once |
 | `lemma_one_command_follows` | a command whose event issues exactly one command at once, by `now`, written first in its row | the whole command is its step, then the chain of the one it issues, with what the rest of the row sends out and puts off: the context it ends in is the context after the one it issues, and a rejection of that one rejects the command | that command first in the row of its event, and nothing after it issued at once (`leads_with`) |
 | `lemma_carried_reacts`, then `lemma_link` | a command whose event issues several things at once, an attempt, or one command at once not written first in its row | the chain is the step, then the links the event's row issues; `lemma_link` takes one link: a command at once joined with all it leads to, an attempt that is rejected leaving no trace, a request sent, a command put off; `linked_at` is the chain after it | nothing; `lemma_link` the place among the things issued |
+| `lemma_walk_through`, with `group_walk` | a chain of a scenario's concrete values, of any shape, walked depth first for a number of links (`walked_for`): what `scenario!` does for a chain neither a line nor the things one event issues, and a proof of a scenario's ending by hand does for each part of a chain too long for that walk | the chain carried out is what the walk gives, and where nothing is left after the links, the chain the walk reached; `reveal_with_fuel(walked_for, links + 1)` lets Verus read each link for the values it has | nothing |
 | `lemma_each_command_follows`, then `lemma_fanned_keeps` | a command whose event issues a command at once for each element of a list it carries (`now each`) | the whole command is its step, then `fanned`: the fold of the steps of those commands over the elements, in order, each leaving the context the next meets, and adding its event to what happened and what the policy of its event sends out and puts off; `lemma_fanned_keeps` carries what holds after the first `at` elements to all of them, with none rejected (`lemma_fanned_keeps_where_carried` where one may be) | the reaction is `each_now(elements, each)`: the elements (`lines.spec_elements()`) and the command of each, a closure; each of those commands weighs nothing, which the block makes true |
 
 Leave the invariants to the lemma's own `ensures`, as the examples do: where a step breaks one,
@@ -240,6 +241,66 @@ command of the fan certain (an element names an aggregate that may not be stored
 have to say so of each element, and none can yet ([BACKLOG.md](../BACKLOG.md)); the first part,
 the context the chain leaves if it is carried out, is then proved with
 `lemma_fanned_keeps_where_carried`, and the second does not verify.
+
+<a id="a-scenario-proved-by-hand"></a>**A scenario proved by hand.** A scenario whose chain no walk of
+`scenario!` takes names a lemma after its ending (`proved by`), and the lemma ensures one
+statement: carrying the command out in `given` gives the ending, as the block writes it in
+`ended()`. The tool hire's voucher of five postings and a fee is a chain of nine events, past the
+seven the walk depth first takes: its proof splits the chain at the voucher's event, whose row
+issues the writing and the fee, and walks each part depth first on its own, the writing with each
+posting in twelve links and the fee in four, then joins them. Nothing in it is about the business.
+
+```rust
+proof fn lemma_a_voucher_of_five_postings_and_a_fee()
+    ensures
+        carried(
+            a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::given(),
+            Routed::External(a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::command()),
+        ) == Ok::<Carried<Hire>, Rejection>(
+            a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::ended(),
+        ),
+{
+    hide(<Hire as BoundedContext>::step);
+    broadcast use group_context, group_walk;
+
+    let given = a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::given();
+    let routed = Routed::<External, Internal>::External(
+        a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::command(),
+    );
+    let ended = a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::ended();
+    lemma_carried_reacts::<Hire>(given, routed);
+    let first = given.step(routed)->Ok_0;
+    let thens = Hire::reaction(first.1->Some_0);
+    // The writing, with each posting.
+    let write = Routed::<External, Internal>::Internal(Internal::Write(VoucherId(3), Write));
+    lemma_walk_through::<Hire>(first.0, write, 12);
+    reveal_with_fuel(walked_for, 13);
+    assert(carried(first.0, write) is Ok);
+    lemma_link::<Hire>(begun(first), thens, 0);
+    let written = linked_at(begun(first), thens, 0);
+    // The fee, charged and posted.
+    let charge = Routed::<External, Internal>::Internal(
+        Internal::Charge(Charge { amount: Money(1) }),
+    );
+    lemma_walk_through::<Hire>(written.context, charge, 4);
+    reveal_with_fuel(walked_for, 5);
+    assert(carried(written.context, charge) is Ok);
+    lemma_link::<Hire>(written, thens, 1);
+    let done = carried(given, routed)->Ok_0;
+    assert(done.happened =~= ended.happened);
+    assert(done.outbox =~= ended.outbox);
+    assert(done.later =~= ended.later);
+    // The context, table by table: the voucher written, and the day book.
+    assert(done.context.vouchers =~= ended.context.vouchers);
+    assert(done.context.same_fields(ended.context));
+    assert(done.context == ended.context);
+}
+```
+
+A part of seven events or fewer is walked so; a chain split where a row issues several things
+takes `lemma_link` for each, and one split where a command issues one command first and alone
+takes `lemma_one_command_follows`. The lists of the ending are compared with `=~=`, and the
+context table by table, as the block does.
 
 **A proof by hand in a large context.** `lender.step(routed)` is read with every arm of `step`,
 one for each command of the context, and so a proof by hand grows with the context: in a context

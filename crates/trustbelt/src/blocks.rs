@@ -1580,6 +1580,27 @@ pub fn text_of(name: &str, input: &TokenStream) -> Text {
             TokenTree::Ident(ident) => Some(ident.to_string()),
             TokenTree::Group(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => None,
         });
+        // `proved by <lemma>` at the end of the scenario's body.
+        for (tree, _) in &trees {
+            if let TokenTree::Group(body) = tree
+                && body.delimiter() == Delimiter::Brace
+            {
+                let inner: Vec<TokenTree> = body.stream().into_iter().collect();
+                for at in 0..inner.len() {
+                    if let (
+                        TokenTree::Ident(proved),
+                        Some(TokenTree::Ident(by)),
+                        Some(TokenTree::Ident(lemma)),
+                    ) = (&inner[at], inner.get(at + 1), inner.get(at + 2))
+                        && proved == "proved"
+                        && by == "by"
+                    {
+                        text.proofs
+                            .push((lemma.span().start().line, lemma.to_string()));
+                    }
+                }
+            }
+        }
     }
     text
 }

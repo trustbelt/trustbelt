@@ -1716,6 +1716,7 @@ impl<'a> Writer<'a> {
                     sent,
                     later,
                     reply,
+                    proved_by,
                 } => {
                     let each = |list: &[String]| {
                         if list.is_empty() {
@@ -1740,6 +1741,9 @@ impl<'a> Writer<'a> {
                         self.line(&format!("- Put off: {}", each(later)));
                     }
                     self.line(&format!("- The actor is told: {}", code(reply)));
+                    if let Some(lemma) = proved_by {
+                        self.line(&format!("- The ending is proved by hand, in `{lemma}`"));
+                    }
                 }
                 Ending::Rejected(Some((command, error, fields))) => {
                     let (carrying, written) = if fields.is_empty() {
