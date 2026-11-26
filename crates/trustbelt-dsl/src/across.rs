@@ -1427,6 +1427,7 @@ fn context_entries(read: &Crate<'_>, context: &Context<'_>, found: &mut Findings
                         Then::Now(issued, _, value)
                         | Then::Attempt(issued, _, value)
                         | Then::Later(issued, _, value, _) => (issued, value),
+                        Then::Each(each) => (&each.routed, &each.value),
                         Then::Outside(_, _) => continue,
                     };
                     if let Some(command) = read.command(issued) {
@@ -2171,11 +2172,12 @@ fn fields_from_facts(read: &Crate<'_>, context: &Context<'_>, found: &mut Findin
         for group in piece.policies {
             for (_, _, _, thens) in &group.rows {
                 for then in thens {
-                    let (Then::Now(routed, ..)
-                    | Then::Attempt(routed, ..)
-                    | Then::Later(routed, ..)) = then
-                    else {
-                        continue;
+                    let routed = match then {
+                        Then::Now(routed, ..)
+                        | Then::Attempt(routed, ..)
+                        | Then::Later(routed, ..) => routed,
+                        Then::Each(each) => &each.routed,
+                        Then::Outside(..) => continue,
                     };
                     let Some(from_facts) = of(routed) else {
                         continue;

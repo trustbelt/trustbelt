@@ -428,6 +428,11 @@ const CONTEXT_FORMS: &[Form] = &[
         host: Host::Quoted(GRAMMAR),
     },
     Form {
+        says: "A row of `policies` that issues an internal command at once for each element of a list its event carries, in the list's order, in the same unit of work: `now each`, the field of the event that holds the list, and a closure that names the type of each element, as a list's `all` does, and gives the command, its key read from the element. The commands may go to a different aggregate each, or to one twice, and an empty list issues nothing. The row issues nothing else, the command it issues leads to nothing at once, and it is `now` only: not `attempt`, `later` or `outside`. Its chain is the frame's fold of their steps (`lemma_each_command_follows`), which a proof by hand of the command takes apart one element at a time (`lemma_fanned_keeps`).",
+        written: "Hold::Given { attendees } => now each attendees, |attendee: MemberId| Certify(attendee);",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
         says: "An invariant across the aggregates, named, with after `refuses` a context it refuses, in braces as a state's refused value is: the tables it holds something in, and `rest: empty` for the others. A `forall` names its trigger at its binder, `#![trigger ..]`, which the document leaves out.",
         written: "invariants {\n    /// The shop packs what is paid for and nothing else. Between the steps of a command this is\n    /// broken; after the command it holds again.\n    paid_orders_are_packed: forall |id: OrderId| #![trigger parcels.has(id)]\n        (parcels.has(id) <==> (orders.has(id) && orders.at(id) is Paid))\n        && (parcels.has(id) ==> parcels.at(id) is Packed)\n        refuses { orders: { OrderId(1) => Order::Paid }, rest: empty },\n}",
         host: Host::Quoted(SHOP),

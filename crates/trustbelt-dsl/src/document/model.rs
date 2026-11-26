@@ -452,6 +452,13 @@ pub enum Then {
         written: String,
         because: String,
     },
+    /// `now each attendees, |attendee: MemberId| Certify(attendee)`: a command at once for each
+    /// element of a list the event carries.
+    Each {
+        routed: String,
+        list: String,
+        written: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -819,6 +826,16 @@ fn then(then: &crate::bounded_context::Then) -> Then {
             routed: routed.to_string(),
             written: command_written(routed, key, value),
             because: because.to_string(),
+        },
+        Written::Each(each) => Then::Each {
+            routed: each.routed.to_string(),
+            list: each.list.to_string(),
+            written: format!(
+                "|{}: {}| {}",
+                each.element,
+                code(&quote::ToTokens::to_token_stream(&each.ty)),
+                command_written(&each.routed, &each.key, &each.value)
+            ),
         },
     }
 }

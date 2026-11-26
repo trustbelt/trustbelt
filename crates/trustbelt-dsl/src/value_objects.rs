@@ -1055,6 +1055,55 @@ fn list(docs: &[Attribute], name: &Ident, element: &Type, most: &LitInt) -> Toke
                 self.0.spec_sum(start, add, #bound)
             }
 
+            /// The elements, first to last: what a proof of a row of `policies` that issues a
+            /// command for each element (`now each`) walks.
+            pub open spec fn spec_elements(self) -> ::vstd::prelude::Seq<#element> {
+                self.0.spec_elements(#bound)
+            }
+
+            /// What `by` gives of each element, first to last: the reaction of a row of
+            /// `policies` that issues a command for each element (`now each`), which the block
+            /// writes; no operation of a domain.
+            pub open spec fn spec_each<U>(self, by: spec_fn(#element) -> U) -> ::vstd::prelude::Seq<U> {
+                self.0.spec_each(by, #bound)
+            }
+
+            /// What `make` gives of each element, first to last: the code of a row of `policies`
+            /// that issues a command for each element, `make` as code, `by` as a formula.
+            pub fn each<U, F: Fn(#element) -> U>(
+                self,
+                make: F,
+                Ghost(by): ::vstd::prelude::Ghost<spec_fn(#element) -> U>,
+            ) -> (out: Vec<U>)
+                requires
+                    forall|element: #element| #[trigger] make.requires((element,)),
+                    forall|element: #element, made: U|
+                        make.ensures((element,), made) #implies made == by(element),
+                ensures
+                    out@ == self.spec_each(by),
+            {
+                self.0.each(make, Ghost(by), #bound)
+            }
+
+            /// Every element satisfies `holds` exactly when the list has no gap and each of its
+            /// elements does: `List::lemma_all_is_every` with the list's bound.
+            pub proof fn lemma_all_is_every(self, holds: spec_fn(#element) -> bool)
+                ensures
+                    self.spec_all(holds) == (self.spec_elements().len() == self.spec_count()
+                        && forall|at: ::vstd::prelude::int| 0 <= at < self.spec_elements().len() #implies holds(#[trigger] self.spec_elements()[at])),
+            {
+                self.0.lemma_all_is_every(holds, #bound);
+            }
+
+            /// The elements summed from `start` are their fold, first to last:
+            /// `List::lemma_sum_is_fold` with the list's bound.
+            pub proof fn lemma_sum_is_fold<A>(self, start: A, add: spec_fn(A, #element) -> A)
+                ensures
+                    self.spec_sum(start, add) == self.spec_elements().fold_left(start, add),
+            {
+                self.0.lemma_sum_is_fold(start, add, #bound);
+            }
+
             /// The elements summed from `start`: `add` as code, `added` as a formula.
             pub fn sum<A, F: Fn(A, #element) -> A>(
                 self,

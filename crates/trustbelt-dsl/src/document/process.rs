@@ -28,6 +28,8 @@ pub enum Edge {
     Outside,
     /// `later Command because Reason`.
     Later(String),
+    /// `now each list, |..| Command`: carried out at once for each element of the list.
+    Each(String, String),
 }
 
 /// What a rejection does to the command that led to it.
@@ -300,11 +302,17 @@ fn decided(
         let mut children = Vec::new();
         for then in &row.thens {
             match then {
-                Then::Now { routed, .. } | Then::Attempt { routed, .. } => {
-                    let (edge, rejected) = if matches!(then, Then::Now { .. }) {
-                        (Edge::Now(routed.clone()), Rejected::Never)
-                    } else {
-                        (Edge::Attempt(routed.clone()), Rejected::NoTrace)
+                Then::Now { routed, .. }
+                | Then::Attempt { routed, .. }
+                | Then::Each { routed, .. } => {
+                    let (edge, rejected) = match then {
+                        Then::Now { .. } => (Edge::Now(routed.clone()), Rejected::Never),
+                        Then::Each { list, .. } => {
+                            (Edge::Each(routed.clone(), list.clone()), Rejected::Never)
+                        }
+                        Then::Attempt { .. } | Then::Outside { .. } | Then::Later { .. } => {
+                            (Edge::Attempt(routed.clone()), Rejected::NoTrace)
+                        }
                     };
                     let Some(issued) = model.command(routed) else {
                         return Err(Refusal {

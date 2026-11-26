@@ -213,15 +213,15 @@ pub fn missing_operations(blocks: &[Block]) -> Vec<Crossed> {
     let mut read_values = Vec::new();
     let mut aggregates = Vec::new();
     let mut commands = Vec::new();
+    let mut policies = Vec::new();
     for (at, block) in blocks.iter().enumerate() {
         match crate::read::block(&block.macro_name, &block.tokens) {
             Parsed::ValueObjects(Ok(read)) => read_values.push((at, read)),
             Parsed::Aggregate(Ok(aggregate)) => aggregates.push((at, aggregate)),
             Parsed::Command(Ok(command)) => commands.push((at, command)),
-            Parsed::Declaring { read: Ok(_), .. }
-            | Parsed::Part { read: Ok(_), .. }
-            | Parsed::Scenario(Ok(_))
-            | Parsed::Other => {}
+            Parsed::Declaring { read: Ok(read), .. } => policies.push((at, read.entries.policies)),
+            Parsed::Part { read: Ok(read), .. } => policies.push((at, read.entries.policies)),
+            Parsed::Scenario(Ok(_)) | Parsed::Other => {}
             Parsed::ValueObjects(Err(_))
             | Parsed::Aggregate(Err(_))
             | Parsed::Command(Err(_))
@@ -288,7 +288,177 @@ pub fn missing_operations(blocks: &[Block]) -> Vec<Crossed> {
         };
         reader.command(command, aggregate.map(|a| &**a));
     }
+    for (block, groups) in &policies {
+        for group in groups {
+            for (routed, event, _, thens) in &group.rows {
+                for then in thens {
+                    if let crate::bounded_context::Then::Each(each) = then {
+                        let command = commands.iter().map(|(_, c)| c).find(|c| c.name == *routed);
+                        each_read(
+                            &values,
+                            *block,
+                            command.map(|c| &**c),
+                            event,
+                            each,
+                            &mut found,
+                        );
+                    }
+                }
+            }
+        }
+    }
     found
+}
+
+/// What a row that issues a command for each element of a list reads of other blocks: the field
+/// it names is a list of `value_objects!`, its closure names the type of that list's elements,
+/// and what it reads of an element is a field of it, or an operation it has. Said where the types
+/// are known, and nothing where they are not.
+fn each_read(
+    values: &Values<'_>,
+    block: usize,
+    command: Option<&Command>,
+    event: &Ident,
+    each: &crate::bounded_context::Each,
+    found: &mut Vec<Crossed>,
+) {
+    let Some(command) = command else {
+        return;
+    };
+    let Some(ty) = command
+        .arrows
+        .iter()
+        .filter(|a| a.event == *event)
+        .flat_map(|a| a.fields.iter())
+        .find(|(field, _)| *field == each.list)
+        .map(|(_, ty)| ty)
+    else {
+        return;
+    };
+    let mut say = |at: proc_macro2::Span, message: String| {
+        found.push(Crossed { block, at, message });
+    };
+    let shown = |ty: &Type| quote::ToTokens::to_token_stream(ty).to_string();
+    let list = match values.of(ty) {
+        Known::Value(name) => values.get(name),
+        Known::Holder(_) | Known::Integer(_) | Known::Unknown => None,
+    };
+    let element = match list {
+        Some(Value::List { element, .. }) => element,
+        Some(other) => {
+            say(
+                each.list.span(),
+                format!(
+                    "`each {}` walks a list, and `{}` of `{}::{event}` is `{}`, which \
+                     `value_objects!` declares as no list: a command for each element walks a \
+                     field of the event whose value is a list, `Attendees(List<MemberId>, at most \
+                     8);`",
+                    each.list,
+                    each.list,
+                    command.name,
+                    name_of(other)
+                ),
+            );
+            return;
+        }
+        None => return,
+    };
+    if shown(element) != shown(&each.ty) {
+        say(
+            quote::ToTokens::to_token_stream(&each.ty)
+                .into_iter()
+                .next()
+                .map_or(each.element.span(), |t| t.span()),
+            format!(
+                "the closure of `each {}` binds a `{}`, and the elements of `{}` are `{}`: write \
+                 `|{}: {}|`",
+                each.list,
+                shown(&each.ty),
+                shown(ty),
+                shown(element),
+                each.element,
+                shown(element)
+            ),
+        );
+        return;
+    }
+    // Each field read of the element, `attendee.card`: one its record declares.
+    let fields: Option<Vec<&Ident>> = match values.of(element) {
+        Known::Value(name) => match values.get(name) {
+            Some(Value::Record { fields, .. }) => Some(fields.iter().map(|(_, f, _)| f).collect()),
+            Some(_) => Some(Vec::new()),
+            None => None,
+        },
+        Known::Holder(_) | Known::Integer(_) | Known::Unknown => None,
+    };
+    let Some(fields) = fields else {
+        return;
+    };
+    let read: proc_macro2::TokenStream = each
+        .key
+        .iter()
+        .map(quote::ToTokens::to_token_stream)
+        .chain(std::iter::once(each.value.clone()))
+        .collect();
+    let mut wrong = None;
+    element_fields(&read, &each.element, &mut |field| {
+        if wrong.is_none() && !fields.contains(&field) {
+            wrong = Some(field.clone());
+        }
+    });
+    if let Some(field) = wrong {
+        let has = if fields.is_empty() {
+            format!("a `{}` has no fields", shown(element))
+        } else {
+            format!(
+                "its fields are {}",
+                fields
+                    .iter()
+                    .map(|f| format!("`{f}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        say(
+            field.span(),
+            format!(
+                "the closure of `each {}` reads `{}.{field}`, and `{}` has no field `{field}`: {has}",
+                each.list,
+                each.element,
+                shown(element)
+            ),
+        );
+    }
+}
+
+/// Each field read of `element` in `tokens`, `element.field` not followed by the arguments of a
+/// call.
+fn element_fields(
+    tokens: &proc_macro2::TokenStream,
+    element: &Ident,
+    out: &mut impl FnMut(&Ident),
+) {
+    use proc_macro2::TokenTree;
+    let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
+    for (at, tree) in trees.iter().enumerate() {
+        match tree {
+            TokenTree::Ident(name) if name == element => {
+                let dot =
+                    matches!(trees.get(at + 1), Some(TokenTree::Punct(p)) if p.as_char() == '.');
+                let called = matches!(
+                    trees.get(at + 3),
+                    Some(TokenTree::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Parenthesis
+                );
+                if let (true, Some(TokenTree::Ident(field)), false) =
+                    (dot, trees.get(at + 2), called)
+                {
+                    out(field);
+                }
+            }
+            TokenTree::Group(group) => element_fields(&group.stream(), element, out),
+            TokenTree::Ident(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+        }
+    }
 }
 
 /// The fields a binding of these states names: those every state holds, of one type written

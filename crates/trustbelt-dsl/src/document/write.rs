@@ -176,6 +176,9 @@ fn thens(row_binds: &Option<String>, thens: &[Then]) -> String {
             Then::Later {
                 written, because, ..
             } => format!("later: {}, because {}", code(written), small_words(because)),
+            Then::Each { list, written, .. } => {
+                format!("at once, for each of {}: {}", code(list), code(written))
+            }
         })
         .collect();
     // A row that binds nothing of its event (`{ .. }`) reads nothing worth saying.
@@ -431,6 +434,9 @@ impl<'a> Writer<'a> {
             for then in rows() {
                 let (into, line) = match then {
                     Then::Now { routed, .. } => (&mut at_once, words(routed)),
+                    Then::Each { routed, .. } => {
+                        (&mut at_once, format!("for each: {}", words(routed)))
+                    }
                     Then::Attempt { routed, .. } => {
                         (&mut at_once, format!("attempted: {}", words(routed)))
                     }
@@ -448,7 +454,8 @@ impl<'a> Writer<'a> {
                 let routed = match then {
                     Then::Now { routed, .. }
                     | Then::Attempt { routed, .. }
-                    | Then::Later { routed, .. } => routed,
+                    | Then::Later { routed, .. }
+                    | Then::Each { routed, .. } => routed,
                     Then::Outside { request, .. } => request,
                 };
                 let target = self.aggregate_of_command(routed)?.to_string();
@@ -949,11 +956,15 @@ impl<'a> Writer<'a> {
                         Then::Now { routed, .. } if *routed == command.name => {
                             "carried out at once"
                         }
+                        Then::Each { routed, .. } if *routed == command.name => {
+                            "carried out at once for each element of a list"
+                        }
                         Then::Attempt { routed, .. } if *routed == command.name => "attempted",
                         Then::Later { routed, .. } if *routed == command.name => "put off",
                         Then::Now { .. }
                         | Then::Attempt { .. }
                         | Then::Later { .. }
+                        | Then::Each { .. }
                         | Then::Outside { .. } => continue,
                     };
                     issued.push(format!(
@@ -1343,6 +1354,14 @@ impl<'a> Writer<'a> {
                         into.push((routed.clone(), ", carried out at once,", attempted));
                         attempted
                     }
+                    Edge::Each(routed, _) => {
+                        into.push((
+                            routed.clone(),
+                            ", carried out at once for each element,",
+                            attempted,
+                        ));
+                        attempted
+                    }
                     Edge::Attempt(routed) => {
                         into.push((routed.clone(), ", attempted,", true));
                         true
@@ -1506,6 +1525,14 @@ impl<'a> Writer<'a> {
         let (line, label) = match &node.edge {
             Edge::Decided => (Line::Solid, None),
             Edge::Now(routed) => (Line::Thick, Some(format!("at once: {}", words(routed)))),
+            Edge::Each(routed, list) => (
+                Line::Thick,
+                Some(format!(
+                    "at once, for each of {}: {}",
+                    list.replace('_', " "),
+                    words(routed)
+                )),
+            ),
             Edge::Attempt(routed) => (Line::Thick, Some(format!("attempted: {}", words(routed)))),
             Edge::Outside => (Line::Dotted, Some("asks outside".to_string())),
             Edge::Later(routed) => (Line::Dotted, Some(format!("later: {}", words(routed)))),
