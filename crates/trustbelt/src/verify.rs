@@ -216,6 +216,44 @@ pub fn nothing_to_prove(names: &[&str]) -> String {
     }
 }
 
+/// The threads Verus proves a context with, by its size: over 80 commands 4, over 120 commands 2;
+/// a smaller one with Verus's own number, one for each core. Verus prepares and keeps, for each
+/// module it is proving at once, state that grows with the whole crate, so its memory grows with
+/// its threads times the size of the context: measured on 26 November, a context of 120 commands
+/// peaked at 6.8 GB with 4 threads and passed 8 GB with 11, one of 150 at 7.7 GB with 2 and past
+/// 8 GB with 4 (`docs/domain.md`, "How large a context can be").
+pub const THREADS_BY_SIZE: [(usize, usize); 2] = [(120, 2), (80, 4)];
+
+/// The variable that sets the threads Verus proves with, whatever the size of the contexts.
+pub const THREADS_VARIABLE: &str = "TRUSTBELT_VERIFY_THREADS";
+
+/// The threads Verus proves with, where the tool chooses them, and why: `THREADS_VARIABLE` where
+/// it holds a number above 0; else those of `THREADS_BY_SIZE` for the largest context; none
+/// otherwise, and Verus takes one for each core.
+pub fn threads_for(largest: usize, set: Option<&str>) -> Result<Option<(usize, String)>> {
+    if let Some(set) = set {
+        return match set.trim().parse::<usize>() {
+            Ok(threads) if threads > 0 => {
+                Ok(Some((threads, format!("{THREADS_VARIABLE} sets it"))))
+            }
+            _ => bail!("{THREADS_VARIABLE} is `{set}`: write a number of threads above 0"),
+        };
+    }
+    Ok(THREADS_BY_SIZE
+        .iter()
+        .find(|(over, _)| largest > *over)
+        .map(|(over, threads)| {
+            (
+                *threads,
+                format!(
+                    "the largest bounded context holds {largest} commands, over {over}, and each \
+                     thread of Verus needs memory that grows with it; {THREADS_VARIABLE} sets \
+                     another number"
+                ),
+            )
+        }))
+}
+
 /// Runs the rules before Verus, as the gate `rules` of `check` runs them and by the function it
 /// calls: every rule of its kind on each crate to prove; on every other plain crate the rules a
 /// proof depends on (`rules::PROOF_RULES`), since a block of a domain written there is never
@@ -339,6 +377,15 @@ pub fn prove(workspace: &Workspace, packages: &[String], explain: bool) -> Resul
         "--",
         "--no-cheating",
     ]);
+    let mut largest = 0;
+    for package in &proved {
+        largest = largest.max(crate::document::commands_of(workspace, package)?);
+    }
+    let set = std::env::var(THREADS_VARIABLE).ok();
+    if let Some((threads, why)) = threads_for(largest, set.as_deref())? {
+        println!("verify: Verus proves with {threads} threads: {why}");
+        command.args(["--num-threads", &threads.to_string()]);
+    }
     // Verus does not open a condition that carries a message of the blocks, so with `--explain`
     // the blocks write their conditions bare (`trustbelt_dsl::EXPLAINING`).
     if explain {
@@ -417,6 +464,22 @@ mod tests {
             ("trustbelt-domain", &frame, Vec::new()),
             ("desk-domain", &desk, vec![("trustbelt-domain", &frame)]),
         ])
+    }
+
+    /// A context of more than 80 commands is proved with 4 threads, of more than 120 with 2, a
+    /// smaller one with Verus's own number, and `TRUSTBELT_VERIFY_THREADS` sets any number.
+    #[test]
+    fn a_large_context_is_proved_with_fewer_threads() -> Result<()> {
+        assert_eq!(threads_for(80, None)?, None);
+        let (threads, why) = threads_for(81, None)?.expect("a large context");
+        assert_eq!(threads, 4);
+        assert!(why.contains("holds 81 commands, over 80"), "{why}");
+        assert_eq!(threads_for(120, None)?.map(|(t, _)| t), Some(4));
+        assert_eq!(threads_for(150, None)?.map(|(t, _)| t), Some(2));
+        assert_eq!(threads_for(500, Some("8"))?.map(|(t, _)| t), Some(8));
+        assert!(threads_for(10, Some("0")).is_err());
+        assert!(threads_for(10, Some("many")).is_err());
+        Ok(())
     }
 
     #[test]

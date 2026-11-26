@@ -321,7 +321,30 @@ pub fn expand(name: &str, input: TokenStream) -> Result<TokenStream, (usize, Str
         "scenario" => trustbelt_dsl::expand_scenario(input),
         other => return Err((0, format!("`{other}!` is not one of the frame's blocks"))),
     };
-    expanded.map_err(|error| (error.span().start().line, error.to_string()))
+    let expanded = expanded.map_err(|error| (error.span().start().line, error.to_string()))?;
+    match refused_beside(&expanded) {
+        Some(refused) => Err(refused),
+        None => Ok(expanded),
+    }
+}
+
+/// A refusal a block writes beside what it becomes, `compile_error!` among its items (a context of
+/// more commands than it holds is written all the same, so that the crate's other blocks find
+/// its names): its line and its message, as the block's refusal, so that the rules print it
+/// before the compiler runs.
+fn refused_beside(expanded: &TokenStream) -> Option<(usize, String)> {
+    let trees: Vec<TokenTree> = expanded.clone().into_iter().collect();
+    trees.windows(3).find_map(|three| match three {
+        [
+            TokenTree::Ident(name),
+            TokenTree::Punct(bang),
+            TokenTree::Group(said),
+        ] if name == "compile_error" && bang.as_char() == '!' => {
+            let message: verus_syn::LitStr = verus_syn::parse2(said.stream()).ok()?;
+            Some((message.span().start().line, message.value()))
+        }
+        _ => None,
+    })
 }
 
 /// The leaves of a block's text on one line: identifiers, punctuation and literals as written.

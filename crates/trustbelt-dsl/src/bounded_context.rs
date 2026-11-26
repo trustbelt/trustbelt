@@ -109,7 +109,9 @@
 //! `reaction` is a formula of the context of its own, and a lemma of `group_context` gives it
 //! where its command or its event is the one; each obligation of `Chained` that speaks of every
 //! command is proved in a lemma for each command, which hides `step` and uses the group, so that
-//! it reads the arm of its own command alone; `example_is_carried` in a lemma for each kind;
+//! it reads the arm of its own command alone, and the obligation, and `Sound`'s over every
+//! external command, a piece of the commands at a time (`pieces`), so that no query holds an arm
+//! for every command; `example_is_carried` in a lemma for each kind;
 //! `apply` in a function for each command and one for the commands of each table, `react` in one
 //! for each aggregate; and each invariant is a formula of the tables it reads, so that where a
 //! step changes none of them it is the same term before and after.
@@ -5261,10 +5263,11 @@ fn waiting_not_asked(
     )
 }
 
-/// The most commands a bounded context holds: the largest context measured to verify (docs/domain.md,
-/// "How large a context can be"). Verus needs some 90 MB of memory for each command, in the
-/// queries it runs at once, and a context of 200 did not verify in 16 GB.
-pub(crate) const MOST_COMMANDS: usize = 100;
+/// The most commands a bounded context holds: the largest context measured to verify under 8 GB
+/// (docs/domain.md, "How large a context can be"). Verus proves a crate in one process, whose
+/// memory grows some 50 MB with each command: 150 commands peaked at 7.7 GB, with the 2 threads
+/// `trustbelt verify` gives Verus for a context that large.
+pub(crate) const MOST_COMMANDS: usize = 150;
 
 /// A context of more commands than `MOST_COMMANDS` refused at its name, with the cure: two
 /// contexts that share values. Refused by the compiler, before Verus runs, so that its author never
@@ -5278,12 +5281,12 @@ fn most_commands(context: &BoundedContext) -> syn::Result<()> {
         context.name.span(),
         format!(
             "`{name}` holds {count} commands, and a bounded context holds at most {MOST_COMMANDS}: \
-             Verus proves a context in one piece, with some 90 MB of memory for each command, so \
-             a context of 100 commands needs some 9 GB and one of 200 did not verify in 16 GB. \
-             Split it in two bounded contexts, each a crate with its own commands, that share \
-             their values through a crate of `value_objects!` both depend on, and where one \
-             wants something of the other, send a request the other answers with an external \
-             command",
+             Verus proves a context in one process, whose memory grows some 50 MB with each \
+             command, so that a context of {MOST_COMMANDS} commands needs some 7.7 GB and 10 \
+             minutes, and a larger one more than 8 GB. Split it in two bounded contexts, each a \
+             crate with its own commands, that share their values through a crate of \
+             `value_objects!` both depend on, and where one wants something of the other, send \
+             a request the other answers with an external command",
             name = context.name,
         ),
     ))
@@ -6947,9 +6950,18 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
             }
         });
         steady_by.push((pattern.clone(), quote! { self.#steady_lemma(#arguments); }));
-        happened_by.push((pattern.clone(), quote! { self.#happened_lemma(#arguments); }));
-        weigh_by.push((pattern.clone(), quote! { self.#weigh_lemma(#arguments, index); }));
-        asked_by.push((pattern.clone(), quote! { self.#asked_lemma(#arguments, at); }));
+        happened_by.push((
+            pattern.clone(),
+            quote! { self.#happened_lemma(#arguments); },
+        ));
+        weigh_by.push((
+            pattern.clone(),
+            quote! { self.#weigh_lemma(#arguments, index); },
+        ));
+        asked_by.push((
+            pattern.clone(),
+            quote! { self.#asked_lemma(#arguments, at); },
+        ));
     }
     // What each obligation over every command reads, which its arms take from the lemma of each
     // command as it is: hidden in it, so that Verus does not read the step of every command in

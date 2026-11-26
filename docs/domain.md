@@ -12,7 +12,7 @@ stand only proofs, helper formulas, and code proved equal to a formula (the rule
 name a block declares is declared by one block of the crate, and a name a block writes of yours
 (`OrderEvent` of `Order`) that you also declare is refused at your line (the rule `taken`).
 
-Read the shop, `example/shop/domain/src/lib.rs`, 384 lines, beside this page: it is the smallest
+Read the shop, `example/shop/domain/src/lib.rs`, 388 lines, beside this page: it is the smallest
 complete domain. The other examples, and what each is for, are in the [README](../README.md).
 `trustbelt expand -p <crate> [<block>]` prints what a block becomes, as plain Rust inside `verus!`;
 `trustbelt document -p <crate>` the document generated from the blocks ([below](#the-document-generated-from-the-blocks)).
@@ -681,7 +681,9 @@ equal, from what the table says (`table::NotHandled`).
 
 Each arm of `step`, `applied` and `reaction` is a formula of its own, and every proof the block
 writes hides `step` and reads the arms of its own chain alone, so that a proof costs about the
-same in a context of any size ([How large a context can be](#how-large-a-context-can-be)).
+same in a context of any size; an obligation that speaks of every command is proved a piece at a
+time, the commands of one table, twelve at most, in a lemma of their own, so that no query holds
+an arm for every command ([How large a context can be](#how-large-a-context-can-be)).
 
 **What Verus proves.** Every step keeps the context steady and is the context before it with its
 one event applied; every chain ends; every external command keeps the invariants, and each kind is
@@ -1339,35 +1341,68 @@ its row on every run; the second row was counted once, on an earlier shop.
 
 ## How large a context can be
 
-Measured on 23 November by the test `measure` of `crates/trustbelt/tests/scale.rs`, which writes a
-context of the lender's shape, ten commands a group, and runs `trustbelt check` on it, on 12 arm64
-cores and 24 GB (`TRUSTBELT_SCALE=10,20,30,100 cargo test -p trustbelt --test scale measure --
---ignored --nocapture`). Each row and each bullet below is a measurement of its day, at the
-grammar of that hour: each change of what the blocks write moves the counts of Verus by a few in a
-hundred, so a later run gives other numbers (1,149 verified at 30 commands after the last step of
-the grammar of 23 November, where the row says 1,125):
+**A context holds at most 150 commands**, and `bounded_context!` refuses more at its name: Verus
+proves a crate in one process, and the memory of that process grows some 50 MB with each command,
+so that 150 commands take 7.7 GB and a larger context more than 8 GB. The refusal names the limit,
+the memory and the cure, two bounded contexts that share values ([Several bounded
+contexts](#several-bounded-contexts)); the context is written all the same beside it, so that the
+compiler says the refusal and not an error at every name of the context. The lender has 11
+commands.
 
-| Commands | Source lines | Expansion lines | Verus | format, rules, Clippy, document, test | `verify` alone | Its peak memory | Document |
-|---|---|---|---|---|---|---|---|
-| 10 | 1,004 | 21,172 | 413 verified | 1.0 s, 1.0 s, 0.6 s, 0.0 s, 1.0 s | 7.3 s | 1.0 GB | 778 lines, 42 kB |
-| 20 | 1,902 | 41,855 | 769 verified | 1.9 s, 2.0 s, 1.0 s, 0.1 s, 1.8 s | 14.9 s | 1.5 GB | 1,480 lines, 80 kB |
-| 30 | 2,800 | 62,717 | 1,125 verified | 2.9 s, 3.0 s, 1.5 s, 0.1 s, 2.7 s | 24.8 s | 2.1 GB | 2,182 lines, 118 kB |
-| 100 | 9,086 | 214,034 | 3,617 verified | 10.2 s, 10.6 s, 5.1 s, 0.3 s, 9.3 s | 3 min 39 s | 8.4 GB | 7,096 lines, 385 kB |
+Measured on 26 November by `crates/trustbelt/tests/scale.rs`, which writes a context of the
+lender's shape, ten commands and three tables a group (`TRUSTBELT_SCALE=<n> cargo test -p
+trustbelt --test scale generate_only -- --ignored` writes it into the copy that
+`TRUSTBELT_SCALE_COPY` names), and `trustbelt verify -p scale-domain` run on it under a cap of 8 GB
+(`systemd-run --user --scope -p MemoryMax=8G`), on 12 arm64 cores; the peak is that of the cap's
+group, Verus and Z3 together. `verify` gives Verus fewer threads as a context grows (below); the
+rows of 120 and 150 commands ran `cargo verus` with those threads:
 
-- **A context holds at most a hundred commands, and `bounded_context!` refuses more at its
-  name.** A hundred pass every gate. Verus proves a context in one piece and needs some 90 MB of
-  memory for each command (below); a context of 200 commands, a hundred tables of the `listed`
-  shape below, took 16 GB in 16 minutes without finishing, on 26 November, and was stopped. The
-  message names the limit and the cure, two bounded contexts that share values ([Several bounded
-  contexts](#several-bounded-contexts)). The lender has 11 commands.
-- **`then` that names only what changed costs the solver nothing.** Measured again at 30 commands
-  on 23 November, before and after the change: 1,129 and 1,156 verified, `verify` alone 26.6 s and
-  25.4 s, its peak memory 2.1 GB both; the lender's `verify`, whose scenarios chain eight deep, 16.2
-  s and 16.9 s.
-- **Every gate but Verus grows linearly and stays seconds.** `verify` takes minutes at a hundred
-  commands, and the proof of one block alone is not built ([BACKLOG.md](../BACKLOG.md)).
+| Commands | Tables | Verus | `verify` | Threads | Peak memory |
+|---|---|---|---|---|---|
+| 10 | 3 | 481 verified | 8 s | 11 | 1.0 GB |
+| 30 | 9 | 1,317 verified | 28 s | 11 | 2.7 GB |
+| 80 | 24 | 3,407 verified | 1 min 53 s | 11 | 5.7 GB |
+| 100 | 30 | 4,243 verified | 2 min 50 s | 4 | 5.8 GB |
+| 120 | 36 | 5,079 verified | 4 min 7 s | 4 | 6.8 GB |
+| 140 | 42 | 5,915 verified | 6 min | 4 | 7.8 GB |
+| 150 | 45 | 6,333 verified | 9 min 37 s | 2 | 7.7 GB |
 
-**By tables.** Measured on 26 November by the test `measure_tables` of the same file, which writes
+What grows, and what was done, each measured on the same day:
+
+- **Verus proves a crate in one process.** It refuses to prove a part of a crate with
+  `--no-cheating` (`--verify-module` among the options it refuses), so the gate cannot run a
+  context in several processes; one process holds the whole crate.
+- **What the compiler and Verus read before any proof grows some 26 MB a command**: 0.6 GB at 10
+  commands, 2.7 GB at 100, 3.8 GB at 150. Some two thirds of what the blocks write is the
+  scenarios', and most of that the walks of their chains, one for each part of an ending.
+- **Verus sets up state for each module it proves, which grows with the whole crate, and keeps
+  it to the end.** Each part of a scenario's ending stood apart, a prover of its own, which made
+  some eight modules of Verus a command: at 100 commands 4 GB went to that setup before any query
+  ran, and the crate did not verify in 8 GB. The parts are now proved in their scenario's module,
+  and a scenario's items stand in its file's module (`a_paid_order::given()` names them as
+  before), so that a file is one module of Verus. A file of many scenarios is proved in one
+  thread, which made the tool hire's `verify` slower (1 min 50 s for the seven crates, then 2 min
+  28 s).
+- **Each thread of Verus needs memory that grows with the context.** 120 commands passed 8 GB
+  with Verus's 11 threads and peaked at 6.8 GB with 4; 150 passed 8 GB with 4 and peaked at 7.7
+  GB with 2. `trustbelt verify` gives Verus 4 threads for a context of more than 80 commands and 2
+  for one of more than 120, and says so; `TRUSTBELT_VERIFY_THREADS=<n>` sets another number,
+  where a machine has the memory.
+- **An obligation that speaks of every command was one query.** `step_keeps_steady`,
+  `waiting_is_asked_for` and `issued_commands_weigh_less` passed the solver's limit at 120
+  commands. Each obligation over every command is now proved a piece at a time, the commands of
+  one table, twelve at most, in a lemma of their own.
+- **The context's own proofs are one module of Verus**, proved one after another in one thread:
+  163 s of the 247 s at 120 commands, 288 s of the 577 s at 150. They set the time of a large
+  context.
+- **A proof by hand that reads every arm of `step` grows with the context**: the scale test's
+  proofs of a command whose event issues another at once took 0.19 s at 20 commands and 1.6 s at
+  100 (4.2 s at worst), and in the tool hire two such proofs passed the solver's limit.
+  Hidden, as [Writing a proof](proofs.md) says to write first, it reads the arms of its own chain:
+  0.07 s at 20 commands, 0.22 s at 120 and at 140.
+
+**By tables.** Measured earlier on 26 November, before the changes above, by the test
+`measure_tables` of the same file, which writes
 a context of so many tables, each holding an aggregate of its own with commands of its own, and
 runs `trustbelt check` on it (`TRUSTBELT_TABLES=17,30,50,100 TRUSTBELT_SHAPE=listed cargo test -p
 trustbelt --test scale measure_tables -- --ignored --nocapture`), on the same machine shared with
@@ -1392,10 +1427,11 @@ other work, so that the times are rough. `plain` is an aggregate of two states a
   line of sixteen commands each on a table of its own, the solver met its limit there at 17. Each table's loop is now a
   function of its own (`write_order`), whose `ensures` names its table, and `written` calls them
   in turn: no proof reads the writes of two tables.
-- **The cost now follows the commands, not the tables.** The verified count grows by some 55 a
-  table of the plain shape and 85 of the listed one, and the peak memory by some 70 to 95 MB a
-  command, a little faster towards a hundred; a hundred commands take 8 to 9.5 GB, whatever the
-  shape, as in the table above of the lender's shape. That is the limit `bounded_context!` holds.
+- **The cost follows the commands, not the tables.** The verified count grows by some 55 a
+  table of the plain shape and 85 of the listed one. After the changes above, 100 tables of the
+  plain shape (100 commands, `TRUSTBELT_TABLES=100 TRUSTBELT_SHAPE=plain` with `generate_only`)
+  verify in 8 min 38 s, 6,139 verified, with a peak of 6.7 GB and 4 threads, where they took 9.4
+  GB.
 
 ## Not built yet
 

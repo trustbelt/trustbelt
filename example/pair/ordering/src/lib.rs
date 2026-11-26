@@ -216,6 +216,10 @@ proof fn lemma_recording_a_charge_keeps_the_invariants(
             Routed::External(External::RecordCharge(id, command)),
         ) is Ok,
 {
+    // The arms of `step` of the commands of this chain alone are read.
+    hide(<Ordering as BoundedContext>::step);
+    broadcast use group_context;
+
     let routed = Routed::<External, Internal>::External(External::RecordCharge(id, command));
     lemma_handled_in::<OrderId, RecordCharge, DomainEvent>(ordering.orders, id, command);
     if ordering.orders.contains_key(id) && ordering.orders[id] is AwaitingCharge

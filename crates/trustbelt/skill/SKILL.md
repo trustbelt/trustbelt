@@ -114,14 +114,14 @@ obligation: what you wrote, where Verus points, what it says, what it means, wha
 ## When a proof is needed
 
 Name no lemma in the command's row first: the block writes the proof of a command none of whose
-events issues anything at once. A lemma by hand, named in the row after `proved by`, is needed
-where a row of its events issues `now` or `attempt`, alone or in `each`, or where Verus names an invariant at
-the command's row. Then read [proofs.md](proofs.md): the statement every such lemma has, the names
-it reads, the frame's lemmas, the templates; copy the one of your shape and keep it small. Where
-the frame's lemmas do not carry an invariant across the chain in a few lines, write the step as a
-`proof fn` of your own beside the proof. Where an arrow, a way of `may become`, `steps left` or an
-operation fails and the block is right (a product Verus does not find), its message says which
-lemma to name after `proved by` there.
+events issues anything at once. A lemma by hand, named in the row after `proved by`, is needed where
+a row of its events issues `now` or `attempt`, alone or in `each`, or where Verus names an invariant
+at the command's row. Then read [proofs.md](proofs.md): the statement every such lemma has, the
+names it reads, the frame's lemmas, the templates; copy the one of your shape, keep it small, begin
+it `hide(<Shop as BoundedContext>::step); broadcast use group_context;`. Where the frame's lemmas do
+not carry an invariant across the chain in a few lines, write the step as a `proof fn` of your own
+beside the proof. Where an arrow, a way of `may become`, `steps left` or an operation fails and the
+block is right (a product Verus does not find), its message says what to name after `proved by`.
 
 ## What a domain cannot hold
 
@@ -139,7 +139,7 @@ table says instead, tell your person which limit the business met, and go on.
 | a fact that the elements of a list fit one aggregate together (two lines to one account) | a fact over each element speaks of the context before the command, each element alone | a question written by hand that adds the elements up (`trustbelt explain bounded_context`), and a proof by hand that carries the sum |
 | an `each` inside an `each` in a row of `policies` | refused at the inner `each` | the event carries the inner elements in a list of their own |
 | a scenario of a long chain | a line is walked as far as 20 events, a chain of another shape depth first as far as 7; a `rejected:` scenario only a level in | the command at once first in its row, which makes a line; fewer elements in the scenario's data; or the ending proved by hand, `proved by lemma_..,` ([proofs.md](proofs.md)) |
-| a very large context | at most 100 commands, refused at the context's name past that | two contexts that share a crate of values |
+| a very large context | at most 150 commands, refused at the context's name past that; `trustbelt verify` gives Verus fewer threads over 80 | two contexts that share a crate of values |
 
 ## When to stop and ask
 

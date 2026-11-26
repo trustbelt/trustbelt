@@ -141,6 +141,10 @@ payment, whose event issues it first in its row. From the shop:
 
 ```rust
 {
+    // The arms of `step` of the commands of this chain alone are read.
+    hide(<Shop as BoundedContext>::step);
+    broadcast use group_context;
+
     let routed = Routed::<External, Internal>::External(External::RecordPayment(id, command));
     lemma_handled_in::<OrderId, RecordPayment, DomainEvent>(shop.orders, id, command);
     if shop.orders.contains_key(id) && shop.orders[id] is Open && command.payment is Succeeded {
@@ -328,9 +332,11 @@ takes `lemma_link` for each, and one split where a command issues one command fi
 takes `lemma_one_command_follows`. The lists of the ending are compared with `=~=`, and the
 context table by table, as the block does.
 
-**A proof by hand in a large context.** `lender.step(routed)` is read with every arm of `step`,
-one for each command of the context, and so a proof by hand grows with the context: in a context
-of a hundred commands it takes a few seconds. Where it grows too large, write first
+**A proof by hand reads the arms of its own chain.** `lender.step(routed)` is read with every arm
+of `step`, one for each command of the context, so a proof by hand that reads it grows with the
+context: measured on 26 November in a generated context of 100 commands, such a proof took 1.6 s
+(4.2 s at worst), and in the tool hire two passed the solver's limit. Write first, in every proof
+by hand of a command,
 
 ```rust
     hide(<Lender as BoundedContext>::step);
@@ -340,9 +346,9 @@ of a hundred commands it takes a few seconds. Where it grows too large, write fi
 so that it reads the arms of the commands of its chain alone, as every proof the block writes
 does: `step` hidden, and the context's `group_context` used, whose lemmas give the arm of each
 command where its command is the one (`lemma_step_accept_offer` gives `lender.step(routed)` for
-`routed` an `AcceptOffer`); `trustbelt fmt` writes the import of `group_context`. The tool
-hire's context, of nine tables and twenty-five commands, took its proofs of the collection and of
-the voucher raised past the solver's limit: they, and the proof of the fees billed, write it.
+`routed` an `AcceptOffer`); `trustbelt fmt` writes the import of `group_context`. A proof so
+written costs about the same in a context of any size: 0.07 s in one of 20 commands, 0.22 s in one
+of 120 and of 140.
 
 **Where a proof stands.** In `verus!`, beside the block whose row names it after `proved by`: in a context in
 parts, in the file of that part (the lender's `application/context.rs` and `loan/context.rs`),

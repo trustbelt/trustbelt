@@ -6,6 +6,25 @@ block refuses it at your token and says what to write instead. After installing 
 read the releases since yours here, write the skill again (`trustbelt skill --write`), and run
 `trustbelt check`: each message stands at a line to change.
 
+## The next release, after 0.2.0
+
+Changed:
+
+- **A bounded context holds at most 150 commands**, where 0.2.0 refused more than 100, and a
+  context past it is written all the same beside its refusal, so the compiler says the refusal
+  alone. `trustbelt verify` proves a context of more than 80 commands with 4 threads of Verus and
+  one of more than 120 with 2, since Verus's memory grows with its threads times the context;
+  `TRUSTBELT_VERIFY_THREADS` sets another number. A context of 150 commands verifies in some 10
+  minutes under 8 GB.
+- **A proof by hand begins `hide(<Context as BoundedContext>::step); broadcast use
+  group_context;`**, so that it reads the arms of `step` of its own chain alone and costs the
+  same in a context of any size (0.2 s at 140 commands, where reading every arm took 1.6 s, and
+  4.2 s at worst, at 100). A proof without them still verifies as before.
+- **What a scenario writes beside its lemma stands in the scenario's file**, each item under its
+  name and the scenario's (`given_of_a_paid_order`), and the module of the scenario's name gives
+  each back its own name: `a_paid_order::given()` names it as before. A name of your own that
+  ends in `_of_<scenario>` may now be taken: the rules say which.
+
 ## 0.2.0
 
 Changed:

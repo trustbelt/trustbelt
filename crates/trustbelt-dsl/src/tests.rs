@@ -52,7 +52,11 @@ fn given_back(out: &str) -> String {
             let before = &rest[..found];
             let name_start = before.rfind("fn").map(|f| f + 2);
             match name_start {
-                Some(n) if before[n..].chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => {
+                Some(n)
+                    if before[n..]
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+                {
                     renamed.push_str(before);
                     renamed.push('(');
                 }
@@ -1058,8 +1062,8 @@ fn context_refuses_more_commands_than_verify_and_says_to_split_it() {
     says(
         &refused,
         &[
-            "`Shop` holds 101 commands, and a bounded context holds at most 100",
-            "a context of 100 commands needs some 9 GB and one of 200 did not verify in 16 GB",
+            "`Shop` holds 151 commands, and a bounded context holds at most 150",
+            "a context of 150 commands needs some 7.7 GB and 10 minutes, and a larger one more than 8 GB",
             "Split it in two bounded contexts",
             "a crate of `value_objects!` both depend on",
         ],
@@ -1659,7 +1663,9 @@ fn a_scenario_writes_its_lemma_and_beside_it_a_module_of_its_name() {
             "{item}: {beside}"
         );
         assert!(
-            module.contains(&format!("pubusesuper::{item}_of_a_paid_order as {item};").replace(' ', "")),
+            module.contains(
+                &format!("pubusesuper::{item}_of_a_paid_order as {item};").replace(' ', "")
+            ),
             "{item}: {module}"
         );
     }

@@ -278,6 +278,10 @@ proof fn lemma_recording_a_payment_keeps_the_invariants(
             Routed::External(External::RecordPayment(id, command)),
         ) is Ok,
 {
+    // The arms of `step` of the commands of this chain alone are read.
+    hide(<Shop as BoundedContext>::step);
+    broadcast use group_context;
+
     let routed = Routed::<External, Internal>::External(External::RecordPayment(id, command));
     lemma_handled_in::<OrderId, RecordPayment, DomainEvent>(shop.orders, id, command);
     if shop.orders.contains_key(id) && shop.orders[id] is Open && command.payment is Succeeded {

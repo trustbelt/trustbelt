@@ -89,6 +89,46 @@ fn texts_of(workspace: &Workspace, package: &Package) -> Result<Vec<(PathBuf, St
     Ok(texts)
 }
 
+/// How many commands the bounded context of a crate holds: the rows of `commands` of each
+/// `bounded_context!` block of the crate, the declaring block's and each part's, each row starting
+/// with `external` or `internal`; none in a crate without one. `verify` reads it to choose how many
+/// threads Verus proves with.
+pub fn commands_of(workspace: &Workspace, package: &Package) -> Result<usize> {
+    let mut count = 0;
+    for (shown, text) in texts_of(workspace, package)? {
+        for block in blocks_in(&shown, &text)? {
+            if block.macro_name == "bounded_context" {
+                count += rows_of_commands(&block.tokens);
+            }
+        }
+    }
+    Ok(count)
+}
+
+/// The rows of the `commands { .. }` of a block's tokens.
+fn rows_of_commands(tokens: &proc_macro2::TokenStream) -> usize {
+    use proc_macro2::{Delimiter, TokenTree};
+    let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
+    trees
+        .windows(2)
+        .filter_map(|two| match two {
+            [TokenTree::Ident(word), TokenTree::Group(rows)]
+                if word == "commands" && rows.delimiter() == Delimiter::Brace =>
+            {
+                Some(
+                    rows.stream()
+                        .into_iter()
+                        .filter(|tree| {
+                            matches!(tree, TokenTree::Ident(word) if word == "external" || word == "internal")
+                        })
+                        .count(),
+                )
+            }
+            _ => None,
+        })
+        .sum()
+}
+
 /// The path from one directory to another, both under the workspace's root, with `/`: from
 /// `example/pair/ordering` to `example/pair/values` is `../values`.
 fn relative(from: &Path, to: &Path) -> String {

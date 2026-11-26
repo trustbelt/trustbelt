@@ -1422,8 +1422,7 @@ fn gives_back_its_name(item: &Item, module: &str) -> bool {
     let verus_syn::UseTree::Rename(rename) = &*path.tree else {
         return false;
     };
-    path.ident == "super"
-        && rename.ident.to_string() == format!("{}_of_{module}", rename.rename)
+    path.ident == "super" && rename.ident == format!("{}_of_{module}", rename.rename)
 }
 
 /// Whether the plain build erases an item whole, or it binds names only: a `spec fn` or a

@@ -40,7 +40,15 @@
 //! ```
 //!
 //! With `TRUSTBELT_SCALE_COPY=<dir>`, each makes its copy there and keeps it, with its build, for
-//! the next run. The tests read the repository this crate is developed in, so they are left out
+//! the next run. A fourth, `generate_only`, writes the crate of `TRUSTBELT_SCALE` commands (or of
+//! `TRUSTBELT_TABLES` tables) into that copy and proves nothing, for a measurement that runs
+//! `trustbelt verify -p scale-domain` or Verus by hand under a cap of memory, as the table of
+//! `docs/domain.md` was measured:
+//!
+//! ```sh
+//! TRUSTBELT_SCALE_COPY=<dir> TRUSTBELT_SCALE=150 cargo test -p trustbelt --test scale generate_only -- --exact --ignored
+//! cd <dir> && systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 cargo run -p trustbelt -- verify -p scale-domain
+//! ``` The tests read the repository this crate is developed in, so they are left out
 //! of the published package.
 
 use std::io::{BufRead, BufReader};
@@ -326,23 +334,37 @@ fn measure() -> Result<()> {
     Ok(())
 }
 
-/// Writes the crate of `TRUSTBELT_SCALE` commands (one size, a multiple of ten) into the copy that
-/// `TRUSTBELT_SCALE_COPY` names, with its imports and its document, and proves nothing: for
-/// running Verus on it by hand, with its own options, when a measurement needs more than `measure`
-/// prints.
+/// Writes the crate of `TRUSTBELT_SCALE` commands (one size, a multiple of ten), or, where
+/// `TRUSTBELT_TABLES` names a number, of so many tables in the shape `TRUSTBELT_SHAPE` names, into
+/// the copy that `TRUSTBELT_SCALE_COPY` names, with its imports and its document, and proves
+/// nothing: for running Verus on it by hand, with its own options, when a measurement needs more
+/// than `measure` prints.
 #[test]
 #[ignore = "writes a generated crate into a kept copy of the repository"]
 fn generate_only() -> Result<()> {
-    let size: usize = std::env::var("TRUSTBELT_SCALE")?.trim().parse()?;
-    if size == 0 || size % PER_GROUP != 0 {
-        return Err(format!("TRUSTBELT_SCALE takes a multiple of {PER_GROUP}").into());
-    }
     if std::env::var_os("TRUSTBELT_SCALE_COPY").is_none() {
         return Err("TRUSTBELT_SCALE_COPY names the copy to write into".into());
     }
     let copy = scratch_copy()?;
     let dir = copy.path();
-    generate(&dir.join(CRATE), size / PER_GROUP)?;
+    if let Ok(tables) = std::env::var("TRUSTBELT_TABLES") {
+        let shape = match std::env::var("TRUSTBELT_SHAPE").as_deref() {
+            Ok("plain") | Err(_) => Shape::Plain,
+            Ok("listed") => Shape::Listed,
+            Ok(other) => {
+                return Err(
+                    format!("TRUSTBELT_SHAPE is `plain` or `listed`, not `{other}`").into(),
+                );
+            }
+        };
+        generate_tables(&dir.join(CRATE), tables.trim().parse()?, shape)?;
+    } else {
+        let size: usize = std::env::var("TRUSTBELT_SCALE")?.trim().parse()?;
+        if size == 0 || !size.is_multiple_of(PER_GROUP) {
+            return Err(format!("TRUSTBELT_SCALE takes a multiple of {PER_GROUP}").into());
+        }
+        generate(&dir.join(CRATE), size / PER_GROUP)?;
+    }
     passed("trustbelt fmt", trustbelt(dir, &["fmt"])?)?;
     passed(
         "trustbelt document --write",

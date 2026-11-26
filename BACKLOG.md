@@ -177,6 +177,34 @@ types and its tests.
 
 Limits of what a domain can say:
 
+- **A context holds at most 150 commands, and one of 150 takes 10 minutes.** Verus proves a crate
+  in one process, and refuses to prove a part of it with `--no-cheating`, so the gate cannot
+  split a context; its memory grows some 50 MB a command, 7.7 GB at 150 with 2 threads, and
+  `bounded_context!` refuses more (`MOST_COMMANDS`; `docs/domain.md`, "How large a context can
+  be"). What remains, measured on 26 November: what the compiler and Verus read before any proof,
+  some 26 MB a command (3.8 GB at 150), two thirds of it the scenarios' walks, one for each part of
+  an ending, each link four calls of the frame; the state Verus sets up and keeps for each module,
+  which grows with the crate; and the context's own proofs, one module of Verus proved in one
+  thread (288 s of 577 s at 150). Leads: a walk of fewer calls (one lemma for a link and what is
+  carried out in it was tried: stated as implications, Verus met them on every link and the
+  grammar example did not end in eight minutes; a form that keeps the call under its `if` is
+  open); the context's proofs in a few modules of their own, for time, at the memory of each
+  module; at Verus, the state of each module cloned whole and kept to the end of the run. The
+  first real domain has 130 to 150 commands: it fits, with little room.
+- **A proof by hand reads every arm of `step` unless it says not to.** It costs 0.07 s at 20
+  commands and 0.22 s at 140 where it begins `hide(<C as BoundedContext>::step); broadcast use
+  group_context;`, and grows with the context where it does not (1.6 s, 4.2 s at worst, at 100);
+  `docs/proofs.md` and the skill say to write it, and the examples do. Proposed, so that it needs
+  no line: `step` opaque where the block writes it, and `broadcast use group_context` at the
+  module of the declaring block and of each part. And the proof of a command that keeps
+  invariants it does not read could be one lemma of the frame
+  (`lemma_raising_a_voucher_keeps_the_invariants` is 120 lines that only show the other tables
+  unchanged): not built.
+- **Proving one block alone** (the maintainers decide). `verify` takes 8 s at 10 commands, 2 min
+  50 s at 100 and some 10 minutes at 150. Proving what one block writes alone (`verify -p <crate>
+  <block>`) would cut the author's loop, at the price of a second way to verify that proves less
+  than the gate; Verus itself refuses `--verify-module` and `--verify-function` with
+  `--no-cheating`, so it would run without it, and the gate would still prove the whole.
 - **An argument by hand reaches four places of the blocks, not every proof a block writes.**
   `proved by` stands after an arrow of `command!`, a command of `handles` and a row of `steps
   left` of `aggregate!`, and an operation of `value_objects!` ([proofs.md](docs/proofs.md), "An
@@ -208,16 +236,6 @@ Limits of what a domain can say:
   domain does not. A reader of the document sees "done" for a command that changed nothing. Wanted:
   a reply of the domain that says nothing happened, which `scenario!` proves from
   `lemma_nothing_happened`, and a `reply:` that names it.
-- **A proof by hand of a command grows with its context.** Adding the vouchers and the day book to
-  `example/grammar` (two tables, four commands) doubled the cost of
-  `lemma_collecting_keeps_the_invariants` (7.1M to 13.4M of the solver's 30M), which reads every
-  arm of `step`, and with the bays and the accreditation beside them it passed the limit, as did
-  the voucher's own proof: they now hide `step` and use `group_context` ("A proof by hand in a
-  large context", `docs/proofs.md`), which an author learns only from the solver's bare "resource
-  limit". The proof by hand of a command that keeps invariants it does not read could be one
-  lemma of the frame
-  (`lemma_raising_a_voucher_keeps_the_invariants` is 120 lines that only show the other tables
-  unchanged).
 - **A context that asks nothing of the outside does not verify.** `requests: none` writes `pub
   enum Request {}`, and Verus refuses an enum without a variant ("datatype must have at least one
   non-recursive variant"), as it does for a context without internal commands, which the block
@@ -228,10 +246,6 @@ Limits of what a domain can say:
   as a fixed thing of its row: a request a row sends for each element of a list does not count,
   since the list may be empty, and one a command of the chain sends does not either. Proposed: an
   obligation over what the whole chain sends.
-- **A context of a hundred commands takes minutes to verify.** `verify` takes 7 s at 10 commands
-  and 3 min 39 s at 100 (`docs/domain.md`, "How large a context can be"). Proving what one block
-  writes alone (`verify -p <crate> <block>`) would cut that, at the price of a second way to
-  verify that proves less than the gate: the maintainers decide.
 - **A list made field by field is not refused where it arrives.** `Lines::new(&[..])` refuses
   more elements than the bound, as `Text::new` refuses a long text, but the places of
   `list::List` are public fields (Verus refuses an open formula over private ones), so an
@@ -391,15 +405,6 @@ The store, for whoever writes or runs one:
   lemma's name in the block (`mismatched types`, `this function takes 2 arguments`), not by the
   rule `named`, which reads only that the lemma exists.
 
-- **A context of more than a hundred commands is refused.** Verus proves a context in one piece
-  and needs some 90 MB of memory for each command, so `bounded_context!` refuses more than 100
-  (`MOST_COMMANDS`), the largest measured to verify (`docs/domain.md`, "How large a context can
-  be"); a context of 200 took 16 GB without finishing. What grows with the context: the memory of
-  the queries Verus runs at once, each obligation that dispatches over every command
-  (`step_keeps_steady` takes 11.6 of the 30 million resources a query has at 100), the axioms of
-  the crate in every query (3.6 million), and a proof by hand, which reads every arm of `step`.
-  Proving a context in modules of its own, or dispatch in two levels as `apply` does by table,
-  would raise the limit, when a context of that size is wanted.
 - **A scenario that ends `then: nothing` after a context reached does not hide `step`.** `hide`
   takes the bounded context by its own name, which only a context written out gives the scenario
   (`then`, or a context supposed); there the parts of its ending read every arm of `step`, which
@@ -465,6 +470,11 @@ The store, for whoever writes or runs one:
 - **The imports under `#[cfg(verus_only)]`** (the maintainers decide). `trustbelt fmt` writes
   them, and the rule `hidden` holds them, in some 1,900 lines of the tool (`imports.rs`,
   `erased.rs`, `by_hand.rs`); without them a proof by hand names each item by its path.
+- **A file of many scenarios is one module of Verus.** What a scenario writes stands in its file's
+  module, so that Verus does not set up a module for each scenario (`docs/domain.md`, "How large a
+  context can be"); the scenarios of one file are then proved one after another in one thread: the
+  tool hire, a crate of one file, went from 1 min 50 s to 2 min 28 s for the seven crates. A
+  context in parts, its scenarios beside each part, is not slowed.
 
 The repository's own gates:
 

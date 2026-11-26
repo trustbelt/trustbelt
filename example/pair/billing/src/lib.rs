@@ -170,6 +170,10 @@ proof fn lemma_charging_keeps_the_invariants(billing: Billing, id: OrderId, comm
             Routed::External(External::Charge(id, command)),
         ) is Ok,
 {
+    // The arms of `step` of the commands of this chain alone are read.
+    hide(<Billing as BoundedContext>::step);
+    broadcast use group_context;
+
     let routed = Routed::<External, Internal>::External(External::Charge(id, command));
     lemma_created_in::<OrderId, Charge, DomainEvent>(billing.bills, id, command);
     if !billing.bills.contains_key(id) && command.amount <= Money::LIMIT {

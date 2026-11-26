@@ -10,7 +10,9 @@ use crate::application::accept_offer::{AcceptOffer, AcceptOfferEvent};
 #[cfg(verus_only)]
 use crate::application::aggregate::{AcceptedApplication, Application, ApplicationEvent};
 #[cfg(verus_only)]
-use crate::context::{DomainEvent, External, Internal, Lender, Request, receivable_matches_loans};
+use crate::context::{
+    DomainEvent, External, Internal, Lender, Request, group_context, receivable_matches_loans,
+};
 #[cfg(verus_only)]
 use crate::facts::BookRoom;
 #[cfg(verus_only)]
@@ -170,6 +172,10 @@ pub proof fn lemma_accepting_an_offer_keeps_the_invariants(
             Routed::External(External::AcceptOffer(id, command)),
         ) is Ok,
 {
+    // The arms of `step` of the commands of this chain alone are read.
+    hide(<Lender as BoundedContext>::step);
+    broadcast use group_context;
+
     let routed = Routed::<External, Internal>::External(External::AcceptOffer(id, command));
     lemma_handled_in::<ApplicationId, AcceptOffer, DomainEvent>(lender.applications, id, command);
     if let Ok(accepted) = lender.step(routed) {
