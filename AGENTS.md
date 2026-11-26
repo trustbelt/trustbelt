@@ -42,8 +42,15 @@ What else binds a domain crate is a rule of the tool: `trustbelt rules` lists th
   an example, spans on the author's text, and a test that refuses it so.
 - A document says what exists and marks what is not built. Generated files are never edited by
   hand: `DOMAIN.md` and `DOMAIN/` of a domain (`trustbelt document -p <crate> --write`), and
-  `forms.md`, `shop.rs`, `proofs.md` and `failures.md` of the skill (`SKILL=overwrite cargo test
-  -p trustbelt --test documents`).
+  `forms.md`, `shop.rs`, `proofs.md` and `failures.md` of the skill, and the copies the tool
+  carries under `crates/trustbelt/skill/` (`SKILL=overwrite cargo test -p trustbelt --test
+  documents`, which writes them from `docs/`, the shop and `skills/trustbelt-domain/`).
+- A release owes the domains written with the one before it: a word or form of the grammar it
+  renames or removes is still recognised for one release, refused at the author's token with what
+  to write now, and `skills/trustbelt-domain/changes.md` lists what it changed, which the tool
+  carries (`trustbelt explain changes`; [docs/release.md](docs/release.md), "What a release owes
+  its users"). Add to its section "The next release" in the change that renames, removes or adds
+  a form.
 - `BACKLOG.md` holds everything open, in three groups by how likely a user of the framework is to
   meet the item: important (nine users in ten or more), medium (one in ten or more), low (the
   rest). Take work from the top. An item that says "the maintainers decide" waits for a person:
@@ -64,7 +71,8 @@ What else binds a domain crate is a rule of the tool: `trustbelt rules` lists th
 | `example/lender`, `example/pair` | a crate of several files with facts across aggregates; two bounded contexts that share values |
 | `example/grammar` | the forms `trustbelt explain` quotes that no other example writes |
 | `example/*/conformance` | plain crates: a domain's model for the conformance run, and the tests a domain crate cannot hold |
-| `skills/trustbelt-domain` | the skill an agent follows to write a domain |
+| `skills/trustbelt-domain` | the skill an agent follows to write a domain; `SKILL.md` and `changes.md` are written by hand |
+| `crates/trustbelt/skill` | the copies of the skill the tool carries, for `trustbelt skill` and `trustbelt explain proofs\|failures\|changes` |
 
 ## Commands
 
@@ -80,6 +88,7 @@ trustbelt explain <rule>      # one rule, with a case it accepts and a case it r
 trustbelt expand -p <crate>   # what each block of a domain crate becomes, as plain Rust
 trustbelt document -p <crate> # the document generated from its blocks; --write writes it, --check checks it
 trustbelt new <name>          # a new domain crate that passes every gate as written
+trustbelt skill [--write]     # the skill: its page printed, or its directory written
 ```
 
 ## Working with Verus

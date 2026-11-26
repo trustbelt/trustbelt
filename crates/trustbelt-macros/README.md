@@ -9,7 +9,8 @@ Who needs it: every domain crate, beside `trustbelt-domain` at the same exact ve
 the crate `trustbelt`, refuses a workspace whose macros are not the ones it was built with (its
 rule `macros`), so a workspace takes the frame, its macros and the tool at one release.
 
-The documentation is in the repository, <https://github.com/trustbelt/trustbelt>: start with
-`docs/start.md`; `trustbelt explain <block>` prints every form of a block.
+The guides come with the tool: `trustbelt skill --write` writes the skill an agent follows to
+write a domain into your repository, and `trustbelt explain <block>` prints every form of a block.
+The repository, <https://github.com/trustbelt/trustbelt>, holds the design and the examples.
 
 Licensed under the Apache License, Version 2.0: `LICENSE`, `NOTICE`.

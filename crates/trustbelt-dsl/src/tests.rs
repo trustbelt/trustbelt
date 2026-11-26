@@ -7690,7 +7690,7 @@ fn each_assertion_at_the_authors_line_says_what_its_failure_means() {
         ),
         (
             "proof fn event_lands(aggregate: Order, command: RecordPayment, event: RecordPaymentEvent)",
-            "the event `Paid` from `Open` does not lead to `Paid`, as its arrow says",
+            "the event `Paid` from `Open` does not lead to `Paid`, as its arrow says; the block writes what the event does from the arrow, so the fault is the block's, not the text's: report it at https://github.com/trustbelt/trustbelt/issues",
             "assert(Self::along(RecordPaymentArrow::Paid,",
         ),
         (

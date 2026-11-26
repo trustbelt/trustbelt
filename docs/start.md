@@ -8,8 +8,10 @@ the business does not verify. A person reads the blocks, or the document generat
 reviews the statements, not the code under them. Everything around the domain, the store, the
 web, the queue, stays the user's choice.
 
-An agent that writes a domain reads the skill first:
-[`skills/trustbelt-domain/SKILL.md`](../skills/trustbelt-domain/SKILL.md).
+An agent that writes a domain reads the skill first. It comes with the tool: `trustbelt skill
+--write` writes it into your repository, `skills/trustbelt-domain/` unless you name another
+directory (`--write .claude/skills/trustbelt-domain`), and `trustbelt skill` prints its page. In
+this repository it is [`skills/trustbelt-domain/SKILL.md`](../skills/trustbelt-domain/SKILL.md).
 
 ## 1. Install
 
@@ -61,6 +63,7 @@ that depends on them by path. Below, either is written `trustbelt`.
 
 ```sh
 trustbelt new desk               # writes desk/domain, the crate desk-domain, and adds it to the workspace
+trustbelt skill --write          # writes skills/trustbelt-domain, the skill your agent reads
 trustbelt check -p desk-domain   # the six gates on it: all pass, Verus included
 ```
 
@@ -108,14 +111,21 @@ repository, so it is what the tool prints today.
 Mostly never: the block writes the proof of an external command whose row in `commands` names no
 lemma, as for one none of whose events issues anything at once. A command whose event issues
 another command at once (`now`, `attempt`) needs a lemma by hand, named in its row after `proved
-by`: [Writing a proof](proofs.md), with two templates.
+by`: [Writing a proof](proofs.md) (`trustbelt explain proofs`), with three templates.
 
 ## 7. When Verus refuses
 
 Its message stands at your line and says what it means. [Where Verus refuses a
-domain](failures.md) has a row for every obligation: what you wrote, where Verus points, what it
+domain](failures.md) (`trustbelt explain failures`) has a row for every obligation: what you wrote, where Verus points, what it
 says, what it means and what to do. `trustbelt verify --explain -p desk-domain` opens a failed
 condition into its parts.
+
+## 8. After another release
+
+`trustbelt explain changes` lists the forms each release renamed, removed or added, and what to
+write now; a form renamed or removed is still recognised for one release, and refused at your
+token with what to write instead. Write the skill again (`trustbelt skill --write`), then run
+`trustbelt check`.
 
 The rest: [the domain layer](domain.md) says what each block becomes and what Verus proves of it,
 and [the index](index.md) the approach and the architecture. The examples:

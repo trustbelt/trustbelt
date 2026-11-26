@@ -24,11 +24,10 @@ you write a block. Do not guess a form from Rust: a block reads like Rust and is
 
 ## Start
 
-In a repository of your own, install the tool (`cargo install trustbelt --locked`) and write
-the root `Cargo.toml` that `docs/start.md` of the TrustBelt repository shows: the workspace, its
-lint table and the pins of Verus (the tool prints what is missing). In a checkout of the
-TrustBelt repository, run the tool as `cargo run -q -p trustbelt --`. Either is written
-`trustbelt` here:
+Everything here comes with the tool (`cargo install trustbelt --locked`): `trustbelt skill
+--write` writes this directory, and `trustbelt explain` prints each page of it. The root
+`Cargo.toml` of the repository states the workspace, a lint table and the pins of Verus; any
+command the tool runs there prints what is missing, to copy as it stands.
 
 ```sh
 trustbelt setup                   # once: the pinned Verus and toolchain
@@ -61,7 +60,7 @@ A plain `cargo build` that passes proves nothing: it erases specifications and p
 | Of what one state holds: an open order has a line | the `invariant` of that state, with a value it refuses (`refuses`) |
 | Across aggregates: a paid order has its parcel, one open loan per person | an invariant of the context (`invariants`), with a context it refuses; a command whose chain could break it is rejected by its own decision, with an error of its own: nothing after the first step rejects a command, so the first link carries the fact the later one needs and rejects on it (the lender's `AcceptOffer` and `BookRoom`, `BookFull`), or an invariant holds what the later link needs |
 | What a command must know of other aggregates before it decides: the applicant has no open loan | a field of the command declared `from facts` (`card_use: CardUse from facts`), and a fact that holds it true (`facts:` and an equality that says what it equals, `(command.card_use == CardUse::Taken) == members.any(..)`; `facts: none` on a command that needs none, which a field `from facts` refuses): the application reads it from the context, the unit of work checks it against the tables and turns the command away when it is false; the rule itself is still an invariant, since nothing finds a fact left `none` where no field says so |
-| A limit many commands share: a capacity, a balance, a quota | a count held by one aggregate, which a command issued `now` adds to; the first link of its chain carries the fact that the count has room and rejects past the limit with an error of its own (the lender's book, `BookRoom`, `BookFull`); that the count matches what the other aggregates hold is an invariant of the context, through a helper over a listed table, the frame's `sum_along` of the domain's measure (`receivable_matches_loans`, `outstanding_of`), carried across a step by the frame's `lemma_sum_along_changed` and `lemma_sum_along_created`, and read in a context written out through `broadcast use lemma_sum_along_one;` ([proofs.md](proofs.md), "A sum along a listed table") |
+| A limit many commands share: a capacity, a balance, a quota | a count held by one aggregate, which a command issued `now` adds to; the first link of its chain carries the fact that the count has room and rejects past the limit with an error of its own (the lender's book, `BookRoom`, `BookFull`); that the count matches what the other aggregates hold is an invariant of the context, through a helper over a listed table, the frame's `sum_along` of the domain's measure (the lender's `outstanding_of`), carried across a step by the frame's `lemma_sum_along_changed` and `lemma_sum_along_created`, and read in a context written out through `broadcast use lemma_sum_along_one;` ([proofs.md](proofs.md), "A sum along a listed table") |
 | An element taken off a list, or another put in its place: the line of this item off the order | a condition, not a place, since a list has none: `without` and `replacing` in a decision's event (`rack.tools.without(\|held: Tool\| held.id == command.tool)`); what `all` says of every element holds across them by the frame's lemmas, and of a replacement where the decision holds it of what replaces (`trustbelt explain command`) |
 
 ## The rules that bind you
@@ -118,36 +117,41 @@ Name no lemma in the command's row first: the block writes the proof of a comman
 events issues anything at once. A lemma by hand, named in the row after `proved by`, is needed
 where a row of its events issues `now` or `attempt`, or where Verus names an invariant at the
 command's row that the step keeps by an argument it does not find. Then read [proofs.md](proofs.md): the
-statement every such lemma has, the names it reads, the frame's lemmas, two templates. Copy the
-template of the shape you have and keep it small. If carrying an invariant across a chain takes
-more than a few lines, the frame is missing a lemma: stop and say so.
+statement every such lemma has, the names it reads, the frame's lemmas, three templates. Copy the
+template of the shape you have and keep it small. Where the frame's lemmas do not carry an
+invariant across the chain in a few lines, write the step it lacks as a lemma of your own, a
+`proof fn` with its `requires` and `ensures`, beside the proof that calls it, and keep each small.
+
+## What a domain cannot hold
+
+Each limit is a limit of the release, refused where it is written or met as below. Write what the
+table says instead, tell your person which limit the business met, and go on.
+
+| The business needs | The limit | Write instead |
+|---|---|---|
+| a map, a set | no block has one | a table of the context (`orders: Order by OrderId`); a list of the block and `has` |
+| a long list or text | a list holds at most 32 elements; a text at most 255 bytes, compared and stored, never read into | several lists or aggregates; a key of the long text, which lives outside the domain |
+| one element of a list, by its place | a list has no places | `without`, `replacing`, `all`, `any`; or the element as an aggregate of its own, read by key |
+| the time, a clock | none in a domain | a value the command carries (`Day(u32);`) |
+| a context that asks nothing outside | `requests: none` does not verify | one request that no row sends |
+| a fact over each element of a list, against a table | a fact reads a table for the command, not for each element | the first link rejects in its `decide`, or an invariant of the context holds the aggregates the elements name |
+| a scenario of a chain of any shape | `scenario!` walks a chain whose command carried out at once stands first in its row | write that command first in its row ([failures.md](failures.md), `rejected:` and `events:`) |
+| a very large context | a hundred commands pass every gate; some hundreds meet the solver's limit | two contexts that share a crate of values |
 
 ## When to stop and ask
 
 - The feature contradicts a statement (above).
-- The domain needs a form no block has: a new kind of block, a field, a map or a set, a list or a
-  text longer than the frame holds. A new form is the frame's to add.
-- A limit the repository's `BACKLOG.md` names: a chain of a shape `scenario!` does not walk, or a
-  context of some hundreds of commands (a hundred verify; split a larger one into two contexts
-  that share a crate of values).
 - A rule of the tool seems wrong for the business. Say which and why; do not work around it.
 
 ## Files beside this one
 
+`trustbelt skill --write` writes them with this page; `trustbelt explain` prints the pages.
+
 - [forms.md](forms.md): every form of every block, what `trustbelt explain <block>` prints.
-- [shop.rs](shop.rs): the shop, the smallest complete domain of the repository
-  (`example/shop/domain/src/lib.rs`): read it first.
-- [proofs.md](proofs.md): writing a proof by hand.
-- [failures.md](failures.md): where Verus refuses a domain, and what to do.
-
-In the repository, each with its generated `DOMAIN.md`:
-
-| Example | Read it for |
-|---|---|
-| the shop (`example/shop`) | read it first: one of everything |
-| the lender (`example/lender`) | a crate of several files, a context in parts, facts across aggregates |
-| the pair (`example/pair`) | two bounded contexts that share values |
-| the tool hire (`example/grammar`) | not to read through: the forms `trustbelt explain` quotes that no other example writes (`attempt`, `later .. because`, a chain with an attempt) |
-
-The whole design is in `docs/domain.md`, and the start from nothing in `docs/start.md`. The copies
-here are generated from the repository; their links to `docs/` lead there.
+- [shop.rs](shop.rs): the shop, the smallest complete domain: read it first. The other examples
+  named here (the lender, the tool hire, the pair) are quoted where a page needs them.
+- [proofs.md](proofs.md): writing a proof by hand (`trustbelt explain proofs`).
+- [failures.md](failures.md): where Verus refuses a domain, and what to do (`trustbelt explain
+  failures`); a fault of a block, and where to report it.
+- [changes.md](changes.md): the forms each release renamed, removed or added, and what to write
+  now (`trustbelt explain changes`): read it after installing another release.

@@ -1,8 +1,8 @@
 ```
 $ trustbelt explain anything-goes
 ? 2
-error: invalid value 'anything-goes' for '<RULE|BLOCK>'
-  [possible values: unparsed, unverified, blocks, taken, conditions, escapes, hidden, wildcards, literals, inside, named, reached, known, parts, unstated, manifest, declared, plain, patches, provenance, macros, value_objects, aggregate, command, bounded_context, part, scenario]
+error: invalid value 'anything-goes' for '<RULE|BLOCK|PAGE>'
+  [possible values: unparsed, unverified, blocks, taken, conditions, escapes, hidden, wildcards, literals, inside, named, reached, known, parts, unstated, manifest, declared, plain, patches, provenance, macros, value_objects, aggregate, command, bounded_context, part, scenario, proofs, failures, changes]
 
 For more information, try '--help'.
 

@@ -1,0 +1,36 @@
+# What each release changed
+
+The forms of the blocks each release renamed, removed or added, and what to write now; the newest
+first. A word or form a release renames or removes is still recognised by the next release: the
+block refuses it at your token and says what to write instead. After installing another release,
+read the releases since yours here, write the skill again (`trustbelt skill --write`), and run
+`trustbelt check`: each message stands at a line to change.
+
+## The next release, after 0.1.0
+
+Changed:
+
+- **A fact says what each field `from facts` equals on every way through it**, in each arm of a
+  `match` and each branch of an `if`, and the application reads the field's value from it. Refused
+  now, where 0.1.0 took them: `true` as a whole arm of a fact's `match`; an arm or a branch that
+  says nothing of a field another says; a field said twice on one way. Write the `match` on the
+  side of the value, with a value in every arm, as the message shows:
+  `(command.open_loans == OpenLoans::HasOne) == match applications.get(id) {
+  Some(Offered(application)) => loans.any(..), Some(NotApplied) | None => false }`.
+- **`(command.f == Case) == <condition>` reads a choice of two variants that carry nothing**, and
+  is refused on any other type, with its variants named. There, write `command.f == <value>`,
+  with a value in each arm.
+
+Added:
+
+- **A command for each element of a list.** A row of `policies` issues a command at once for each
+  element of a list its event carries: `now each <list>, |<element>: <Type>| <Command>(..) { .. }`
+  (`trustbelt explain bounded_context`). A command that leads to one is proved by hand with
+  `lemma_each_command_follows` and `lemma_fanned_keeps` ([proofs.md](proofs.md)).
+- **The guides come with the tool.** `trustbelt skill` prints this skill and `trustbelt skill
+  --write` writes its directory; `trustbelt explain proofs`, `failures` and `changes` print its
+  pages.
+
+## 0.1.0
+
+The first release.

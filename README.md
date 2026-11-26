@@ -20,6 +20,7 @@ In a repository of your own, with the root manifest [docs/start.md](docs/start.m
 cargo install trustbelt --locked
 trustbelt setup      # the pinned Verus, once
 trustbelt new desk   # a new domain crate, desk-domain, on the frame from crates.io, that passes every gate
+trustbelt skill --write   # the skill an agent follows, written into skills/trustbelt-domain
 trustbelt check      # format, the rules, Clippy, the document, the tests, Verus
 ```
 
@@ -28,7 +29,7 @@ crate on the frame of the checkout.
 
 - [docs/start.md](docs/start.md): start here, from nothing to a domain that passes
 - [skills/trustbelt-domain](skills/trustbelt-domain/SKILL.md): the skill an agent follows to
-  write a domain, with every form of the blocks
+  write a domain, with every form of the blocks; the tool carries it (`trustbelt skill`)
 - [docs/index.md](docs/index.md): the approach and the architecture
 - [docs/domain.md](docs/domain.md): the domain layer
 - [docs/conformance.md](docs/conformance.md): the conformance run, and how a store's author uses it

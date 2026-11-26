@@ -19,6 +19,23 @@ frame's macros to the frame's version. `trustbelt new` writes a crate that depen
 and its macros at exactly the tool's version. So a fix to any one of the five is a release of all
 five.
 
+## What a release owes its users
+
+An author installs a release from crates.io and has nothing else: no checkout, no backlog, no way
+to change the frame. So a release keeps three promises to the domains written with the one before
+it:
+
+| Promise | How it is kept |
+|---|---|
+| a word or form of the grammar it renames or removes is still recognised, one release more | the block refuses it at the author's token and says what to write now (as `aggregate!` refuses `rank` and `transitions`); the release after may drop the message |
+| it lists what it changed where an author reads it | `skills/trustbelt-domain/changes.md`, a section for the release, the newest first: each form renamed, removed or added, and what to write now; the tool carries it (`trustbelt explain changes`, and `trustbelt skill --write` writes it beside the skill) |
+| its guides are the ones it was built with | the skill and its pages are carried by the tool, copies under `crates/trustbelt/skill/` that `cargo package` takes, held to their sources by `tests/documents.rs` |
+
+Before the rehearsal, name the section of `changes.md` that says "The next release" after the
+version, write the copies again (`SKILL=overwrite cargo test -p trustbelt --test documents`), and
+read the diff of the grammar since the last tag (`git diff vX.Y.Z -- crates/trustbelt-dsl`) for a
+form the section leaves out.
+
 ## The rehearsal
 
 It needs `trustbelt check` passed in the repository, Verus installed (`trustbelt setup`) and
@@ -33,7 +50,8 @@ crate. Never put a `.cargo/` directory in a workspace for it: `verify` and `chec
 export R=$(mktemp -d)                      # everything of the rehearsal, outside the repository
 cargo package -p trustbelt-dsl -p trustbelt-macros -p trustbelt-domain \
   -p trustbelt-conformance -p trustbelt   # in the repository, from a clean tree
-for c in target/package/*.crate; do tar tzf "$c"; done   # each holds LICENSE, NOTICE, README.md
+for c in target/package/*.crate; do tar tzf "$c"; done   # each holds LICENSE, NOTICE, README.md;
+                                           # trustbelt also skill/: SKILL.md, shop.rs and the pages
 cargo vendor --versioned-dirs --locked "$R/registry" > /dev/null
 python3 - target/package "$R/registry" <<'EOF'
 import hashlib, json, os, sys, tarfile
@@ -73,6 +91,7 @@ cargo install trustbelt --locked           # from the packaged crate, into $R/ca
 # write Cargo.toml: the root manifest of docs/start.md, "1. Install", as it stands
 trustbelt setup
 trustbelt new desk
+trustbelt skill --write                    # skills/trustbelt-domain: SKILL.md and five files
 trustbelt check                            # check: all 6 gates passed
 trustbelt expand -p desk-domain > /dev/null
 trustbelt document -p desk-domain --check

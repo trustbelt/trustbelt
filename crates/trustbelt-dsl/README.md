@@ -8,6 +8,7 @@ Who needs it: nobody directly. `trustbelt-macros` builds on it, and so does the 
 which reads each block as this crate expands it; the tool refuses a workspace whose copy of this
 crate is not, byte for byte, the one it was built with.
 
-The documentation is in the repository, <https://github.com/trustbelt/trustbelt>.
+The guides of a domain's author come with the tool (`trustbelt skill`); the design is in the
+repository, <https://github.com/trustbelt/trustbelt>.
 
 Licensed under the Apache License, Version 2.0: `LICENSE`, `NOTICE`.

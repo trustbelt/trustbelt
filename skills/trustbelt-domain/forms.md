@@ -1,4 +1,4 @@
-<!-- Written by `trustbelt explain <block>` for each block; never edited by hand. Write it again with `SKILL=overwrite cargo test -p trustbelt --test documents`. -->
+<!-- What `trustbelt explain <block>` prints of each block; never edited by hand: `trustbelt skill --write` writes it again. -->
 
 # `value_objects!`
 

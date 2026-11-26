@@ -2,7 +2,7 @@
 
 A domain needs a proof by hand only where the blocks cannot write it. This page says when, the
 statement every such proof has, the names a proof reads, and the frame's lemmas, with three
-templates. The blocks it speaks of are in [the domain layer](../../docs/domain.md) and in `trustbelt explain
+templates. The blocks it speaks of are in the domain layer and in `trustbelt explain
 <block>`; what Verus says where a proof fails is in [Where Verus refuses a domain](failures.md).
 
 Each external command needs one proof: if the bounded context is sound, carrying the command out
@@ -237,7 +237,7 @@ is their fold by `lemma_sum_is_fold`, each a lemma of the list's value. From the
 `lemma_fanned_keeps` asks each step to be carried out, which gives the second part of the
 statement: nothing after the first step rejects the command. Where nothing in the context makes a
 command of the fan certain (an element names an aggregate that may not be stored), a fact would
-have to say so of each element, and none can yet ([BACKLOG.md](../../BACKLOG.md)); the first part,
+have to say so of each element, and none can yet (BACKLOG.md); the first part,
 the context the chain leaves if it is carried out, is then proved with
 `lemma_fanned_keeps_where_carried`, and the second does not verify.
 

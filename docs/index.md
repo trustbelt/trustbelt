@@ -6,7 +6,8 @@ domain layer proved with [Verus](https://github.com/verus-lang/verus), and every
 around it stays the user's choice.
 
 - [Start here](start.md): from nothing to a domain that passes every gate, and the skill an
-  agent follows to write one ([`skills/trustbelt-domain`](../skills/trustbelt-domain/SKILL.md)).
+  agent follows to write one ([`skills/trustbelt-domain`](../skills/trustbelt-domain/SKILL.md)),
+  which the tool carries and writes into an author's repository (`trustbelt skill --write`).
 - [The domain layer](domain.md): the five blocks a domain is written in, what each becomes and
   what Verus proves of it, and a worked example; every form of a block is printed by `trustbelt
   explain <block>`.
@@ -15,8 +16,9 @@ around it stays the user's choice.
   crate, where Verus points, what it says, what it means and what to do.
 - [Writing a store](writing-a-store.md): what a store promises with many writers, for the author
   of an adapter.
-- [Making a release](release.md): for a maintainer, the rehearsal of the five crates as a user
-  meets them, before anything is published.
+- [Making a release](release.md): for a maintainer, what a release owes the domains written
+  with the one before it, and the rehearsal of the five crates as a user meets them, before
+  anything is published.
 
 ## The problem
 

@@ -319,7 +319,8 @@ pub fn new(name: &str) -> Result<bool> {
         println!(
             "new: wrote `{package}` in {member}, a member of the workspace, on {frame}, with its \
              document; next: `trustbelt check -p {package}`, then rename its placeholders and \
-             grow its blocks (`trustbelt explain <block>`)"
+             grow its blocks (`trustbelt explain <block>`); the skill an agent follows to write a \
+             domain comes with the tool: `trustbelt skill --write`"
         );
         Ok(())
     })();
