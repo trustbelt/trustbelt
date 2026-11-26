@@ -115,8 +115,8 @@ flowchart TB
     n_1_2_nothing["Member is Rewarded:<br/>nothing happens"]
     n_2_nothing["Course is Held:<br/>nothing happens"]
     a_Hold --> o_1_Given
-    o_1_Given ==>|"at once, for each of<br/>attendees: Certify"| o_1_1_Certified
-    o_1_Given ==>|"at once, for each of<br/>attendees: Certify"| n_1_2_nothing
+    o_1_Given ==>|"for each: Certify"| o_1_1_Certified
+    o_1_Given ==>|"for each: Certify"| n_1_2_nothing
     a_Hold --> n_2_nothing
 ```
 

@@ -1525,14 +1525,7 @@ impl<'a> Writer<'a> {
         let (line, label) = match &node.edge {
             Edge::Decided => (Line::Solid, None),
             Edge::Now(routed) => (Line::Thick, Some(format!("at once: {}", words(routed)))),
-            Edge::Each(routed, list) => (
-                Line::Thick,
-                Some(format!(
-                    "at once, for each of {}: {}",
-                    list.replace('_', " "),
-                    words(routed)
-                )),
-            ),
+            Edge::Each(routed, _) => (Line::Thick, Some(format!("for each: {}", words(routed)))),
             Edge::Attempt(routed) => (Line::Thick, Some(format!("attempted: {}", words(routed)))),
             Edge::Outside => (Line::Dotted, Some("asks outside".to_string())),
             Edge::Later(routed) => (Line::Dotted, Some(format!("later: {}", words(routed)))),
