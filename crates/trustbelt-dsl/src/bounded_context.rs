@@ -6040,6 +6040,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         });
         let all = quote! { #fact };
         let given = Ident::new("given", Span::mixed_site());
+        let read = Ident::new("read", Span::mixed_site());
         let (key_type, bound) = match routed.keyed() {
             Some((key_name, key_type)) if uses(&all, key_name) => {
                 (quote! { #key_type }, quote! { let #key_name = *#given; })
@@ -6052,7 +6053,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 /// The command, with each field `from facts` read from the context the store
                 /// showed when this unit of work was opened, as its fact says, and every other
                 /// field as it came.
-                fn read_facts(&mut self, #given: &#key_type, command: #command_name) -> (read: #command_name) {
+                fn read_facts(&mut self, #given: &#key_type, command: #command_name) -> (#read: #command_name) {
                     #bound
                     #(#alone_reads)*
                     let mut #reading = command;

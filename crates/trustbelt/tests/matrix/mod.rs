@@ -28,6 +28,7 @@ pub const LENDER_LOANS: &str = "example/lender/domain/src/loan/context.rs";
 pub const LENDER_REPAY: &str = "example/lender/domain/src/loan/repay.rs";
 pub const LENDER_SCENARIOS: &str = "example/lender/domain/src/scenarios.rs";
 pub const LENDER_APPLICATIONS: &str = "example/lender/domain/src/application/context.rs";
+pub const LENDER_FACTS: &str = "example/lender/domain/src/facts.rs";
 
 /// The file that keeps the whole first message of each row, under the tool's directory.
 pub const KEPT: &str = "tests/mistakes.txt";
@@ -3215,6 +3216,36 @@ pub static MISTAKES: &[Mistake] = &[
             "",
             "facts: command.card_use == CardUse::Free || members.any(|member| match member {",
         ),
+        by: "known",
+        taught: Taught::Yes,
+    },
+    Mistake {
+        name: "facts: a fact says one case of a choice of three",
+        example: Example::Lender,
+        edits: &[Edit {
+            file: LENDER_FACTS,
+            old: "    PanUse { Free, Taken }\n",
+            new: "    PanUse { Free, Taken, Reserved }\n",
+        }],
+        gate: Gate::Rules,
+        at: (
+            LENDER_PERSON,
+            "",
+            "facts: (command.taken == PanUse::Taken) == people.any(|person| match person {",
+        ),
+        by: "known",
+        taught: Taught::Yes,
+    },
+    Mistake {
+        name: "facts: a fact's match with an arm true",
+        example: Example::Lender,
+        edits: &[Edit {
+            file: LENDER_APPLICATIONS,
+            old: "            facts: ((command.open_loans == OpenLoans::HasOne) == match applications.get(id) {\n                Some(AwaitingKyc(application)) | Some(Scoring(application)) | Some(AwaitingDecision(application))\n                | Some(Offered(application)) | Some(Accepted(application)) | Some(Declined(application))\n                | Some(Expired(application)) =>\n                    loans.any(|loan| match loan {\n                        Outstanding(open) => open.borrower == application.applicant,\n                        NotOpened | Closed => false,\n                    }),\n                // Nobody applied: there is no applicant to ask about, and the command is rejected.\n                Some(NotApplied) | None => false,\n            })\n                && ((command.room == BookRoom::HasRoom) == match applications.get(id) {\n                    Some(Offered(application)) =>\n                        book.receivable.debit.can_add(application.terms.principal)\n                            && book.cash.credit.can_add(application.terms.principal),\n                    Some(NotApplied) | Some(AwaitingKyc) | Some(Scoring) | Some(AwaitingDecision)\n                    | Some(Accepted) | Some(Declined) | Some(Expired) | None => true,\n                }),\n",
+            new: "            facts: match applications.get(id) {\n                Some(Offered(application)) =>\n                    ((command.open_loans == OpenLoans::HasOne) == loans.any(|loan| match loan {\n                        Outstanding(open) => open.borrower == application.applicant,\n                        NotOpened | Closed => false,\n                    }))\n                    && ((command.room == BookRoom::HasRoom)\n                        == (book.receivable.debit.can_add(application.terms.principal)\n                            && book.cash.credit.can_add(application.terms.principal))),\n                Some(AwaitingKyc(application)) | Some(Scoring(application)) | Some(AwaitingDecision(application))\n                | Some(Accepted(application)) | Some(Declined(application)) | Some(Expired(application)) =>\n                    (command.open_loans == OpenLoans::HasOne) == loans.any(|loan| match loan {\n                        Outstanding(open) => open.borrower == application.applicant,\n                        NotOpened | Closed => false,\n                    }),\n                // Nobody applied: there is no applicant to ask about, and the command is rejected.\n                Some(NotApplied) | None => true,\n            },\n",
+        }],
+        gate: Gate::Rules,
+        at: (LENDER_APPLICATIONS, "", "Some(NotApplied) | None => true,"),
         by: "known",
         taught: Taught::Yes,
     },

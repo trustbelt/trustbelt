@@ -698,8 +698,10 @@ pub const RULES: [Rule; 21] = [
                it; a fact reads a field `from facts` of its command and says what each equals, in \
                one form, `(command.f == Case) == <condition>` or `command.f == <value>`, whose \
                other side reads the context and no field `from facts`, alone or under `&&`, \
-               parentheses, an arm of a `match` (where `true` stands for a state the command is \
-               rejected in) or a branch of `if`; each state of an aggregate a table holds by key, but its \
+               parentheses, an arm of a `match` or a branch of `if`, and that on every way \
+               through it says once what each equals (no arm `true`, none that leaves out a \
+               field another says), `(command.f == Case) == <condition>` only on a field whose \
+               type is a choice of two variants that carry nothing; each state of an aggregate a table holds by key, but its \
                initial and its terminal ones, has a row of `waiting`, which names what it waits \
                for or says `nothing`, and no row names the initial or a terminal state, which \
                follow from the aggregate; an invariant of \
@@ -740,11 +742,19 @@ pub const RULES: [Rule; 21] = [
               `aggregate!` a state of `steps left` or `may become`), and what another rule holds it \
               holds (`named` the key a scenario writes and a table it leaves unnamed, `reached` \
               a command nothing routes and an aggregate nothing holds). The compiler or Verus \
-              refuses a crate with any of these mistakes but those of a fact, so Verus never \
-              proves one, and `verify` does not run this rule. A fact Verus proves either way: \
-              one on the context alone rejects a command where no `decide`, error or example \
-              says so, and one that says only when a field may be a value (`command.f == Free \
-              || ..`) leaves it free; the rule refuses both.",
+              refuses a crate with any of these mistakes but one of a fact, a field `from facts` \
+              the fact says nothing of, which the reading leaves as it came; so Verus proves \
+              none of the others, and `verify` does not run this rule. A mistake of a fact the \
+              block refuses in its own \
+              words, since it writes the reading of the fact's fields, which needs a fact that \
+              says what each equals on every way through it, and the compiler at the case of a \
+              field that is no choice of two (`decider::ChoiceOfTwo`); but the rule says which \
+              field is `from facts`, and names the variants. Each such fact would mislead: one \
+              on the context alone rejects a command where no `decide`, error or example says \
+              so, one that says only when a field may be a value (`command.f == Free || ..`) \
+              leaves it free, and so does one that says nothing of a field in some state, or \
+              says when a field of three variants is one of them, where a `decide` that accepts \
+              would read a value no fact holds.",
         reads: Reads::Crate,
         accepted: KNOWN_ACCEPTED,
         rejected: KNOWN_REJECTED,
@@ -12303,6 +12313,108 @@ mod known_tests {
                 .contains("this part of the fact reads no field `from facts`"),
             "{found:#?}"
         );
+    }
+
+    /// A fact determines each field `from facts` on every way through it, so that one value of
+    /// each is true and the unit of work reads it: the lender's `AcceptOffer` as it was written
+    /// before facts were read, with `true` for the states nobody applied in, an arm that says
+    /// nothing of `room`, and a field said twice under `&&`, are each refused at the place.
+    #[test]
+    fn a_fact_determines_each_field_from_facts_on_every_way_through_it() {
+        let file = "application/context.rs";
+        let whole = domain_files("lender").expect("the lender's files");
+        let text = &whole
+            .iter()
+            .find(|(path, _)| path.ends_with(file))
+            .expect("the lender's applications")
+            .1;
+        let start = text
+            .find("((command.open_loans == OpenLoans::HasOne) == match applications.get(id) {")
+            .expect("the fact of `AcceptOffer`");
+        let end = text[start..]
+            .find("),\n            proved by lemma_accepting_an_offer_keeps_the_invariants,")
+            .expect("the end of the fact")
+            + start
+            + 1;
+        let fact = &text[start..end];
+        let room = &fact[fact.find("((command.room").expect("the fact of the room")..];
+        // On the side of the value, `true` is a value: the arm says the applicant has a loan.
+        let found = changed(
+            "lender",
+            file,
+            &[(
+                "                Some(NotApplied) | None => false,\n            })",
+                "                Some(NotApplied) | None => true,\n            })",
+            )],
+            "known",
+        );
+        assert!(found.is_empty(), "{found:#?}");
+        let before = "match applications.get(id) {\n                Some(Offered(application)) =>\n                    ((command.open_loans == OpenLoans::HasOne) == loans.any(|loan| match loan {\n                        Outstanding(open) => open.borrower == application.applicant,\n                        NotOpened | Closed => false,\n                    }))\n                    && ((command.room == BookRoom::HasRoom)\n                        == (book.receivable.debit.can_add(application.terms.principal)\n                            && book.cash.credit.can_add(application.terms.principal))),\n                Some(AwaitingKyc(application)) | Some(Scoring(application)) | Some(AwaitingDecision(application))\n                | Some(Accepted(application)) | Some(Declined(application)) | Some(Expired(application)) =>\n                    (command.open_loans == OpenLoans::HasOne) == loans.any(|loan| match loan {\n                        Outstanding(open) => open.borrower == application.applicant,\n                        NotOpened | Closed => false,\n                    }),\n                Some(NotApplied) | None => SILENT,\n            }";
+        let refused = |written: &str, said: &str, holding: &str| {
+            let found = changed("lender", file, &[(fact, written)], "known");
+            assert_eq!(found.len(), 1, "{written}\n{found:#?}");
+            assert!(
+                found[0]
+                    .message
+                    .contains("`AcceptOffer` declares `open_loans` and `room` `from facts`")
+                    && found[0].message.contains(said),
+                "{said}\n{found:#?}"
+            );
+            // The line of the fact's first line, and the line in the fact where it is told.
+            let first = text[..start].lines().count();
+            let offset = written
+                .lines()
+                .collect::<Vec<_>>()
+                .iter()
+                .rposition(|l| l.contains(holding))
+                .expect("the line told");
+            assert_eq!(found[0].line, first + offset, "{holding}\n{found:#?}");
+        };
+        // As the lender wrote it before its facts were read: `true` where nobody applied, and,
+        // in every state but the offer, nothing of the room.
+        refused(
+            &before.replace("SILENT", "true"),
+            "`true` here says nothing of `command.open_loans` and `command.room`",
+            "Some(NotApplied) | None => true,",
+        );
+        refused(
+            &before.replace(
+                "SILENT",
+                "(command.open_loans == OpenLoans::HasOne) == loans.any(|loan| match loan {\n                        Outstanding(open) => open.borrower == command.by,\n                        NotOpened | Closed => false,\n                    })",
+            ),
+            "this arm says nothing of `command.room`, which the fact says in another",
+            "Some(AwaitingKyc(application)) | Some(Scoring(application))",
+        );
+        refused(
+            &format!("{fact}\n                && {room}"),
+            "the fact says what `command.room` equals twice on one way through it",
+            "                && ((command.room == BookRoom::HasRoom) == match applications.get(id) {",
+        );
+    }
+
+    /// `(command.f == Case) == <condition>` says what the field is where the condition is false
+    /// only on a choice of two variants that carry nothing: with a third variant of the lender's
+    /// `PanUse`, the fact of `Register` is refused at its field, with the variants named and the
+    /// forms that say what it equals in every case.
+    #[test]
+    fn a_fact_says_one_case_of_a_choice_of_two_only() {
+        let found = changed(
+            "lender",
+            "facts.rs",
+            &[("PanUse { Free, Taken }", "PanUse { Free, Taken, Reserved }")],
+            "known",
+        );
+        assert_eq!(found.len(), 1, "{found:#?}");
+        let message = &found[0].message;
+        for part in [
+            "`Register` declares `taken` `from facts`",
+            "`(command.taken == PanUse::Taken) == <condition>` says when `command.taken` is `PanUse::Taken`, and `PanUse` has 3 variants, `Free`, `Taken` and `Reserved`: where the condition is false the field may be any of the others",
+            "`command.taken == match t.get(k) { Some(State) => PanUse::Taken, .. }`",
+            "`command.taken == if <condition> { PanUse::Taken } else { .. }`",
+        ] {
+            assert!(message.contains(part), "{part}\n{found:#?}");
+        }
+        assert!(found[0].path.ends_with("person.rs"), "{found:#?}");
     }
 
     /// A command with a field `from facts` is external only: an `internal` row and a row of
