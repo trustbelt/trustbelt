@@ -623,6 +623,32 @@ Nothing is by default: a field left out is refused with its name, what it decide
       shown by a_repayment_posts_to_the_book_in_the_same_command;
   ```
 
+- A fact determines each field `from facts`: on every way through it, under `&&`, in each arm of a `match` and each branch of an `if`, it says once what each field equals, and the working set reads it so before the command is sent (`work::ReadsFacts`, which the block writes for each command that states a fact, through the questions `checks` asks). `command.f == <value>` reads the value; `(command.f == Case) == <condition>` reads `Case` where the condition holds and the other variant where it does not, on a choice of two variants that carry nothing alone. Where what a field equals depends on a state, the `match` stands on the side of the value, with a value in every arm. `true` as an arm, an arm that says nothing of a field another says, and `(command.f == Case) == ..` on a choice of three variants determine nothing, and a field said twice may be said two values: each is refused. From `example/lender/domain/src/application/context.rs`:
+
+  ```rust
+  external AcceptOffer(id) on applications, sent by Borrower(command.by),
+      facts: ((command.open_loans == OpenLoans::HasOne) == match applications.get(id) {
+          Some(AwaitingKyc(application)) | Some(Scoring(application)) | Some(AwaitingDecision(application))
+          | Some(Offered(application)) | Some(Accepted(application)) | Some(Declined(application))
+          | Some(Expired(application)) =>
+              loans.any(|loan| match loan {
+                  Outstanding(open) => open.borrower == application.applicant,
+                  NotOpened | Closed => false,
+              }),
+          // Nobody applied: there is no applicant to ask about, and the command is rejected.
+          Some(NotApplied) | None => false,
+      })
+          && ((command.room == BookRoom::HasRoom) == match applications.get(id) {
+              Some(Offered(application)) =>
+                  book.receivable.debit.can_add(application.terms.principal)
+                      && book.cash.credit.can_add(application.terms.principal),
+              Some(NotApplied) | Some(AwaitingKyc) | Some(Scoring) | Some(AwaitingDecision)
+              | Some(Accepted) | Some(Declined) | Some(Expired) | None => true,
+          }),
+      proved by lemma_accepting_an_offer_keeps_the_invariants,
+      shown by accepting_an_offer_opens_the_loan_and_posts_it_in_the_same_unit_of_work;
+  ```
+
 - What the context asks of the outside: each request with a doc comment and the types it carries, then `answered by` and the external commands that may answer it, joined by `|`, or `nothing` where nothing comes back. It is a decision, so it is always written. An answer comes back through `store::answer` under the place of its request, and a command the request does not name there is refused (`NotAnAnswer`); the tie is by the kind of command, not by its key. A name there is an external command of the context, each once, and a row of `waiting` is asked only by a request something answers. From `example/shop/domain/src/lib.rs`:
 
   ```rust
