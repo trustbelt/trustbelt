@@ -1,21 +1,26 @@
 //! The tool hire's rows, behind its port: each table in a map by its number, an index from each
 //! card to the members who hold it, and the log of what the store was asked; and the model of the
-//! tool hire for the conformance run, which draws the two commands that carry a fact.
+//! tool hire for the conformance run, which draws the four commands that carry a fact.
 //!
 //! The fact of `Join` says whether some member holds the card, which the domain writes as a walk
 //! of every member (`members.any(..)`). The port asks it as a question that takes the command
 //! (`join_any_member`), and this store answers it from its index, reading no member: what a
 //! database answers with `SELECT EXISTS (SELECT 1 FROM members WHERE card = $1)` on an index of
 //! the cards.
+//!
+//! The fact of `Accredit` says whether each member of a group joined, a read by key for each
+//! (`accredit_all_members`), which this store answers as one query, the members of the group read
+//! from their map; and the fact of `Enrol` asks a question written by hand in the domain
+//! (`enrol_joined`, the helper `spec_joined`), which it answers by reading the one member.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use grammar_domain::{
-    Actor, Ask, Awaited, Booking, BookingId, Card, CardUse, Course, Day, DomainEvent, External,
-    Hire, HireInMemory, HirePort, HireWorking, Join, Member, MemberId, Membership, Payment, Rack,
-    RackId, Rejection, Request, Till, TillId,
+    Accredit, Actor, Ask, Attendees, Awaited, Booking, BookingId, Card, CardUse, Course, Day,
+    DomainEvent, Enrol, External, Hire, HireInMemory, HirePort, HireWorking, Join, Member,
+    MemberId, Membership, Payment, Rack, RackId, Rejection, Request, Till, TillId,
 };
 use proptest::prelude::Just;
 use proptest::prop_oneof;
@@ -43,6 +48,10 @@ pub enum Asked {
     Course,
     /// Whether some member holds the card of this number, the question of `Join`.
     JoinAnyMember(u64),
+    /// Whether each member of a group of this many joined, the question of `Accredit`.
+    AccreditAllMembers(usize),
+    /// Whether the member of this number joined, the question of `Enrol`.
+    EnrolJoined(u64),
     /// A member written.
     PutMember(u64),
     /// A booking written.
@@ -160,6 +169,36 @@ impl HirePort for HireRows {
             .is_some_and(|holders| !holders.is_empty())
     }
 
+    /// Every member of the group read in one query, as `WHERE id = ANY($1)` would. The domain
+    /// reads the first 8 places of the list, its bound, and a gap among them holds no member.
+    fn accredit_all_members(&mut self, command: Accredit) -> bool {
+        let mut tables = self.tables.borrow_mut();
+        let group = command.members.0;
+        let places = [
+            group.at0, group.at1, group.at2, group.at3, group.at4, group.at5, group.at6, group.at7,
+        ];
+        let read = &places[..group.len.min(places.len())];
+        tables.asked.push(Asked::AccreditAllMembers(read.len()));
+        read.iter().all(|place| {
+            place.is_some_and(|id| {
+                tables
+                    .members
+                    .get(&id.0)
+                    .is_some_and(|member| !matches!(member, Member::NotJoined))
+            })
+        })
+    }
+
+    /// The one member, by their number.
+    fn enrol_joined(&mut self, command: Enrol) -> bool {
+        let mut tables = self.tables.borrow_mut();
+        tables.asked.push(Asked::EnrolJoined(command.attendee.0));
+        tables
+            .members
+            .get(&command.attendee.0)
+            .is_some_and(|member| !matches!(member, Member::NotJoined))
+    }
+
     /// The member, and the index of the cards kept with it.
     fn put_member(&mut self, key: MemberId, member: Member) {
         let mut tables = self.tables.borrow_mut();
@@ -257,6 +296,11 @@ fn member() -> impl Strategy<Value = MemberId> {
     (1_u64..=3).prop_map(MemberId)
 }
 
+/// Whether a member is said to be one.
+fn standing() -> impl Strategy<Value = Membership> {
+    prop_oneof![Just(Membership::Member), Just(Membership::NotMember)]
+}
+
 /// Mostly the actor who holds the permit for the command, sometimes another.
 fn actor(right: Actor) -> impl Strategy<Value = Actor> {
     prop_oneof![
@@ -287,7 +331,7 @@ impl Model for HireModel {
         Actor::System,
     ];
 
-    const KINDS: &'static [&'static str] = &["Join", "Ask"];
+    const KINDS: &'static [&'static str] = &["Join", "Ask", "Accredit", "Enrol"];
 
     const UNREACHABLE: &'static [Unreachable] = &[];
 
@@ -338,6 +382,20 @@ impl Model for HireModel {
                         ),
                     })
                 }),
+            1 => (proptest::collection::vec(member(), 1..=2), standing())
+                .prop_flat_map(|(group, standing)| {
+                    let members = group.into_iter().fold(Attendees::EMPTY, Attendees::with);
+                    actor(Actor::Staff).prop_map(move |actor| Call {
+                        actor,
+                        routed: External::Accredit(Accredit { members, standing }),
+                    })
+                }),
+            1 => (member(), standing()).prop_flat_map(|(attendee, standing)| {
+                actor(Actor::Staff).prop_map(move |actor| Call {
+                    actor,
+                    routed: External::Enrol(Enrol { attendee, standing }),
+                })
+            }),
         ]
         .boxed()
     }
@@ -350,7 +408,7 @@ impl Model for HireModel {
         }
     }
 
-    /// The name of each kind; the model draws only `Join` and `Ask`.
+    /// The name of each kind; the model draws only `Join`, `Ask`, `Accredit` and `Enrol`.
     fn kind(routed: &External) -> &'static str {
         match routed {
             External::Join(_, _) => "Join",
@@ -366,6 +424,7 @@ impl Model for HireModel {
             External::Reprice(_, _) => "Reprice",
             External::Enrol(_) => "Enrol",
             External::Hold(_) => "Hold",
+            External::Accredit(_) => "Accredit",
         }
     }
 }

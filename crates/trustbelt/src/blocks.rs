@@ -203,8 +203,10 @@ fn refused_function(function: &ItemFn) -> Option<String> {
 
 /// The formula an executable function written by hand is the code of: the `spec fn` its one
 /// `ensures` names, as `out == spec_f(a, b)` with `out` its result and `a, b` its parameters in
-/// order. Such a function is proved to give exactly what the formula says, so it decides
-/// nothing the formula does not; it takes nothing by `&mut`, so it changes nothing else.
+/// order, a parameter that is a table held in memory (`accounts: &Table<AccountId, Account>`, the
+/// code of a question a fact asks of the store) given as what it holds, `accounts@`. Such a
+/// function is proved to give exactly what the formula says, so it decides nothing the formula
+/// does not; it takes nothing by `&mut`, so it changes nothing else.
 pub fn paired_formula(function: &ItemFn) -> Result<String, String> {
     let sig = &function.sig;
     let name = &sig.ident;
@@ -214,7 +216,21 @@ pub fn paired_formula(function: &ItemFn) -> Result<String, String> {
          spec_{name}(a: A) -> T {{ .. }}`, or write the operation in `value_objects!`, which \
          writes both"
     );
-    let parameters: Option<Vec<String>> = sig
+    // Each parameter by its name, and whether it is a table held in memory, given to the
+    // formula as what it holds.
+    let held = |ty: &verus_syn::Type| -> bool {
+        let verus_syn::Type::Reference(reference) = ty else {
+            return false;
+        };
+        let verus_syn::Type::Path(path) = &*reference.elem else {
+            return false;
+        };
+        path.path
+            .segments
+            .last()
+            .is_some_and(|last| last.ident == "Table")
+    };
+    let parameters: Option<Vec<(String, bool)>> = sig
         .inputs
         .iter()
         .map(|input| match &input.kind {
@@ -222,7 +238,7 @@ pub fn paired_formula(function: &ItemFn) -> Result<String, String> {
                 (_, verus_syn::Type::Reference(reference)) if reference.mutability.is_some() => {
                     None
                 }
-                (verus_syn::Pat::Ident(ident), _) => Some(ident.ident.to_string()),
+                (verus_syn::Pat::Ident(ident), ty) => Some((ident.ident.to_string(), held(ty))),
                 _ => None,
             },
             verus_syn::FnArgKind::Receiver(_) => None,
@@ -258,11 +274,15 @@ pub fn paired_formula(function: &ItemFn) -> Result<String, String> {
             return None;
         };
         let called = called.path.get_ident()?.to_string();
-        let arguments: Option<Vec<String>> = call
+        let arguments: Option<Vec<(String, bool)>> = call
             .args
             .iter()
             .map(|arg| match arg {
-                Expr::Path(path) => path.path.get_ident().map(ToString::to_string),
+                Expr::Path(path) => path.path.get_ident().map(|name| (name.to_string(), false)),
+                Expr::View(view) => match &*view.expr {
+                    Expr::Path(path) => path.path.get_ident().map(|name| (name.to_string(), true)),
+                    _ => None,
+                },
                 _ => None,
             })
             .collect();
@@ -280,7 +300,11 @@ pub fn paired_formula(function: &ItemFn) -> Result<String, String> {
         format!(
             "`fn {name}` ensures something other than `{} == <a spec fn>({})`; {write}",
             result.ident,
-            parameters.join(", ")
+            parameters
+                .iter()
+                .map(|(p, held)| if *held { format!("{p}@") } else { p.clone() })
+                .collect::<Vec<_>>()
+                .join(", ")
         )
     })
 }

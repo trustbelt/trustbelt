@@ -6,7 +6,9 @@
 //!   (`Requested { due }`, `Collected { member, price }`);
 //! - one event from four states (`Expire::Expired`), with an example for each arrow;
 //! - external commands that carry a fact: one that reads an aggregate by its key (`Ask`), one that
-//!   walks a whole table (`Join`);
+//!   walks a whole table (`Join`), one that reads a table by key for each element of a list it
+//!   carries (`Accredit`), and one that asks the store a question written by hand, a helper
+//!   formula and its code (`Enrol`);
 //! - aggregates of one state (`Payment`, `Till`);
 //! - an invariant across three aggregates that names helpers written by hand
 //!   (`belongs_and_is_paid`);
@@ -17,15 +19,16 @@
 //!   rack (`without`) and a tool repriced on it (`replacing`), under an invariant of every tool;
 //! - a command at once for each element of a list an event carries (`now each`): the safety
 //!   course held certifies each member on it, under an invariant across the course and the
-//!   members, proved by hand from the fold of the certifications;
+//!   members, proved by hand from the fold of the certifications; and a group trained elsewhere
+//!   is accredited, each member of it certified, which its fact holds members who joined;
 //! - scenarios that are one history from the hire shop before anything happened (`given:
 //!   initial`, `given: after <scenario>`), and two that start from a context supposed (`given:
 //!   supposing Hire { .. }`).
 //!
-//! Every external command but two issues nothing at once and is proved in one step, which the
+//! Every external command but three issues nothing at once and is proved in one step, which the
 //! bounded context writes; the collection, which takes the payment and attempts the reward at once,
-//! and the course held, which certifies each member on it at once, are proved by hand in `verus!`
-//! and named from the bounded context.
+//! and the course held and the accreditation, which certify each member of a list at once, are
+//! proved by hand in `verus!` and named from the bounded context.
 
 #[cfg(verus_only)]
 use trustbelt_domain::context::{
@@ -33,6 +36,7 @@ use trustbelt_domain::context::{
     lemma_carried_reacts, lemma_created_in, lemma_each_command_follows, lemma_fanned_keeps,
     lemma_handled_alone, lemma_handled_in, lemma_link, lemma_quiet_command, linked_at,
 };
+use trustbelt_domain::table::Table;
 use trustbelt_macros::{aggregate, bounded_context, command, scenario, value_objects};
 use vstd::prelude::*;
 
@@ -193,7 +197,7 @@ aggregate! {
         /// Held, with the members who took it.
         Held { attendees: Attendees },
     }
-    handles: Enrol, Hold,
+    handles: Enrol, Hold, Accredit,
     initial: Open { attendees: Attendees::EMPTY },
     terminal: none,
     may become {
@@ -335,6 +339,36 @@ command! {
 
     examples {
         Given: given Open { attendees: Attendees([MemberId(1), MemberId(2)]) }, when Hold;
+    }
+}
+
+command! {
+    /// Staff accredit a group trained elsewhere, carrying whether each of them is a member: each is
+    /// certified, and the course stays as it is.
+    Accredit { members: Attendees, standing: Membership from facts } changes Course;
+
+    events {
+        /// The group is accredited; the event carries its members for its policy.
+        Accredited { members: Attendees }: Open(course) => Open { attendees: course.attendees },
+        Accredited { members: Attendees }: Held(course) => Held { attendees: course.attendees },
+    }
+    errors {
+        /// Only members are accredited.
+        NotAMember,
+    }
+
+    decide {
+        Open | Held =>
+            if command.standing == Membership::NotMember { reject NotAMember }
+            else { Accredited { members: command.members } },
+    }
+
+    examples {
+        let accredit = Accredit { members: Attendees([MemberId(1), MemberId(2)]), standing: Membership::Member };
+
+        Accredited:        given Open { attendees: Attendees::EMPTY }, when accredit;
+        Accredited:        given Held { attendees: Attendees::EMPTY }, when accredit;
+        reject NotAMember: given Open { attendees: Attendees::EMPTY }, when Accredit { standing: Membership::NotMember, ..accredit };
     }
 }
 
@@ -682,17 +716,23 @@ bounded_context! {
             shown by a_tool_is_taken_off_its_rack;
         external Reprice(id) on racks, sent by Staff, facts: none,
             shown by a_tool_on_a_rack_is_repriced;
-        /// Whether the member put on the course joined, as the command says: the fact reads one
-        /// member by their key.
+        /// Whether the member put on the course joined, as the command says: the fact asks the
+        /// store a question written by hand, the helper `spec_joined` and its code `joined`.
         external Enrol on course, sent by Staff,
-            facts: (command.standing == Membership::Member) == match members.get(command.attendee) {
-                Some(Rewarded) | Some(Joined) => true,
-                Some(NotJoined) | None => false,
-            },
+            facts: (command.standing == Membership::Member) == spec_joined(members, command),
             shown by a_member_is_put_on_the_course;
         external Hold on course, sent by Staff, facts: none,
             proved by lemma_holding_the_course_keeps_the_invariants,
             shown by the_course_is_held_and_each_member_on_it_certified;
+        /// Whether each member of the group joined, as the command says: the fact reads each by
+        /// their key.
+        external Accredit on course, sent by Staff,
+            facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member) {
+                Some(Joined) | Some(Rewarded) => true,
+                Some(NotJoined) | None => false,
+            }),
+            proved by lemma_accrediting_keeps_the_invariants,
+            shown by a_group_trained_elsewhere_is_accredited;
         internal Take(id) creates payments;
         internal Reward(id) on members;
         internal Certify(id) on members;
@@ -757,6 +797,7 @@ bounded_context! {
         Course {
             Enrol::Enrolled             => nothing;
             Hold::Given { attendees }   => now each attendees, |attendee: MemberId| Certify(attendee);
+            Accredit::Accredited { members } => now each members, |member: MemberId| Certify(member);
         }
     }
 
@@ -821,6 +862,28 @@ proof fn lemma_members_stay(before: Map<MemberId, Member>, after: Map<MemberId, 
     ensures
         forall|member: MemberId| is_member(before, member) ==> #[trigger] is_member(after, member),
 {
+}
+
+/// Whether the member put on the course joined: the question the fact of `Enrol` asks of the
+/// store, written by hand.
+pub open spec fn spec_joined(members: Map<MemberId, Member>, command: Enrol) -> bool {
+    is_member(members, command.attendee)
+}
+
+/// The code of `spec_joined`, over the members held in memory, which the port that holds the
+/// context in memory answers the question with.
+pub fn joined(members: &Table<MemberId, Member>, command: Enrol) -> (out: bool)
+    ensures
+        out == spec_joined(members@, command),
+{
+    match members.get(&command.attendee) {
+        Some(member) => match *member {
+            Member::NotJoined => false,
+            Member::Joined(_) => true,
+            Member::Rewarded(_) => true,
+        },
+        None => false,
+    }
 }
 
 /// Whether `member` is a member rewarded: stored among `members`, in the state Rewarded.
@@ -995,6 +1058,73 @@ proof fn lemma_holding_the_course_keeps_the_invariants(hire: Hire, command: Hold
     } else {
         // Nothing happens to a course held already.
         lemma_quiet_command::<Hire>(hire, routed);
+    }
+}
+
+/// A group accredited: the course stays as it is, and each member of the group is certified at
+/// once, in the order the command gives them. The chain is the fold of the certifications over
+/// the group (`lemma_each_command_follows`), and what holds after the first `at` of them holds
+/// after them all (`lemma_fanned_keeps`, `certified_so_far`). No certification is rejected: the
+/// fact says each member of the group joined, which the decision holds true.
+proof fn lemma_accrediting_keeps_the_invariants(hire: Hire, command: Accredit)
+    requires
+        hire.sound(),
+        hire.truthful(&External::Accredit(command)),
+    ensures
+        carried(hire, Routed::External(External::Accredit(command))) matches Ok(done)
+            ==> done.context.sound(),
+        hire.step(Routed::External(External::Accredit(command))) is Ok ==> carried(
+            hire,
+            Routed::External(External::Accredit(command)),
+        ) is Ok,
+{
+    let routed = Routed::<External, Internal>::External(External::Accredit(command));
+    lemma_handled_alone::<Accredit, DomainEvent>(hire.course, command);
+    lemma_carried_is_steady::<Hire>(hire, routed);
+    if let Ok(first) = hire.step(routed) {
+        let group = command.members;
+        let elements = group.spec_elements();
+        let certify = |member: MemberId| Internal::Certify(member, Certify);
+        assert(Hire::reaction(first.1->Some_0) =~= each_now::<Hire, MemberId>(elements, certify));
+        lemma_each_command_follows::<Hire, MemberId>(hire, routed, elements, certify);
+        // The fact: each member of the group joined, read one at a time.
+        let fits = |member: MemberId|
+            match (if hire.members.contains_key(member) {
+                Some(hire.members[member])
+            } else {
+                None
+            }) {
+                Some(Member::Joined(_)) => true,
+                Some(Member::Rewarded(_)) => true,
+                Some(Member::NotJoined) => false,
+                None => false,
+            };
+        group.lemma_all_is_every(fits);
+        assert(group.spec_all(fits));
+        let holds = |context: Hire, at: int|
+            certified_so_far(hire, first.0.course, context) && forall|i: int|
+                0 <= i < at ==> #[trigger] is_rewarded(context.members, elements[i]);
+        assert forall|context: Hire, at: int|
+            0 <= at < elements.len() && #[trigger] holds(context, at) implies (context.step(
+            Routed::Internal(certify(elements[at])),
+        ) matches Ok(done) && holds(done.0, at + 1)) by {
+            assert(fits(elements[at]));
+            lemma_one_more_certified(hire, first.0.course, elements, context, at);
+        }
+        lemma_fanned_keeps::<Hire, MemberId>(begun(first), elements, certify, holds);
+        let last = carried(hire, routed)->Ok_0.context;
+        // The course is as it was, and keeps its members; the bookings still belong to members.
+        assert(last.course == hire.course);
+        lemma_course_stays(hire.members, last.members, hire.course);
+        assert forall|b: BookingId| #[trigger]
+            last.bookings.contains_key(b) implies belongs_and_is_paid(
+            last.members,
+            last.payments,
+            b,
+            last.bookings[b],
+        ) by {
+            assert(hire.bookings.contains_key(b));
+        }
     }
 }
 
@@ -1379,6 +1509,29 @@ scenario! {
         events:  [
             Course: Hold::Given { attendees },
             Member(MemberId(2)): Certify::Certified,
+        ],
+        outside: [],
+        reply:   Done,
+    }
+}
+
+scenario! {
+    /// A group trained elsewhere is accredited: each member of it is certified at once, in the
+    /// order the command gives them, each under their own key; the fact reads each by their key.
+    a_group_trained_elsewhere_is_accredited {
+        let group = Attendees([MemberId(2), MemberId(1)]);
+        given:   after a_second_member_joins_with_another_card,
+        when:    Staff sends Accredit { members: group, standing: Membership::Member },
+        then:    Hire {
+            members: {
+                MemberId(1) => Member::Rewarded { card: Card(10) },
+                MemberId(2) => Member::Rewarded { card: Card(20) },
+            },
+        },
+        events:  [
+            Course: Accredit::Accredited { members: group },
+            Member(MemberId(2)): Certify::Certified,
+            Member(MemberId(1)): Certify::Certified,
         ],
         outside: [],
         reply:   Done,

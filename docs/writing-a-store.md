@@ -20,7 +20,7 @@ generic table or a command to match on, and no method has a body you did not wri
 | Method | One for each | Example | Holds |
 |---|---|---|---|
 | a read | table, and aggregate alone | `fn order(&mut self, key: OrderId) -> Option<Order>`; `fn book(&mut self) -> Book` | the aggregate `shows()` holds under the key, or none |
-| a question | walk of a whole table a fact makes | `fn join_any_member(&mut self, command: Join) -> bool` | the fact's own formula over `shows()`; you answer it from an index: `SELECT EXISTS (SELECT 1 FROM members WHERE card = $1)` |
+| a question | walk of a whole table a fact makes, walk of a list of the command that reads a table by key for each element, and question written by hand | `fn join_any_member(&mut self, command: Join) -> bool`; `fn accredit_all_members(&mut self, command: Accredit) -> bool`; `fn enrol_joined(&mut self, command: Enrol) -> bool` | the fact's own formula over `shows()`, or the helper formula written by hand that the fact calls; you answer it from an index, `SELECT EXISTS (SELECT 1 FROM members WHERE card = $1)`, or in one query for every element, `WHERE id = ANY($1)` |
 | a write | table, and aggregate alone | `fn put_order(&mut self, key: OrderId, order: Order)` | `shows()` holds it under the key afterwards |
 
 `shows()` is a formula of the trait: the bounded context at the point of the order the unit of work
@@ -29,7 +29,11 @@ command where the walk reads them; a walk inside the arm of a read by key is ask
 key, and holds where the aggregate under it is in a state of that arm (the lender's
 `accept_offer_any_loan(id)`: does the applicant of this application have a loan outstanding, a join
 in SQL). Its name is the command's and the table's, numbered where one fact walks the same table
-again (a second walk of `loans` would be `accept_offer_any_loan_2`). The same reads and questions
+again (a second walk of `loans` would be `accept_offer_any_loan_2`); a walk of a list is named
+after the command, `all` or `any` and the list (`accredit_all_members`), and a question written by
+hand after the command and the code of its formula (`enrol_joined`, of `spec_joined`). The domain
+reads at most the bound of a list, its first places, and a gap among them satisfies no condition:
+answer so. The same reads and questions
 serve the reading of a command's facts (`work::ReadsFacts`), which the application layer's `send`
 asks of the unit of work your `open` handed out, before it carries the command out on that same
 unit of work; the reading writes nothing. Without that layer, a caller of `execute` reads them
@@ -51,7 +55,8 @@ What is left to you:
 3. The rest of `Store` below, which is the same for every bounded context.
 
 `Memory` keeps the whole context in the port that holds it in memory, `<Context>InMemory`, which the
-block writes and proves against every `ensures`, a question by walking every aggregate. Your answer
+block writes and proves against every `ensures`, a question by walking every aggregate, or the
+list and a read by key for each element, or by calling the code written by hand. Your answer
 from an index is trusted to equal the formula, as the rest of this contract is, and the conformance
 run holds it to the reference.
 

@@ -5735,6 +5735,13 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                         }
                     }
                 });
+                if routed.facts.is_none() {
+                    meets.push(quote_spanned! {command_name.span()=>
+                        impl ::trustbelt_domain::context::NoFact<#command_name> for #name {
+                            proof fn facts_are_true(self, _key: (), #the_command: #command_name) {}
+                        }
+                    });
+                }
             }
             let weight = proc_macro2::Literal::u64_unsuffixed(weights[&command_name.to_string()]);
             let ignoring = wrap(quote! { #command_path(_) });
@@ -5864,6 +5871,14 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                     }
                 }
             });
+            if routed.facts.is_none() {
+                // A command that claims nothing of the context is truthful in every context.
+                meets.push(quote_spanned! {command_name.span()=>
+                    impl ::trustbelt_domain::context::NoFact<#command_name> for #name {
+                        proof fn facts_are_true(self, #the_id: #key, #the_command: #command_name) {}
+                    }
+                });
+            }
         }
         let weight = proc_macro2::Literal::u64_unsuffixed(weights[&command_name.to_string()]);
         let ignoring = wrap(quote! { #command_path(_, _) });

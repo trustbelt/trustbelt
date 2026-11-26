@@ -375,9 +375,27 @@ impl SentBy {
 /// by its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Read {
-    ByKey { table: String, key: String },
-    Walk { table: String },
-    Alone { aggregate: String },
+    ByKey {
+        table: String,
+        key: String,
+    },
+    Walk {
+        table: String,
+    },
+    Alone {
+        aggregate: String,
+    },
+    /// For each element of a list the command carries, one aggregate by its key.
+    EachByKey {
+        list: String,
+        table: String,
+        key: String,
+    },
+    /// A question written by hand: the helper formula, and the tables it is given.
+    ByHand {
+        formula: String,
+        tables: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -744,7 +762,84 @@ fn items(list: &TokenStream) -> Vec<String> {
 /// context, and an aggregate alone (`alone`) by its name, in the order written, each once.
 fn reads(tokens: &TokenStream, tables: &[String], alone: &[String], out: &mut Vec<Read>) {
     let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
+    let mut skip = 0;
     for (at, tree) in trees.iter().enumerate() {
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
+        let names_a_table = |group: &proc_macro2::Group| {
+            let mut inner = Vec::new();
+            reads(&group.stream(), tables, &[], &mut inner);
+            inner
+        };
+        // `command.lines.all(..)`: each read by key inside, for each element of the list.
+        if let (
+            TokenTree::Ident(command),
+            Some(TokenTree::Punct(dot)),
+            Some(TokenTree::Ident(field)),
+            Some(TokenTree::Punct(again)),
+            Some(TokenTree::Ident(method)),
+            Some(TokenTree::Group(group)),
+        ) = (
+            tree,
+            trees.get(at + 1),
+            trees.get(at + 2),
+            trees.get(at + 3),
+            trees.get(at + 4),
+            trees.get(at + 5),
+        ) && command == "command"
+            && dot.as_char() == '.'
+            && again.as_char() == '.'
+            && (method == "all" || method == "any")
+        {
+            let inner = names_a_table(group);
+            if !inner.is_empty() {
+                for read in inner {
+                    let read = match read {
+                        Read::ByKey { table, key } => Read::EachByKey {
+                            list: format!("command.{field}"),
+                            table,
+                            key,
+                        },
+                        other => other,
+                    };
+                    if !out.contains(&read) {
+                        out.push(read);
+                    }
+                }
+                skip = 5;
+                continue;
+            }
+        }
+        // `spec_fits(accounts, command)`: a question written by hand.
+        if let (TokenTree::Ident(formula), Some(TokenTree::Group(group))) =
+            (tree, trees.get(at + 1))
+            && formula.to_string().starts_with("spec_")
+            && group.delimiter() == proc_macro2::Delimiter::Parenthesis
+        {
+            let given: Vec<String> = group
+                .stream()
+                .into_iter()
+                .filter_map(|t| match t {
+                    TokenTree::Ident(name) if tables.contains(&name.to_string()) => {
+                        Some(name.to_string())
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !given.is_empty() {
+                let read = Read::ByHand {
+                    formula: formula.to_string(),
+                    tables: given,
+                };
+                if !out.contains(&read) {
+                    out.push(read);
+                }
+                skip = 1;
+                continue;
+            }
+        }
         match tree {
             TokenTree::Ident(name)
                 if alone.contains(&name.to_string())

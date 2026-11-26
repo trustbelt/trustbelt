@@ -68,7 +68,7 @@ Examples (`examples`):
 
 ### Certify
 
-*Certify a member who took the safety course: a member who joined is rewarded, and one rewarded before stays as they are.* An internal command, carried out only by the policy of an event. It is carried out at once for each element of a list after Given of [Hold](course.md#hold). It changes an aggregate of `members` under the key `id: MemberId`. Carries nothing. Its decision never rejects it (`errors: none`); the frame rejects it where no member stands under its key.
+*Certify a member who took the safety course: a member who joined is rewarded, and one rewarded before stays as they are.* An internal command, carried out only by the policy of an event. It is carried out at once for each element of a list after Given of [Hold](course.md#hold); carried out at once for each element of a list after Accredited of [Accredit](course.md#accredit). It changes an aggregate of `members` under the key `id: MemberId`. Carries nothing. Its decision never rejects it (`errors: none`); the frame rejects it where no member stands under its key.
 
 | In state | Decided in this order | Event or error | Goes to | Policy |
 |---|---|---|---|---|

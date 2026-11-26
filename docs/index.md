@@ -90,7 +90,7 @@ flowchart TD
 |---|---|---|
 | Domain | a crate for each bounded context, written in the frame's blocks, and crates of shared values between them | built: the frame (`crates/trustbelt-domain`), its macros (`crates/trustbelt-macros`, `crates/trustbelt-dsl`), `example/shop/domain`, `example/grammar/domain`, `example/lender` and `example/pair` (two contexts and their shared values; the delivery between them is not built) |
 | Unit of work | a command carried out as one chain: the command and everything its policies issue at once, in memory, then one atomic write | built, in the frame: `work::carry` and `store::execute`, both proved |
-| Ports | traits with contracts; the store's is the one the proofs assume. A domain reaches a store through named methods that take parameters and nothing else, which `bounded_context!` writes for each context (`ShopPort`: a read and a write for each table, a question for each walk of a whole table a fact makes); an adapter writes the body of each, and its one atomic write. The world reaches a domain the same way, through the ports of its application | the store: built (`store::Store`, and the port of each context); the systems outside and the clock: the frame's `application::Outside`, and on the lender, by hand, a trait for the world and for each system, a named method for each request, and one read (`LenderReads`) |
+| Ports | traits with contracts; the store's is the one the proofs assume. A domain reaches a store through named methods that take parameters and nothing else, which `bounded_context!` writes for each context (`ShopPort`: a read and a write for each table, a question for each walk of a whole table a fact makes, each walk of a list that reads a table and each question written by hand); an adapter writes the body of each, and its one atomic write. The world reaches a domain the same way, through the ports of its application | the store: built (`store::Store`, and the port of each context); the systems outside and the clock: the frame's `application::Outside`, and on the lender, by hand, a trait for the world and for each system, a named method for each request, and one read (`LenderReads`) |
 | Reference adapters | in-memory models, proved against the port contracts | the store: built (`memory::Memory`, over the port that holds a context in memory, `ShopInMemory`, which the block writes and proves); on the lender, the world and each system in memory (their ports have no condition) and the read's reference, proved equal to its formula; no other |
 | Application | what connects the world to a domain and holds no decision of the business: a named method for each command an actor sends, each answer that comes later and each step of delivery; a command is sent by what its sender said, its facts read by the unit of work that carries it out | the frame's part: built and proved (`application`: `Said`, `send`, `send_answer`, `Outside`, `deliver_next`, `give_up`); the lender's application: written by hand and proved (`example/lender/application`), held by the tool's rules; its blocks: not built ([application.md](application.md)) |
 | Conformance kit | runs one sequence of operations on a real adapter and on its reference and compares | the store: built (`crates/trustbelt-conformance`, [conformance.md](conformance.md)), run on `Memory` against itself and on a store that loads on demand, over maps (`example/on-demand`), against `Memory`; others: not built |
@@ -188,9 +188,11 @@ work holds in memory only the aggregates its command needs, each asked of the st
 first reads it, through the port of the context: named methods that take parameters and nothing
 else, which `bounded_context!` writes and a store implements with the queries of its choice. What a
 decision must know about other aggregates arrives as a fact in its command, written as before
-(`members.any(..)` is what the question means), and the unit of work checks the fact against what
-the store shows before any decision, and again on every repeat: a read by key, or a question the
-store answers as it can, from an index. The reference store holds the whole context in memory and
+(`members.any(..)` is what the question means, and `command.lines.all(..)` that reads a table by
+key for each element), and the unit of work checks the fact against what the store shows before
+any decision, and again on every repeat: a read by key, or a question the store answers as it can,
+from an index. Where no form says what a fact needs, it names a question written by hand, a helper
+formula and its code beside the blocks, which Verus holds to each other. The reference store holds the whole context in memory and
 answers each from it, proved; a store that loads on demand, over maps, is held to it by the
 conformance run.
 

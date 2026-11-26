@@ -1995,6 +1995,70 @@ pub static MISTAKES: &[Mistake] = &[
         taught: Taught::Yes,
     },
     Mistake {
+        name: "context: a fact over a list whose closure binds another type",
+        example: Example::Grammar,
+        edits: &[Edit {
+            file: GRAMMAR,
+            old: "facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member) {",
+            new: "facts: (command.standing == Membership::Member) == command.members.all(|member: Card| match members.get(member) {",
+        }],
+        gate: Gate::Rules,
+        at: (
+            GRAMMAR,
+            "",
+            "facts: (command.standing == Membership::Member) == command.members.all(|member: Card| match members.get(member) {",
+        ),
+        by: "known",
+        taught: Taught::Yes,
+    },
+    Mistake {
+        name: "context: a fact over a list that reads a field the element does not have",
+        example: Example::Grammar,
+        edits: &[Edit {
+            file: GRAMMAR,
+            old: "facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member) {",
+            new: "facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member.id) {",
+        }],
+        gate: Gate::Rules,
+        at: (
+            GRAMMAR,
+            "",
+            "facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member.id) {",
+        ),
+        by: "known",
+        taught: Taught::Yes,
+    },
+    Mistake {
+        name: "context: a fact over a list whose match leaves out a state",
+        example: Example::Grammar,
+        edits: &[Edit {
+            file: GRAMMAR,
+            old: "                Some(NotJoined) | None => false,\n            }),\n            proved by lemma_accrediting_keeps_the_invariants,",
+            new: "                None => false,\n            }),\n            proved by lemma_accrediting_keeps_the_invariants,",
+        }],
+        gate: Gate::Rules,
+        at: (
+            GRAMMAR,
+            "",
+            "facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member) {",
+        ),
+        by: "known",
+        taught: Taught::Yes,
+    },
+    Mistake {
+        name: "context: a fact that names the code of its question written by hand",
+        example: Example::Grammar,
+        edits: &[Edit {
+            file: GRAMMAR,
+            old: "== spec_joined(members, command),",
+            new: "== joined(members, command),",
+        }],
+        gate: Gate::Rules,
+        at: (GRAMMAR, "", "== joined(members, command),"),
+        by: "unparsed",
+        taught: Taught::Yes,
+    },
+    Mistake {
         name: "context: a cycle of now",
         example: Example::Shop,
         edits: &[Edit {
@@ -4081,8 +4145,8 @@ pub static MISTAKES: &[Mistake] = &[
         example: Example::Grammar,
         edits: &[Edit {
             file: GRAMMAR,
-            old: "                Some(Joined) | Some(Rewarded) => true,",
-            new: "                Some(Joined) | Some(Banned) => true,",
+            old: "match members.get(command.member) {\n                Some(Joined) | Some(Rewarded) => true,",
+            new: "match members.get(command.member) {\n                Some(Joined) | Some(Banned) => true,",
         }],
         gate: Gate::Rules,
         at: (GRAMMAR, "", "== match members.get(command.member) {"),
@@ -4094,8 +4158,8 @@ pub static MISTAKES: &[Mistake] = &[
         example: Example::Grammar,
         edits: &[Edit {
             file: GRAMMAR,
-            old: "                Some(Joined) | Some(Rewarded) => true,",
-            new: "                Some(Joined) => true,",
+            old: "match members.get(command.member) {\n                Some(Joined) | Some(Rewarded) => true,",
+            new: "match members.get(command.member) {\n                Some(Joined) => true,",
         }],
         gate: Gate::Rules,
         at: (
