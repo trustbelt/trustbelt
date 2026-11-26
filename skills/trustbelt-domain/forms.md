@@ -86,7 +86,7 @@ value_objects! {
   Address(Text);
   ```
 
-- A list of a value of the block, with the most it holds (1 to 32), in the order its elements were added. Its operations are the frame's: `EMPTY`, `with`, `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `without` and `replacing`; a condition, a sum or a replacement is a closure that names the type it binds, `lines.all(|line: Line| line.quantity.at_least_one())`. A list has no places to name: `without` takes elements off by a condition, and `replacing` puts what a second closure gives in the place of each element that satisfies one. In example data it is written with its elements, `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.
+- A list of a value of the block, with the most it holds (1 to 32), in the order its elements were added. Its operations are the frame's: `EMPTY`, `with`, `count` (a measure), `is_empty`, `is_full`, `has`, `all`, `any`, `sum`, `first`, `without` and `replacing`; a condition, a sum or a replacement is a closure that names the type it binds, `lines.all(|line: Line| line.quantity.at_least_one())`. A list has no places to name: `first` reads the first element that satisfies a condition, or what its second argument gives where none does, `without` takes elements off by a condition, and `replacing` puts what a second closure gives in the place of each element that satisfies one. The application makes a list with `Lines::new(&[..])`, `None` for more than its bound. More than 32 elements are a table of aggregates, keyed by the owner and a number. In example data it is written with its elements, `Lines([Line { item: ItemId(3), quantity: Quantity(2) }])`.
 
   ```rust
   /// The lines of an order.
@@ -389,13 +389,24 @@ Nothing is by default: a field left out is refused with its name, what it decide
   },
   ```
 
-- A list taken from by a condition, in a decision's event: a list has no places to name, so `without` gives it without every element its closure holds of, the others in their order, and `replacing` with each such element replaced by what a second closure gives of it, the others as they were (`rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`). Each closure names the type it binds. The frame proves each operation's code equal to its formula, and that the list holds no more than it did and that what every element satisfied, every element of the list without some still satisfies, so an invariant over every element holds across it. From `example/grammar/domain/src/lib.rs`:
+- A list taken from by a condition, in an arrow, so that the event carries what changed and not the whole list: a list has no places to name, so `without` gives it without every element its closure holds of, the others in their order, and `replacing` with each such element replaced by what a second closure gives of it, the others as they were (`rack.tools.replacing(|held: Tool| held.id == tool, |held: Tool| Tool { id: held.id, rate })`). Each closure names the type it binds, and its parameter is its own: the arrow reads the event's fields and the state it starts from. The frame proves each operation's code equal to its formula, and that the list holds no more than it did and that what every element satisfied, every element of the list without some still satisfies, so an invariant over every element holds across it. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  events {
+      /// The tool is off the rack, and the other tools stay in the order they were: the event
+      /// carries the tool taken off, and the arrow takes it off by a condition.
+      Withdrawn { tool: ToolId }: Rack(rack) => Rack { tools: rack.tools.without(|held: Tool| held.id == tool) },
+  }
+  ```
+
+- One element of a list, read by a condition: `first` gives the first element that satisfies it, or its second argument where none does, which the decision writes, as nothing is given by default. The frame proves that the element found satisfies the condition where some element does, and satisfies what `all` says of the list. From `example/grammar/domain/src/lib.rs`:
 
   ```rust
   decide {
       Rack(rack) =>
-          if rack.tools.any(|held: Tool| held.id == command.tool) { Withdrawn { tools: rack.tools.without(|held: Tool| held.id == command.tool) } }
-          else { nothing },
+          if command.rate > Money::LIMIT { reject TooDear }
+          else if rack.tools.first(|held: Tool| held.id == command.tool, Tool { id: command.tool, rate: command.rate }).rate == command.rate { nothing }
+          else { Repriced { tool: command.tool, rate: command.rate } },
   }
   ```
 

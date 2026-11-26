@@ -3116,8 +3116,9 @@ fn inside_a_list(list: &str) -> String {
     format!(
         "`{list}(..)` builds a list, or takes one apart, outside `value_objects!`; a list is made \
          with its operations, `{list}::EMPTY` and `.with(..)`, changed by a condition with \
-         `.without(..)` and `.replacing(..)`, and read with `all`, `any`, `has`, `sum` and the \
-         rest, or, in example data alone, written with its elements (`{list}([..])`)"
+         `.without(..)` and `.replacing(..)`, and read with `all`, `any`, `has`, `sum`, `first` \
+         and the rest; the application makes one with `{list}::new(&[..])`; or, in example data \
+         alone, written with its elements (`{list}([..])`)"
     )
 }
 
@@ -3127,7 +3128,8 @@ fn listed_past_its_bound(list: &str, written: usize, most: usize) -> String {
         "`{list}([..])` in example data writes {written} elements, and `{list}` holds at most \
          {most}: the list `with` makes holds no more, and the domain reads no more of one that \
          arrives longer, so Verus would read the first {most}; write at most {most} elements, or \
-         raise the most `{list}` holds in `value_objects!` (`{list}(List<..>, at most {written});`)"
+         raise the most `{list}` holds in `value_objects!` (`{list}(List<..>, at most {written});`), \
+         at most 32"
     )
 }
 
@@ -12053,11 +12055,12 @@ mod known_tests {
             ),
             (
                 decide,
-                "            if command.lines.first().unwrap().quantity == Quantity::NONE || command.lines.is_empty() ||",
+                "            if command.lines.last().quantity == Quantity::NONE || command.lines.is_empty() ||",
                 &[
-                    "`command.lines` is of type `Lines`, a list of `Line` that holds at most 10, and a list has no operation `first`",
+                    "`command.lines` is of type `Lines`, a list of `Line` that holds at most 10, and a list has no operation `last`",
                     "`all(|line: Line| ..)`",
-                    "no first or last",
+                    "`first(|line: Line| .., otherwise)`",
+                    "no last",
                 ],
             ),
             (

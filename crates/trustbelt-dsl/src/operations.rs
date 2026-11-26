@@ -50,8 +50,9 @@ const EVERY_VALUE: [&str; 20] = [
 ];
 
 /// The operations the frame gives every list, as a list of the block writes them.
-const LIST: [&str; 10] = [
+const LIST: [&str; 11] = [
     "with",
+    "first",
     "without",
     "replacing",
     "count",
@@ -668,6 +669,9 @@ impl<'a> Reader<'_, 'a> {
                     {
                         Known::Value(value)
                     }
+                    Some(Value::List { element, .. }) if call.method == "first" => {
+                        self.values.of(element)
+                    }
                     Some(Value::List { .. }) if call.method == "sum" => call
                         .args
                         .first()
@@ -957,11 +961,13 @@ fn missing(values: &Values<'_>, value: &Value, method: &str, receiver: &str) -> 
                 "`{receiver}` is of type `{name}`, a list of `{element}` that holds at most {most}, and \
                  a list has no operation `{method}`: a list is asked `is_empty()`, `is_full()`, \
                  `has({one})`, `all(|{one}: {element}| ..)`, `any(|{one}: {element}| ..)`, \
-                 `sum(start, |total: .., {one}: {element}| ..)` and `count()` (a measure), and \
+                 `sum(start, |total: .., {one}: {element}| ..)` and `count()` (a measure), gives \
+                 one element with `first(|{one}: {element}| .., otherwise)`, the first that \
+                 satisfies the condition or what the decision writes where none does, and \
                  grows with `with({one})` from `{name}::EMPTY`, loses elements with \
                  `without(|{one}: {element}| ..)` and has them replaced with \
                  `replacing(|{one}: {element}| .., |{one}: {element}| ..)`; nothing else looks \
-                 into one, no element at a place, no first or last: ask what the decision needs \
+                 into one, no element at a place, no last: ask what the decision needs \
                  with one of \
                  these, as in `{receiver}.all(|{one}: {element}| ..)`"
             ))

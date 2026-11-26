@@ -158,6 +158,19 @@ fn find_in<T: Copy, F: Fn(T) -> bool>(
     }
 }
 
+/// The element of a place when it satisfies `holds`, or `rest`, what the places after it give:
+/// a gap gives `rest`.
+pub open spec fn first_in<T>(place: Option<T>, holds: spec_fn(T) -> bool, rest: T) -> T {
+    match place {
+        Some(element) => if holds(element) {
+            element
+        } else {
+            rest
+        },
+        None => rest,
+    }
+}
+
 /// The sum so far with a place added: `before` itself at a gap.
 pub open spec fn added_in<A, T>(before: A, place: Option<T>, add: spec_fn(A, T) -> A) -> A {
     match place {
@@ -479,6 +492,57 @@ impl<T: Copy> List<T> {
             self.spec_count(limit) <= limit,
             self.spec_count(limit) <= CAPACITY,
     {
+    }
+
+    /// The list `with` makes of `elements`, first to last, from the empty list: what example data
+    /// writes as `Lines([a, b])`.
+    pub open spec fn spec_of(elements: Seq<T>, limit: usize) -> List<T> {
+        elements.fold_left(List::EMPTY, |list: List<T>, element: T| list.spec_with(element, limit))
+    }
+
+    /// The list of `elements`, first to last, or `None` when they are more than `limit` or
+    /// `CAPACITY`: the application refuses a list longer than its bound where it arrives, as
+    /// `Text::new` refuses a long text, and no element is lost.
+    pub fn new(elements: &[T], limit: usize) -> (list: Option<List<T>>)
+        ensures
+            match list {
+                Some(list) => elements@.len() <= limit && elements@.len() <= CAPACITY && list
+                    == List::spec_of(elements@, limit) && list.spec_count(limit) == elements@.len(),
+                None => elements@.len() > limit || elements@.len() > CAPACITY,
+            },
+    {
+        broadcast use List::lemma_with_one_more;
+
+        let count = elements.len();
+        if count > limit || count > CAPACITY {
+            return None;
+        }
+        let mut list = List::EMPTY;
+        let mut at: usize = 0;
+        while at < count
+            invariant
+                at <= count,
+                count == elements@.len(),
+                count <= limit,
+                count <= CAPACITY,
+                list.len == at,
+                list == List::spec_of(elements@.take(at as int), limit),
+            decreases count - at,
+        {
+            let element = elements[at];
+            proof {
+                let before = elements@.take(at as int);
+                let after = elements@.take(at + 1);
+                assert(after.drop_last() =~= before);
+                assert(after.last() == element);
+            }
+            list = list.with(element, limit);
+            at += 1;
+        }
+        proof {
+            assert(elements@.take(count as int) =~= elements@);
+        }
+        Some(list)
     }
 
     /// Whether the list holds nothing.
@@ -987,6 +1051,290 @@ impl<T: Copy> List<T> {
             return true;
         }
         false
+    }
+
+    /// The first element that satisfies `holds`, or `otherwise` where none does: what a domain
+    /// reads of one element, found by a condition, as `without` and `replacing` find theirs. Where
+    /// several satisfy it, the first; where none does, what the domain writes.
+    pub open spec fn spec_first(self, holds: spec_fn(T) -> bool, otherwise: T, limit: usize) -> T {
+        let count = self.spec_count(limit);
+        let from31 = if count > 31 {
+            first_in(self.at31, holds, otherwise)
+        } else {
+            otherwise
+        };
+        let from30 = if count > 30 {
+            first_in(self.at30, holds, from31)
+        } else {
+            otherwise
+        };
+        let from29 = if count > 29 {
+            first_in(self.at29, holds, from30)
+        } else {
+            otherwise
+        };
+        let from28 = if count > 28 {
+            first_in(self.at28, holds, from29)
+        } else {
+            otherwise
+        };
+        let from27 = if count > 27 {
+            first_in(self.at27, holds, from28)
+        } else {
+            otherwise
+        };
+        let from26 = if count > 26 {
+            first_in(self.at26, holds, from27)
+        } else {
+            otherwise
+        };
+        let from25 = if count > 25 {
+            first_in(self.at25, holds, from26)
+        } else {
+            otherwise
+        };
+        let from24 = if count > 24 {
+            first_in(self.at24, holds, from25)
+        } else {
+            otherwise
+        };
+        let from23 = if count > 23 {
+            first_in(self.at23, holds, from24)
+        } else {
+            otherwise
+        };
+        let from22 = if count > 22 {
+            first_in(self.at22, holds, from23)
+        } else {
+            otherwise
+        };
+        let from21 = if count > 21 {
+            first_in(self.at21, holds, from22)
+        } else {
+            otherwise
+        };
+        let from20 = if count > 20 {
+            first_in(self.at20, holds, from21)
+        } else {
+            otherwise
+        };
+        let from19 = if count > 19 {
+            first_in(self.at19, holds, from20)
+        } else {
+            otherwise
+        };
+        let from18 = if count > 18 {
+            first_in(self.at18, holds, from19)
+        } else {
+            otherwise
+        };
+        let from17 = if count > 17 {
+            first_in(self.at17, holds, from18)
+        } else {
+            otherwise
+        };
+        let from16 = if count > 16 {
+            first_in(self.at16, holds, from17)
+        } else {
+            otherwise
+        };
+        let from15 = if count > 15 {
+            first_in(self.at15, holds, from16)
+        } else {
+            otherwise
+        };
+        let from14 = if count > 14 {
+            first_in(self.at14, holds, from15)
+        } else {
+            otherwise
+        };
+        let from13 = if count > 13 {
+            first_in(self.at13, holds, from14)
+        } else {
+            otherwise
+        };
+        let from12 = if count > 12 {
+            first_in(self.at12, holds, from13)
+        } else {
+            otherwise
+        };
+        let from11 = if count > 11 {
+            first_in(self.at11, holds, from12)
+        } else {
+            otherwise
+        };
+        let from10 = if count > 10 {
+            first_in(self.at10, holds, from11)
+        } else {
+            otherwise
+        };
+        let from9 = if count > 9 {
+            first_in(self.at9, holds, from10)
+        } else {
+            otherwise
+        };
+        let from8 = if count > 8 {
+            first_in(self.at8, holds, from9)
+        } else {
+            otherwise
+        };
+        let from7 = if count > 7 {
+            first_in(self.at7, holds, from8)
+        } else {
+            otherwise
+        };
+        let from6 = if count > 6 {
+            first_in(self.at6, holds, from7)
+        } else {
+            otherwise
+        };
+        let from5 = if count > 5 {
+            first_in(self.at5, holds, from6)
+        } else {
+            otherwise
+        };
+        let from4 = if count > 4 {
+            first_in(self.at4, holds, from5)
+        } else {
+            otherwise
+        };
+        let from3 = if count > 3 {
+            first_in(self.at3, holds, from4)
+        } else {
+            otherwise
+        };
+        let from2 = if count > 2 {
+            first_in(self.at2, holds, from3)
+        } else {
+            otherwise
+        };
+        let from1 = if count > 1 {
+            first_in(self.at1, holds, from2)
+        } else {
+            otherwise
+        };
+        let from0 = if count > 0 {
+            first_in(self.at0, holds, from1)
+        } else {
+            otherwise
+        };
+        from0
+    }
+
+    /// The first element that satisfies a condition, or `otherwise`, as code: `test` is the
+    /// condition as code and `holds` as a formula, which the caller proves they agree.
+    pub fn first<F: Fn(T) -> bool>(
+        self,
+        test: F,
+        Ghost(holds): Ghost<spec_fn(T) -> bool>,
+        otherwise: T,
+        limit: usize,
+    ) -> (first: T)
+        requires
+            forall|element: T| #[trigger] test.requires((element,)),
+            forall|element: T, found: bool|
+                test.ensures((element,), found) ==> found == holds(element),
+        ensures
+            first == self.spec_first(holds, otherwise, limit),
+    {
+        let count = self.counted(limit);
+        if count > 0 && find_in(self.at0, &test, Ghost(holds)) {
+            return self.at0.unwrap();
+        }
+        if count > 1 && find_in(self.at1, &test, Ghost(holds)) {
+            return self.at1.unwrap();
+        }
+        if count > 2 && find_in(self.at2, &test, Ghost(holds)) {
+            return self.at2.unwrap();
+        }
+        if count > 3 && find_in(self.at3, &test, Ghost(holds)) {
+            return self.at3.unwrap();
+        }
+        if count > 4 && find_in(self.at4, &test, Ghost(holds)) {
+            return self.at4.unwrap();
+        }
+        if count > 5 && find_in(self.at5, &test, Ghost(holds)) {
+            return self.at5.unwrap();
+        }
+        if count > 6 && find_in(self.at6, &test, Ghost(holds)) {
+            return self.at6.unwrap();
+        }
+        if count > 7 && find_in(self.at7, &test, Ghost(holds)) {
+            return self.at7.unwrap();
+        }
+        if count > 8 && find_in(self.at8, &test, Ghost(holds)) {
+            return self.at8.unwrap();
+        }
+        if count > 9 && find_in(self.at9, &test, Ghost(holds)) {
+            return self.at9.unwrap();
+        }
+        if count > 10 && find_in(self.at10, &test, Ghost(holds)) {
+            return self.at10.unwrap();
+        }
+        if count > 11 && find_in(self.at11, &test, Ghost(holds)) {
+            return self.at11.unwrap();
+        }
+        if count > 12 && find_in(self.at12, &test, Ghost(holds)) {
+            return self.at12.unwrap();
+        }
+        if count > 13 && find_in(self.at13, &test, Ghost(holds)) {
+            return self.at13.unwrap();
+        }
+        if count > 14 && find_in(self.at14, &test, Ghost(holds)) {
+            return self.at14.unwrap();
+        }
+        if count > 15 && find_in(self.at15, &test, Ghost(holds)) {
+            return self.at15.unwrap();
+        }
+        if count > 16 && find_in(self.at16, &test, Ghost(holds)) {
+            return self.at16.unwrap();
+        }
+        if count > 17 && find_in(self.at17, &test, Ghost(holds)) {
+            return self.at17.unwrap();
+        }
+        if count > 18 && find_in(self.at18, &test, Ghost(holds)) {
+            return self.at18.unwrap();
+        }
+        if count > 19 && find_in(self.at19, &test, Ghost(holds)) {
+            return self.at19.unwrap();
+        }
+        if count > 20 && find_in(self.at20, &test, Ghost(holds)) {
+            return self.at20.unwrap();
+        }
+        if count > 21 && find_in(self.at21, &test, Ghost(holds)) {
+            return self.at21.unwrap();
+        }
+        if count > 22 && find_in(self.at22, &test, Ghost(holds)) {
+            return self.at22.unwrap();
+        }
+        if count > 23 && find_in(self.at23, &test, Ghost(holds)) {
+            return self.at23.unwrap();
+        }
+        if count > 24 && find_in(self.at24, &test, Ghost(holds)) {
+            return self.at24.unwrap();
+        }
+        if count > 25 && find_in(self.at25, &test, Ghost(holds)) {
+            return self.at25.unwrap();
+        }
+        if count > 26 && find_in(self.at26, &test, Ghost(holds)) {
+            return self.at26.unwrap();
+        }
+        if count > 27 && find_in(self.at27, &test, Ghost(holds)) {
+            return self.at27.unwrap();
+        }
+        if count > 28 && find_in(self.at28, &test, Ghost(holds)) {
+            return self.at28.unwrap();
+        }
+        if count > 29 && find_in(self.at29, &test, Ghost(holds)) {
+            return self.at29.unwrap();
+        }
+        if count > 30 && find_in(self.at30, &test, Ghost(holds)) {
+            return self.at30.unwrap();
+        }
+        if count > 31 && find_in(self.at31, &test, Ghost(holds)) {
+            return self.at31.unwrap();
+        }
+        otherwise
     }
 
     /// The elements summed from `start`, first to last, each added by `add`: a total, in the
@@ -2202,7 +2550,9 @@ impl<T: Copy> List<T> {
     }
 
     /// `lemma_all_is_every`, with what each element satisfies said by `every_element`, which a
-    /// walk of the places carries from one to the next.
+    /// walk of the places carries from one to the next. Long, and near the solver's limit: proved
+    /// by a solver of its own, so that what the module proves before it does not tip it over.
+    #[verifier::spinoff_prover]
     proof fn lemma_all_is_every_element(self, holds: spec_fn(T) -> bool, limit: usize)
         ensures
             self.spec_all(holds, limit) == (self.spec_elements(limit).len() == self.spec_count(
@@ -3563,6 +3913,39 @@ impl<T: Copy> List<T> {
             self.spec_replacing(holds, by, limit).spec_all(every, limit),
     {
     }
+
+    /// The first element that satisfies `holds` satisfies it, where some element does; where none
+    /// does, it is `otherwise`.
+    pub broadcast proof fn lemma_first_satisfies(
+        self,
+        holds: spec_fn(T) -> bool,
+        otherwise: T,
+        limit: usize,
+    )
+        ensures
+            self.spec_any(holds, limit) ==> holds(
+                #[trigger] self.spec_first(holds, otherwise, limit),
+            ),
+            !self.spec_any(holds, limit) ==> self.spec_first(holds, otherwise, limit) == otherwise,
+    {
+    }
+
+    /// What every element of the list satisfies, the first element that satisfies a condition
+    /// satisfies, where some element does or `otherwise` satisfies it too.
+    pub broadcast proof fn lemma_first_keeps_all(
+        self,
+        holds: spec_fn(T) -> bool,
+        otherwise: T,
+        every: spec_fn(T) -> bool,
+        limit: usize,
+    )
+        requires
+            #[trigger] self.spec_all(every, limit),
+            self.spec_any(holds, limit) || every(otherwise),
+        ensures
+            every(#[trigger] self.spec_first(holds, otherwise, limit)),
+    {
+    }
 }
 
 /// What an invariant of a domain needs most of a list without some elements or with some
@@ -3573,6 +3956,8 @@ pub broadcast group group_list {
     List::lemma_without_holds_no_more,
     List::lemma_without_keeps_all,
     List::lemma_replacing_holds_as_many,
+    List::lemma_first_satisfies,
+    List::lemma_first_keeps_all,
 }
 
 } // verus!

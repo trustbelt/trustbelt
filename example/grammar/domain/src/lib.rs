@@ -13,8 +13,10 @@
 //! - a command carried out at once (`now Take`), one attempted (`attempt Reward`) and one put off
 //!   with its reason (`later Settle .. because HotAggregate`);
 //! - errors decided in an order (`Accept`: `NotTheirs` before `TooLate`);
-//! - a list taken from and changed by a condition, with no place named: a tool withdrawn from a
-//!   rack (`without`) and a tool repriced on it (`replacing`), under an invariant of every tool;
+//! - a list read, taken from and changed by a condition, with no place named: the rate of a tool
+//!   read on its rack (`first`), a tool withdrawn from it (`without`) and a tool repriced on it
+//!   (`replacing`), each written in an arrow, whose event carries what changed, under an invariant
+//!   of every tool;
 //! - a command at once for each element of a list an event carries (`now each`): the safety
 //!   course held certifies each member on it, under an invariant across the course and the
 //!   members, proved by hand from the fold of the certifications;
@@ -577,14 +579,15 @@ command! {
     Withdraw { tool: ToolId } changes Rack;
 
     events {
-        /// The rack holds its other tools, in the order they were.
-        Withdrawn { tools: Tools }: Rack => Rack { tools },
+        /// The tool is off the rack, and the other tools stay in the order they were: the event
+        /// carries the tool taken off, and the arrow takes it off by a condition.
+        Withdrawn { tool: ToolId }: Rack(rack) => Rack { tools: rack.tools.without(|held: Tool| held.id == tool) },
     }
     errors: none,
 
     decide {
         Rack(rack) =>
-            if rack.tools.any(|held: Tool| held.id == command.tool) { Withdrawn { tools: rack.tools.without(|held: Tool| held.id == command.tool) } }
+            if rack.tools.any(|held: Tool| held.id == command.tool) { Withdrawn { tool: command.tool } }
             else { nothing },
     }
 
@@ -594,12 +597,14 @@ command! {
 }
 
 command! {
-    /// Staff change the rate of a tool on its rack, by its number.
+    /// Staff change the rate of a tool on its rack, by its number. The decision reads the tool by
+    /// its number with `first`: a tool not on the rack reads as one already at the new rate, so
+    /// that, as a tool at its rate, nothing changes.
     Reprice { tool: ToolId, rate: Money } changes Rack;
 
     events {
         /// The tool is at its new rate, and the other tools as they were, in the same order.
-        Repriced { tools: Tools }: Rack => Rack { tools },
+        Repriced { tool: ToolId, rate: Money }: Rack(rack) => Rack { tools: rack.tools.replacing(|held: Tool| held.id == tool, |held: Tool| Tool { id: held.id, rate }) },
     }
     errors {
         /// The new rate is over the most a tool is hired for.
@@ -609,10 +614,8 @@ command! {
     decide {
         Rack(rack) =>
             if command.rate > Money::LIMIT { reject TooDear }
-            else if rack.tools.any(|held: Tool| held.id == command.tool) {
-                Repriced { tools: rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate }) }
-            }
-            else { nothing },
+            else if rack.tools.first(|held: Tool| held.id == command.tool, Tool { id: command.tool, rate: command.rate }).rate == command.rate { nothing }
+            else { Repriced { tool: command.tool, rate: command.rate } },
     }
 
     examples {
@@ -1290,7 +1293,7 @@ scenario! {
         given:   after a_rack_is_stocked,
         when:    Staff sends Withdraw(RackId(1)) { tool: ToolId(1) },
         then:    Hire { racks: { RackId(1) => Rack { tools: Tools([Tool { id: ToolId(2), rate: Money(7) }]) } } },
-        events:  [Rack(RackId(1)): Withdraw::Withdrawn { tools: Tools([Tool { id: ToolId(2), rate: Money(7) }]) }],
+        events:  [Rack(RackId(1)): Withdraw::Withdrawn { tool: ToolId(1) }],
         outside: [],
         reply:   Done,
     }
@@ -1302,7 +1305,7 @@ scenario! {
         given:   after a_rack_is_stocked,
         when:    Staff sends Reprice(RackId(1)) { tool: ToolId(1), rate: Money(6) },
         then:    Hire { racks: { RackId(1) => Rack { tools: Tools([Tool { id: ToolId(1), rate: Money(6) }, Tool { id: ToolId(2), rate: Money(7) }]) } } },
-        events:  [Rack(RackId(1)): Reprice::Repriced { tools: Tools([Tool { id: ToolId(1), rate: Money(6) }, Tool { id: ToolId(2), rate: Money(7) }]) }],
+        events:  [Rack(RackId(1)): Reprice::Repriced { tool: ToolId(1), rate: Money(6) }],
         outside: [],
         reply:   Done,
     }

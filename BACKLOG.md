@@ -80,14 +80,33 @@ checked that a cheap agent can write them alone.
    byte for byte, and cargo rewrites it when it packages), so a contributor cannot try a change
    of the tool on a workspace of their own; and no test holds the rehearsal, which packages and
    installs the tool in more time than the gate `test` allows.
-5. **A list reads no one element of its own, and one capacity serves every list.** A list has no
-   places: an element is taken off or another put in its place by a condition (`without`,
-   `replacing`), as the tool hire's rack does. Nothing reads one element of it (the rate of the
-   tool of a number, to quote it), no list is kept ordered or without repeats, and there is no map
-   and no set; and the frame's capacity (`docs/domain.md`, "A text and a list") is copied whole
-   wherever a list is, since Verus derives no structural equality for a type with a constant
-   parameter. A real business meets each (the price of one line, instalments kept in the order of
-   their days, a schedule of many instalments); each needs a use in an example first.
+5. **No list is kept in order or without repeats, and one capacity serves every list.** A list
+   reads one element by a condition (`first`), takes one off and replaces one (`without`,
+   `replacing`), in a decision and in an arrow, as the tool hire's rack does. Left:
+   - a statement that a list is in order (instalments in the order of their days) or holds no
+     element twice (no item on two lines), kept across `with`, `without` and `replacing`. The
+     smallest form found: one operation that gives `bool`, `lines.pairs(|earlier: Line, later:
+     Line| earlier.item != later.item)`, every element and each one after it satisfy the
+     condition, which says both (`<` of the days, `!=` of the keys); it is kept by `without` and
+     by `replacing` with a condition the replacement keeps, and by `with` where every element and
+     the new one satisfy it, with no lemma of transitivity. Not built: written out over the places
+     it is 496 pairs at 32, so it wants a formula over `spec_elements` and the lemma that the
+     elements of `without` are a subsequence of the list's, which the frame lacks;
+   - a map and a set stay refused (a table, a list of records read with `first`, a list with
+     `has`), and `has` before `with` is the only way to hold no element twice until the item
+     above is built;
+   - the capacity stays 32. Measured on 26 November: a crate of the frame's core operations
+     (`with`, `all`, `any`, `first`, `without` and the lemma that `without` holds no more),
+     written out over the places as `list.rs` writes them, verifies in 37 s of the solver at 32
+     places and had not finished after 25 minutes at 64; the whole of `list.rs` takes 90 s at 32.
+     The cost is the formulas written out place by place, each nested once more for each place:
+     a larger capacity wants formulas over a sequence and loops in the code, the frame's lists
+     rewritten. A larger list is a table of aggregates (`value_objects!` says so at a bound above
+     32). The text stays at 255 bytes: 1024 costs Verus nothing measurable, but a text is held in
+     place, so every value that holds one is copied four times larger, and its length needs an
+     invariant past `u8`;
+   - the capacity is copied whole wherever a list is, since Verus derives no structural equality
+     for a type with a constant parameter.
 6. **A full ledger inside a domain** (the maintainers decide each form). A probe on the release
    0.1.0 built, in one bounded context with applications and loans, a journal of entries written
    once, a chart of accounts as rows, the trial balance, each account equal to its entries added
@@ -164,18 +183,13 @@ Limits of what a domain can say:
   and 3 min 39 s at 100 (`docs/domain.md`, "How large a context can be"). Proving what one block
   writes alone (`verify -p <crate> <block>`) would cut that, at the price of a second way to
   verify that proves less than the gate: the maintainers decide.
-- **An arrow takes no closure over a list.** An arrow reads its event and the state it starts
-  from, and the block counts the name a closure binds as a name read (`names_read` in
-  `command.rs`), so `rack.tools.without(|held: Tool| held.id == tool)` in an arrow is refused, as
-  `all`, `any` and `sum` are. The decision gives the new list to the event instead, which then
-  carries the whole list and not what changed (the tool hire's `Withdrawn { tools }`, not
-  `Withdrawn { tool }`).
-- **A list longer than its bound is not refused where it arrives.** The places of `list::List` are
-  public fields (Verus refuses an open formula over private ones), so an application in a plain
-  crate can make a `Lines` of eleven lines, or one with a gap. The domain reads the first ten and
-  proves "at most 10" of those; the eleventh stays in the value the store journals. Wanted before
-  a layer above builds lists from requests: a constructor that refuses it, as `Text::new` refuses
-  a long text.
+- **A list made field by field is not refused where it arrives.** `Lines::new(&[..])` refuses
+  more elements than the bound, as `Text::new` refuses a long text, but the places of
+  `list::List` are public fields (Verus refuses an open formula over private ones), so an
+  application in a plain crate can still make a `Lines` of eleven lines, or one with a gap. The
+  domain reads the first ten and proves "at most 10" of those; the eleventh stays in the value the
+  store journals. Wanted before a layer above builds lists from requests: that layer makes lists
+  with `new` alone (a rule of the plain crate, or private places once Verus reads them).
 - **Tenants, acting for another, rate limits and lock-out.** Proposed as not in the frame; the
   maintainers decide.
 
