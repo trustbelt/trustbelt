@@ -207,10 +207,6 @@ Limits of what a domain can say:
   lemma of the frame
   (`lemma_raising_a_voucher_keeps_the_invariants` is 120 lines that only show the other tables
   unchanged).
-- **A context of seventeen tables does not verify.** In a measurement, a generated context of a
-  line of sixteen commands, each on a table of its own, failed in `<Context>Working::written`,
-  which `bounded_context!` writes, on the solver's limit, whatever the scenario's walk. Not
-  looked into.
 - **A context that asks nothing of the outside does not verify.** `requests: none` writes `pub
   enum Request {}`, and Verus refuses an enum without a variant ("datatype must have at least one
   non-recursive variant"), as it does for a context without internal commands, which the block
@@ -394,12 +390,15 @@ The store, for whoever writes or runs one:
   nothing of the outside (a ledger alone, met in the probe of item 5) declares a request no row
   sends instead.
 
-- **A context of some hundreds of commands meets the solver's limit.** A hundred pass every gate
-  (`docs/domain.md`, "How large a context can be"). What still grows with the context: each
-  obligation that dispatches over every command (`step_keeps_steady` takes 11.6 of the 30 million
-  resources a query has at 100), the axioms of the crate in every query (3.6 million), and a proof
-  by hand, which reads every arm of `step`. Extrapolated, the limit is at some 300 commands;
-  dispatch in two levels, as `apply` does by table, when a context of that size is wanted.
+- **A context of more than a hundred commands is refused.** Verus proves a context in one piece
+  and needs some 90 MB of memory for each command, so `bounded_context!` refuses more than 100
+  (`MOST_COMMANDS`), the largest measured to verify (`docs/domain.md`, "How large a context can
+  be"); a context of 200 took 16 GB without finishing. What grows with the context: the memory of
+  the queries Verus runs at once, each obligation that dispatches over every command
+  (`step_keeps_steady` takes 11.6 of the 30 million resources a query has at 100), the axioms of
+  the crate in every query (3.6 million), and a proof by hand, which reads every arm of `step`.
+  Proving a context in modules of its own, or dispatch in two levels as `apply` does by table,
+  would raise the limit, when a context of that size is wanted.
 - **A scenario that ends `then: nothing` after a context reached does not hide `step`.** `hide`
   takes the bounded context by its own name, which only a context written out gives the scenario
   (`then`, or a context supposed); there the parts of its ending read every arm of `step`, which

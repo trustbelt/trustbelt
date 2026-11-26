@@ -5179,6 +5179,33 @@ fn waiting_not_asked(
     )
 }
 
+/// The most commands a bounded context holds: the largest context measured to verify (docs/domain.md,
+/// "How large a context can be"). Verus needs some 90 MB of memory for each command, in the
+/// queries it runs at once, and a context of 200 did not verify in 16 GB.
+pub(crate) const MOST_COMMANDS: usize = 100;
+
+/// A context of more commands than `MOST_COMMANDS` refused at its name, with the cure: two
+/// contexts that share values. Refused here, before anything is written, so that its author never
+/// meets the limit as Verus running out of memory inside what the block wrote.
+fn most_commands(context: &BoundedContext) -> syn::Result<()> {
+    let count = context.commands.len();
+    if count <= MOST_COMMANDS {
+        return Ok(());
+    }
+    Err(syn::Error::new(
+        context.name.span(),
+        format!(
+            "`{name}` holds {count} commands, and a bounded context holds at most {MOST_COMMANDS}: \
+             Verus proves a context in one piece, with some 90 MB of memory for each command, so \
+             a context of 100 commands needs some 9 GB and one of 200 did not verify in 16 GB. \
+             Split it in two bounded contexts, each a crate with its own commands, that share \
+             their values through a crate of `value_objects!` both depend on, as `example/pair` \
+             does (docs/domain.md, \"Several bounded contexts\")",
+            name = context.name,
+        ),
+    ))
+}
+
 pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     context.documented()?;
     let name = &context.name;
@@ -5194,6 +5221,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     )?;
     once(context.actors.iter().map(|a| &a.name), "`actors`")?;
     once(context.commands.iter().map(|a| &a.name), "`commands`")?;
+    most_commands(&context)?;
     for routed in &context.commands {
         if let SentBy::Listed(listed) = &routed.sent_by {
             once(
@@ -7199,11 +7227,14 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     let working_struct = ported.working_struct();
     let working_items = ported.working_items();
     let working_reads = ported.reads();
+    let working_writes = ported.writes();
     let over = ported.over();
     let held = ported.in_memory();
     let working_fns = quote! {
         impl<R: #port> #working<R> {
             #working_reads
+
+            #working_writes
 
             #(#fact_checks)*
 
