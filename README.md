@@ -13,7 +13,7 @@ every technology around it stays your choice.
 | the document generated from each domain's blocks (`DOMAIN.md`, `DOMAIN/`) | the blocks of the application layer; real adapters, which are the user's |
 | around the domain, in plain Rust and not proved: a skeleton of a store, of the outbox and its delivery and of an application (`trustbelt-application`), and the lender's application, written by hand above its domain and driven in memory | |
 | the command-line tool, and the conformance run, `Memory` against itself and against a store that loads on demand (`example/on-demand`) | |
-| the tool, the frame, its macros and the conformance run published on crates.io, five crates at 0.1.0; `trustbelt-application` joins them at the next release | |
+| the tool, the frame, its macros, the skeleton around the domain and the conformance run, six crates released on crates.io at one version, 0.2.0 | |
 
 In a repository of your own, with the root manifest [docs/start.md](docs/start.md) shows:
 

@@ -6855,8 +6855,8 @@ edition = "2024"
 
 [dependencies]
 vstd = "=0.0.0-2026-11-01-0251"
-trustbelt-domain = "=0.1.0"
-trustbelt-macros = "=0.1.0"
+trustbelt-domain = "=0.2.0"
+trustbelt-macros = "=0.2.0"
 
 [package.metadata.verus]
 verify = true
@@ -6872,8 +6872,8 @@ edition = "2024"
 
 [dependencies]
 vstd = "=0.0.0-2026-11-01-0251"
-trustbelt-domain = "=0.1.0"
-blocks = { package = "trustbelt-macros", version = "=0.1.0" }
+trustbelt-domain = "=0.2.0"
+blocks = { package = "trustbelt-macros", version = "=0.2.0" }
 chrono = "0.4"
 
 [dev-dependencies]

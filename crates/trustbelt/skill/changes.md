@@ -6,7 +6,7 @@ block refuses it at your token and says what to write instead. After installing 
 read the releases since yours here, write the skill again (`trustbelt skill --write`), and run
 `trustbelt check`: each message stands at a line to change.
 
-## The next release, after 0.1.0
+## 0.2.0
 
 Changed:
 

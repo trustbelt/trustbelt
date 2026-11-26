@@ -31,11 +31,12 @@ plain, and a nicety get no item: Low is for what few users meet, not for what no
 Nobody ships an application on the domain layer alone, so the layers above it, built in part,
 come first, in the order of items 1 and 2.
 
-**Version 0.2, a proposed definition.** 0.1.0 publishes the domain layer alone; 0.2 adds items 1
-and 2, a worked example end to end and versions of stored records. Of these, a skeleton of the
-store and of the application exists in plain Rust (`trustbelt-application`), and the lender goes
-end to end in memory (its application by hand, with its controller), on no store for real and with
-no blocks. Only the domain is proved: what stands around it rests on Rust's types and its tests.
+**What the releases hold.** 0.1.0 published the domain layer alone. 0.2.0 adds a skeleton of the
+store and of the application in plain Rust (`trustbelt-application`), and the lender goes end to
+end in memory (its application by hand, with its controller), on no store for real and with no
+blocks. Items 1 and 2, a worked example end to end on a real store and versions of stored records
+are left for a release after it. Only the domain is proved: what stands around it rests on Rust's
+types and its tests.
 
 1. **The store for real.** A store is plain Rust: the skeleton (`trustbelt_application::store`)
    leaves the means of several writers (row locks, serializable transactions, versions) to the
@@ -93,9 +94,9 @@ no blocks. Only the domain is proved: what stands around it rests on Rust's type
    - who sent a command and when, for an audit trail: the journal names neither, and the reply
      kept names the actor but not when. Proposed: who sent a command, with its identifier, in the
      journal.
-3. **After the first release.** The five crates are on crates.io at 0.1.0 (`trustbelt-application`
-   joins them at the next release), each naming the
-   others at exactly that version; how a release is rehearsed and made is in
+3. **After a release.** The six crates are released together at one version, 0.2.0
+   (`trustbelt-application` joined the five of 0.1.0), each naming the others at exactly that
+   version; how a release is rehearsed and made is in
    [docs/release.md](docs/release.md). Left: `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0 are
    still there as placeholders that say no licence is granted (whether to yank them, the
    maintainers decide); the repository is private, so the links on the crates' pages lead
