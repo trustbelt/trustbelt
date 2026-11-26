@@ -171,8 +171,10 @@ where the first error points. Where the document prints the text a change makes,
 - **A manual entry moves only the owners' money.** `Adjust` moves money between cash and capital;
   a correction of what a borrower owes, a fee or an expense by hand is not modelled, since what
   the book says borrowers owe moves only with a loan.
-- **One rejection for the whole lender.** The reply is `Rejection::NotCarriedOut` and does not say
-  which command rejected it or why; a scenario names the error, the reply does not carry it.
+- **A rejection says why, and the controller does not repeat it.** The reply holds the domain's
+  `Rejection`, the command's own error with what it carries (`Rejection::Repay(RepayError::MoreThanOwed
+  { owed })`) or the frame's refusal (`NotFound`, `AlreadyExists`); the controller tells each
+  `Told::Rejected` all the same.
 - **The ghost list `opened`** exists only so the sum over all loans has an order. It is not an
   aggregate of the bounded context; the port that holds the lender in memory, `LenderInMemory`,
   holds it as `Ghost<Seq<LoanId>>`, a unit of work shows it from what the store shows and its own

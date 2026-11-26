@@ -2987,8 +2987,8 @@ fn scenario_names(
                     error.span(),
                     format!(
                         "`{routed}` has no error `{error}`: its errors are {}; write `rejected: \
-                         {routed}::<error>`, or `rejected: NotCarriedOut` where the command is \
-                         rejected elsewhere",
+                         {routed}::<error>`, or the frame's refusal where the command is rejected \
+                         elsewhere: `rejected: NotFound`, `AlreadyExists` or `ChainRejected`",
                         listed(command.errors.iter().map(|(_, e, _)| e))
                     ),
                 );

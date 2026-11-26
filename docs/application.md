@@ -224,5 +224,7 @@ later, the clock, and who is shown an application.
   store whether a place is delivered.
 - Reads beyond one by key: a list in pages, sums, reports; a conformance run for a read port, or
   for any port of an application.
-- The words of a rejection: every reply of the lender is `NotCarriedOut`.
+- The words of a rejection: the domain gives each rejection by its name with what it carries
+  (`Rejection::Repay(RepayError::MoreThanOwed { owed })`), and the lender's controller still tells
+  every one `Told::Rejected`.
 - Records with versions of stored values, and an audit trail of who sent what.

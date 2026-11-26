@@ -550,9 +550,10 @@ pub enum Ending {
         proved_by: Option<String>,
     },
     /// `rejected: Command::Error`, with the error's fields as written inside its braces (`owed:
-    /// Paise(5)`, or empty for an error that carries nothing), or `rejected: NotCarriedOut`
-    /// (`None`).
-    Rejected(Option<(String, String, String)>),
+    /// Paise(5)`, or empty for an error that carries nothing).
+    Rejected((String, String, String)),
+    /// `rejected: NotFound`, `AlreadyExists` or `ChainRejected`: the frame's refusal, by its name.
+    Refused(String),
     Untrue,
     Unauthorized,
 }
@@ -1841,18 +1842,17 @@ fn scenario_of(scenario: &crate::scenario::Scenario) -> Scenario {
             reply: code(&carried.written[3]),
             proved_by: carried.proved_by.as_ref().map(ToString::to_string),
         },
-        Written::Rejected(_, error) => {
-            Ending::Rejected(error.as_ref().map(|(command, error, fields)| {
-                (
-                    command.to_string(),
-                    error.to_string(),
-                    fields
-                        .as_ref()
-                        .map(|group| code(&group.stream()))
-                        .unwrap_or_default(),
-                )
-            }))
-        }
+        Written::Rejected(rejection, error) => match error {
+            Some((command, error, fields)) => Ending::Rejected((
+                command.to_string(),
+                error.to_string(),
+                fields
+                    .as_ref()
+                    .map(|group| code(&group.stream()))
+                    .unwrap_or_default(),
+            )),
+            None => Ending::Refused(rejection.to_string()),
+        },
         Written::Untrue => Ending::Untrue,
         Written::Unauthorized => Ending::Unauthorized,
     };

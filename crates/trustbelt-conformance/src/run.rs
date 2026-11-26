@@ -605,9 +605,8 @@ fn tally_failure<M: Model>(coverage: &mut Coverage, answer: &Answer<M>, attempts
 }
 
 /// Counts the reply to a command carried out for the first time: its kind, or that it was
-/// rejected. Every rejection is one reply, `Rejection::NotCarriedOut`, so the run counts no
-/// reason: a store cannot tell one from another, and each error of a command has its example,
-/// proved, in its `command!`.
+/// rejected. The run counts no reason: the reason is the domain's, which the run compares with
+/// the reference's, and each error of a command has its example, proved, in its `command!`.
 fn tally_reply<M: Model>(coverage: &mut Coverage, routed: &M::External, answer: &Answer<M>) {
     match answer {
         Ok(Reply::Rejected(_)) => coverage.saw(REJECTED),

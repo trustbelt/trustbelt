@@ -48,7 +48,10 @@ fn caught(write: Write, differences: &[&str]) {
 
 #[test]
 fn a_dropped_aggregate_is_caught() {
-    caught(Write::Aggregate, &["the aggregates differ"]);
+    caught(
+        Write::Aggregate,
+        &["the aggregates differ", "the answers differ"],
+    );
 }
 
 #[test]

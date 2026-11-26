@@ -10376,7 +10376,7 @@ aggregate! {
                       reply:    Done,\n";
         assert_eq!(DESK_REACHED.matches(ending).count(), 1);
         // A scenario that ends in a rejection: its chain is not carried out, and it shows no row.
-        let rejected = DESK_REACHED.replace(ending, "        rejected: NotCarriedOut,\n");
+        let rejected = DESK_REACHED.replace(ending, "        rejected: ChainRejected,\n");
         let found = reached(&rejected);
         assert_eq!(
             found.iter().map(|(line, _)| *line).collect::<Vec<_>>(),
@@ -10431,7 +10431,7 @@ aggregate! {
         );
         // A scenario that does not parse names nothing; `unparsed` reports it, and no row is
         // reported for want of it.
-        let unread = rejected.replace("        rejected: NotCarriedOut,\n", "");
+        let unread = rejected.replace("        rejected: ChainRejected,\n", "");
         assert_eq!(reached(&unread), []);
         assert!(
             findings_in(&unread).iter().any(|f| f.rule == "unparsed"),
@@ -10671,7 +10671,7 @@ aggregate! {
         let rejected = DESK_NAMED
             .replace(
                 "        then:     Desk { tickets: { TicketId(7) => Ticket::Closed } },\n        events:   [Ticket(TicketId(7)): Raise::Raised],\n        outside:  [],\n        reply:    Done,\n",
-                "        rejected: NotCarriedOut,\n",
+                "        rejected: ChainRejected,\n",
             );
         assert_ne!(rejected, DESK_NAMED);
         let said = named(&rejected);
@@ -10792,7 +10792,7 @@ aggregate! {
         // A scenario of its own, which no `shown by` names.
         let supposing = |after: &str| {
             format!(
-                "{DESK_NAMED}\nscenario! {{\n    /// A closed ticket, supposed.\n    a_supposed_ticket {{\n        given:    supposing Desk {{ tickets: {{ TicketId(8) => Ticket::Closed }}, rest: after {after} }},\n        when:     Customer sends Reopen(TicketId(8)),\n        rejected: NotCarriedOut,\n    }}\n}}\n"
+                "{DESK_NAMED}\nscenario! {{\n    /// A closed ticket, supposed.\n    a_supposed_ticket {{\n        given:    supposing Desk {{ tickets: {{ TicketId(8) => Ticket::Closed }}, rest: after {after} }},\n        when:     Customer sends Reopen(TicketId(8)),\n        rejected: ChainRejected,\n    }}\n}}\n"
             )
         };
         assert_eq!(named(&supposing("a_ticket_is_raised")), []);
@@ -10810,7 +10810,7 @@ aggregate! {
         // After a scenario that ends in a rejection.
         let rejected = supposing("a_ticket_is_raised").replace(
             "        then:     Desk { tickets: { TicketId(7) => Ticket::Closed } },\n        events:   [Ticket(TicketId(7)): Raise::Raised],\n        outside:  [],\n        reply:    Done,\n",
-            "        rejected: NotCarriedOut,\n",
+            "        rejected: ChainRejected,\n",
         );
         assert!(
             named(&rejected).iter().any(|(line, message)| *line
@@ -11125,15 +11125,15 @@ aggregate! {
             match routed {
                 ::trustbelt_domain::context::Routed::External(External::Open(id, command)) => match ::trustbelt_domain::context::created_in::<DeskId, Open, DomainEvent>(self.rooms, id, command) {
                     Some((rooms, happened)) => Ok((Desk { rooms, ..self }, happened)),
-                    None => Err(Rejection::NotCarriedOut),
+                    None => Err(match ::trustbelt_domain::context::refused_creating::<DeskId, Open>(self.rooms, id, command) { ::trustbelt_domain::table::NotHandled::Unknown => Rejection::NotFound, ::trustbelt_domain::table::NotHandled::Taken => Rejection::AlreadyExists, ::trustbelt_domain::table::NotHandled::Rejected(error) => Rejection::Open(error), }),
                 },
                 ::trustbelt_domain::context::Routed::External(External::Reopen(id, command)) => match ::trustbelt_domain::context::handled_in::<TicketId, Reopen, DomainEvent>(self.tickets, id, command) {
                     Some((tickets, happened)) => Ok((Desk { tickets, ..self }, happened)),
-                    None => Err(Rejection::NotCarriedOut),
+                    None => Err(match ::trustbelt_domain::context::refused_in::<TicketId, Reopen>(self.tickets, id, command) { ::trustbelt_domain::table::NotHandled::Unknown => Rejection::NotFound, ::trustbelt_domain::table::NotHandled::Taken => Rejection::AlreadyExists, ::trustbelt_domain::table::NotHandled::Rejected(error) => Rejection::Reopen(error), }),
                 },
                 ::trustbelt_domain::context::Routed::External(External::Count(command)) => match ::trustbelt_domain::context::handled_alone::<Count, DomainEvent>(self.tally, command) {
                     Some((tally, happened)) => Ok((Desk { tally, ..self }, happened)),
-                    None => Err(Rejection::NotCarriedOut),
+                    None => Err(Rejection::Count(::trustbelt_domain::context::refused_alone::<Count>(self.tally, command))),
                 },
             }
         }

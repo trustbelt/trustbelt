@@ -158,3 +158,11 @@ Each story is a `scenario!` that sends a command to a member: one command, sent 
 - Given: where the story "[A member joins with a card nobody holds](#a-member-joins-with-a-card-nobody-holds)" ends (`after a_member_joins_with_a_card_nobody_holds`)
 - When: Staff sends `Join(MemberId(2)) { card: Card(10), card_use: CardUse::Taken }`
 - It is rejected: the decision of Join rejects it with Card taken (`rejected: Join::CardTaken`).
+
+### A member who joined cannot join again
+
+*A member who joined already joins again: the frame refuses the command before any decision, since a member stands under the key it creates.*
+
+- Given: where the story "[A member joins with a card nobody holds](#a-member-joins-with-a-card-nobody-holds)" ends (`after a_member_joins_with_a_card_nobody_holds`)
+- When: Staff sends `Join(MemberId(1)) { card: Card(30), card_use: CardUse::Free }`
+- It is rejected elsewhere than by its own decision, by the frame (`rejected: AlreadyExists`): an aggregate stands already under the key of a command that creates one. Nothing changes.

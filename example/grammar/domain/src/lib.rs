@@ -1835,6 +1835,26 @@ scenario! {
 }
 
 scenario! {
+    /// A member who joined already joins again: the frame refuses the command before any
+    /// decision, since a member stands under the key it creates.
+    a_member_who_joined_cannot_join_again {
+        given:    after a_member_joins_with_a_card_nobody_holds,
+        when:     Staff sends Join(MemberId(1)) { card: Card(30), card_use: CardUse::Free },
+        rejected: AlreadyExists,
+    }
+}
+
+scenario! {
+    /// A review of a booking nobody asked for: the frame refuses the command before any
+    /// decision, since no booking stands under its key.
+    a_review_of_no_booking_is_rejected {
+        given:    after a_member_joins_with_a_card_nobody_holds,
+        when:     Staff sends Review(BookingId(9)) { verdict: Verdict::Quote, price: Money(5) },
+        rejected: NotFound,
+    }
+}
+
+scenario! {
     /// A member asks for a tool; the fact reads them by their key. The event carries the due
     /// day, which the reaction reads, and the actor waits for a review.
     a_member_asks_and_a_review_is_awaited {
@@ -1943,7 +1963,7 @@ scenario! {
             rest: empty,
         },
         when:     Staff sends Collect(BookingId(2)),
-        rejected: NotCarriedOut,
+        rejected: ChainRejected,
     }
 }
 

@@ -348,8 +348,9 @@ given is what the values written out give, and the document prints each example 
 
 An error's kind is the error without what it carries, and each kind has one example, as each kind
 of event has. Give data to an error only where it says something: of the lender's four errors of
-`Repay`, only `MoreThanOwed` carries any. The actor is still told `Rejection::NotCarriedOut`
-([BACKLOG.md](../BACKLOG.md)).
+`Repay`, only `MoreThanOwed` carries any. The error reaches whoever sent the command as it is,
+with what it carries: the bounded context's `Rejection` holds it in the command's own case
+(`Rejection::Repay(RepayError::MoreThanOwed { owed })`, "The bounded context").
 
 **The names an author reads.** `command` in `decide`, the command decided; and the names the
 text binds: the state in `decide` and in an arrow (`Open(order)`), what a `match` in `decide`
@@ -673,6 +674,26 @@ or a `forall` binds. A binding that would hide `command` or the key is refused. 
 | `waiting` | `awaited` (and `awaiting`, its code) and `asked_for` |
 | `commands` | `step`, an arm for each command, each the frame's one step on a table (`context::stepped_in`); `Meets` for each external command, the aggregate it decides on; for each external command without `proved by`, the lemma of its one step; `example_is_carried` from each `shown by` |
 | `policies` | the reaction, as formula and as code, and the weight of each command, so that a cycle of reactions is refused at the block |
+
+**Why a command is rejected.** `Rejection` says it, and nothing narrows it on the way out. It has a
+case for each external command, which holds the error of that command's own decision with what it
+carries, and the frame's three refusals, which are no decision of a command:
+
+| Case | When |
+|---|---|
+| `Repay(RepayError)`, one for each external command | the command's own `decide` rejects it: `Rejection::Repay(RepayError::MoreThanOwed { owed: Paise(3000000) })` |
+| `NotFound` | no aggregate stands under the key the command names |
+| `AlreadyExists` | an aggregate stands already under the key of a command that `creates` one |
+| `ChainRejected` | a command the chain issues at once is rejected, and the whole command with it: never in a sound context with the command's facts true (`Sound::command_keeps_sound`) |
+
+So the reason a command meets is its own error, `NotFound` or `AlreadyExists`, and the order in
+which its errors are checked is the order of its `decide`, which the author writes. A command of
+`errors: none` has its case too, holding the frame's `NoError`, which its decision never gives: a
+block sees only its own text, so `bounded_context!` names the error of each command by its
+`Decider` and cannot leave out those that have none. No command may be named `NotFound`,
+`AlreadyExists` or `ChainRejected`. `step` gives the reason as a formula (`context::refused_in`,
+`refused_creating`, `refused_alone`), and the working set's `apply` gives the same as code, proved
+equal, from what the table says (`table::NotHandled`).
 | `invariants` | a formula for each invariant over the tables it reads, `sound` that joins them, and `unsound_example` from each context after `refuses` |
 | the working set | the port, `<Context>Port`: a read and a write for each table, and the questions; `<Context>Working<R>` over any port, which holds what the unit of work wrote and asks the port for the rest, with `Working` and `Over`, `Happens` for each table, and a function of `apply` for each command, so that the code of no function reads every command; and `<Context>InMemory`, the port that holds the whole context in memory, with `Whole` for the working set over it |
 
@@ -775,14 +796,17 @@ value of that name, as in `command!`'s `examples`; a name used once or never is 
 short key such as `OrderId(7)` reads better written out. A scenario does not see another
 scenario's names, and the document prints each scenario written out.
 
-A scenario ends in `then` and the fields after it, in `rejected: NotCarriedOut` or with the error
-of its own command (`rejected: Repay::MoreThanOwed { owed: Paise(3000000) }`, proved in the
-aggregate the command meets, with exactly that value), in `untrue` (the command's facts are not
-true of `given`, so the unit of work turns it away before any step), or, for an actor who may not
-send the command, in `unauthorized` with no `given`: whether an actor may send a command does not
-depend on a context. `rejected: NotCarriedOut` is for a command rejected outside its own decision
-(its aggregate missing, or a command issued after it rejected): where the command's own decision
-rejects it, the block refuses `NotCarriedOut` at that word and asks for the error. An actor that
+A scenario ends in `then` and the fields after it; in `rejected:`, with the error of its own
+command (`rejected: Repay::MoreThanOwed { owed: Paise(3000000) }`, proved in the aggregate the
+command meets, with exactly that value) or with the frame's refusal it meets (`rejected:
+NotFound`, `AlreadyExists` or `ChainRejected`), and either way the block proves that the chain
+gives exactly that `Rejection` (`Rejection::Repay(RepayError::MoreThanOwed { owed: Paise(3000000)
+})`); in `untrue` (the command's facts are not true of `given`, so the unit of work turns it away
+before any step); or, for an actor who may not send the command, in `unauthorized` with no
+`given`: whether an actor may send a command does not depend on a context. Where the command's own
+decision rejects it, a scenario that names a refusal of the frame fails at that word and asks for
+the error. `rejected: NotCarriedOut`, the word of the release before, is refused at that word with
+the three refusals to name instead. An actor that
 carries who it is is written with its value, so `unauthorized` shows another person of the same
 role turned away, as the lender's `another_borrower_cannot_accept_in_the_applicants_name` does.
 
@@ -807,7 +831,7 @@ does.
 | `then`, `events`, `outside`, `later`, `reply` | a lemma for each part of the ending, at its line, which walks the chain with the frame's lemmas, never unfolding it, and reads the arms of its own chain alone; `later` at the scenario's name where it is not written |
 | `then` | the context `given` with its rows put in, compared table by table at each table's line and field by field at `then`; and a lemma that each row, field beside `..before`, list and aggregate alone differs from `given` (`then_names_what_changed`) |
 | a context supposed | that every aggregate keeps the invariant of its state and each list holds the keys of its table once, each at its own line; after a scenario, that its ending is reached and so steady |
-| `rejected:` | the chain walked as far as a rejection a level in; with `NotCarriedOut`, a lemma at that word that the command's own decision does not reject it |
+| `rejected:` | the chain walked as far as a rejection a level in, and the rejection it gives stated with its value; with a refusal of the frame, a lemma at that word that the command's own decision does not reject it |
 | `proved by` | `ended()`, the ending as one value, and each part asserted from the lemma named, no walk |
 
 **Three walks.** The block reads which walk a chain takes from the events `events:` writes, as the
@@ -943,8 +967,14 @@ equal to it.
   the stated exception: it is skipped. And the frame asks that nothing after the first step
   rejects it (`Sound::command_keeps_sound`): in a sound context with its facts true, a command
   whose own step is carried out is carried out whole. So every rejection a command meets is one
-  its own block writes (`decide`, `sent by`, `facts`), where a reader sees it; the block's lemma
-  of one step states it, and after a lemma by hand the block asserts it at the lemma's name.
+  its own block writes (`decide`, `sent by`, `facts`), where a reader sees it, or a refusal of the
+  frame at its first step (`NotFound`, `AlreadyExists`); the block's lemma of one step states it,
+  and after a lemma by hand the block asserts it at the lemma's name.
+- **That nothing happened is told apart from done.** A command whose own step decides nothing (a
+  late or a repeated answer) is carried out with no event: its chain is the context as it was,
+  with nothing sent out and nothing put off, and a chain has no event exactly there
+  (`context::lemma_nothing_happened`). `work::carry` gives the chain's events as code, so the
+  caller reads "nothing happened" as its events empty.
 - **A chain ends**, because a command issued at once weighs less than the command that led to it.
 - **A command starts a chain, or happens only inside one, and the two are different types.**
   `execute` and a `later` take only an external command, `now` and `attempt` only an internal one,
@@ -1284,8 +1314,8 @@ help: ensure that all possible cases are being handled by adding a match arm wit
 Do not follow the help: an arm written for `Cancel`, not a wildcard or `todo!()`, keeps the next
 command failing the build here too. Add `Cancel` to the `match`, to `KINDS`, and to the commands
 the run draws, one in five, by either buyer and mostly sent by the buyer it names. Its errors need
-nothing here: the run counts a rejection once, whatever its reason, since every reply to one is
-`NotCarriedOut`. The weight is not free: drawn one in three, `Cancel` leaves
+nothing here: the run counts a rejection once, whatever its reason, and compares the reason with
+the reference's. The weight is not free: drawn one in three, `Cancel` leaves
 the shop's test `a_dropped_reply_is_caught` failing on a store the run did catch (as "the answers
 differ"), since that test accepts one of the ways a dropped write is caught
 ([BACKLOG.md](../BACKLOG.md)). One more thing is particular to this repository: two tests of

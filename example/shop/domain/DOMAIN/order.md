@@ -203,7 +203,7 @@ Each story is a `scenario!` that sends a command to an order: one command, sent 
 
 - Given, supposed: where the story "[An order is placed and its payment asked for](#an-order-is-placed-and-its-payment-asked-for)" ends, with the rows written here put in, which no command is shown to reach (`supposing`): `Shop { parcels: { OrderId(7) => Parcel::Packed }, rest: after an_order_is_placed_and_its_payment_asked_for }`
 - When: Payment provider sends `RecordPayment(OrderId(7)) { payment: Payment::Succeeded }`
-- It is rejected elsewhere than by its own decision: by the frame, where its aggregate is missing or, for a command that creates one, already stands, or by a command its chain carries out at once (`rejected: NotCarriedOut`). Nothing changes.
+- It is rejected elsewhere than by its own decision, by the frame (`rejected: ChainRejected`): a command the chain issues at once is rejected, and the whole command with it. Nothing changes.
 
 ### An actor without the permit is turned away
 

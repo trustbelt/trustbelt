@@ -1791,7 +1791,7 @@ impl<'a> Writer<'a> {
                         self.line(&format!("- The ending is proved by hand, in `{lemma}`"));
                     }
                 }
-                Ending::Rejected(Some((command, error, fields))) => {
+                Ending::Rejected((command, error, fields)) => {
                     let (carrying, written) = if fields.is_empty() {
                         (String::new(), String::new())
                     } else {
@@ -1807,12 +1807,16 @@ impl<'a> Writer<'a> {
                         words(error)
                     ))
                 }
-                Ending::Rejected(None) => self.line(
-                    "- It is rejected elsewhere than by its own decision: by the frame, where its \
-                     aggregate is missing or, for a command that creates one, already stands, or \
-                     by a command its chain carries out at once (`rejected: NotCarriedOut`). \
-                     Nothing changes.",
-                ),
+                Ending::Refused(refusal) => {
+                    let why = crate::scenario::REFUSALS
+                        .iter()
+                        .find(|(name, _)| name == refusal)
+                        .map_or("", |(_, when)| when);
+                    self.line(&format!(
+                        "- It is rejected elsewhere than by its own decision, by the frame \
+                         (`rejected: {refusal}`): {why}. Nothing changes."
+                    ))
+                }
                 Ending::Untrue => self.line(
                     "- The facts it carries are not true of what is stored, so the unit of work \
                      turns it away before any step (`untrue`).",

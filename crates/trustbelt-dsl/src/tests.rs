@@ -917,8 +917,13 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             // frame's lemma of each.
             "::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command)) => self.step_record_payment(id, command),",
             "::trustbelt_domain::context::Routed::Internal(Internal::Pack(id, command)) => self.step_pack(id, command),",
-            "pub open spec fn step_record_payment(self, id: OrderId, command: RecordPayment) -> Result<(Shop, Option<DomainEvent>), Rejection> { match ::trustbelt_domain::context::handled_in::<OrderId, RecordPayment, DomainEvent>(self.orders, id, command) { Some((orders, happened)) => Ok((Shop { orders, ..self }, happened)), None => Err(Rejection::NotCarriedOut), } }",
-            "pub open spec fn step_pack(self, id: OrderId, command: Pack) -> Result<(Shop, Option<DomainEvent>), Rejection> { match ::trustbelt_domain::context::created_in::<OrderId, Pack, DomainEvent>(self.parcels, id, command) { Some((parcels, happened)) => Ok((Shop { parcels, ..self }, happened)), None => Err(Rejection::NotCarriedOut), } }",
+            "pub open spec fn step_record_payment(self, id: OrderId, command: RecordPayment) -> Result<(Shop, Option<DomainEvent>), Rejection> { match ::trustbelt_domain::context::handled_in::<OrderId, RecordPayment, DomainEvent>(self.orders, id, command) { Some((orders, happened)) => Ok((Shop { orders, ..self }, happened)), None => Err(match ::trustbelt_domain::context::refused_in::<OrderId, RecordPayment>(self.orders, id, command) { ::trustbelt_domain::table::NotHandled::Unknown => Rejection::NotFound, ::trustbelt_domain::table::NotHandled::Taken => Rejection::AlreadyExists, ::trustbelt_domain::table::NotHandled::Rejected(error) => Rejection::RecordPayment(error), }), } }",
+            // The code gives the same reason the formula does, from what the table says.
+            "match result { Ok(happened) => Ok(happened), Err(why) => Err(match why { ::trustbelt_domain::table::NotHandled::Unknown => Rejection::NotFound, ::trustbelt_domain::table::NotHandled::Taken => Rejection::AlreadyExists, ::trustbelt_domain::table::NotHandled::Rejected(error) => Rejection::RecordPayment(error), }), }",
+            // A rejection says why: the frame's refusals, and the error of each external command.
+            "pub enum Rejection { #[doc = r\" No aggregate stands under the key the command names.\"] NotFound, #[doc = r\" An aggregate stands already under the key of a command that creates one.\"] AlreadyExists,",
+            "ChainRejected, #[doc = \" `RecordPayment` rejected by its own decision, with its error.\"] RecordPayment(<RecordPayment as ::trustbelt_domain::decider::Decider>::Error) }",
+            "pub open spec fn step_pack(self, id: OrderId, command: Pack) -> Result<(Shop, Option<DomainEvent>), Rejection> { match ::trustbelt_domain::context::created_in::<OrderId, Pack, DomainEvent>(self.parcels, id, command) { Some((parcels, happened)) => Ok((Shop { parcels, ..self }, happened)), None => Err(Rejection::ChainRejected), } }",
             "pub broadcast proof fn lemma_step_record_payment(self, id: OrderId, command: RecordPayment) ensures #[trigger] <Shop as ::trustbelt_domain::context::BoundedContext>::step(self, ::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command))) == self.step_record_payment(id, command), {}",
             "pub broadcast group group_context { Shop::lemma_step_record_payment, Shop::lemma_step_pack, Shop::lemma_reaction_of_order, Shop::lemma_reaction_of_parcel, Shop::lemma_applied_to_orders, Shop::lemma_applied_to_parcels }",
             "broadcast use group_context; ::trustbelt_domain::context::lemma_handled_in::<OrderId, RecordPayment, DomainEvent>(self.orders, id, command); }",
@@ -3248,7 +3253,7 @@ fn context_holds_an_aggregate_alone_and_a_table_that_lists_its_keys() {
             "pub enum DomainEvent { Loan(LoanId, LoanEvent), Book(BookEvent) }",
             "impl ::trustbelt_domain::table::Happens<(), BookEvent> for DomainEvent { open spec fn of(_key: (), event: BookEvent) -> Self { DomainEvent::Book(event) }",
             // Creating a loan puts its key at the end of the list, in the formula and in the code.
-            "Some((loans, happened)) => Ok((Lender { loans, opened: if loans.contains_key(id) { self.opened.push(id) } else { self.opened }, ..self }, happened)), None => Err(Rejection::NotCarriedOut), } }",
+            "Some((loans, happened)) => Ok((Lender { loans, opened: if loans.contains_key(id) { self.opened.push(id) } else { self.opened }, ..self }, happened)), None => Err(Rejection::ChainRejected), } }",
             "proof { ::trustbelt_domain::table::lemma_one_write_more(self.port.shows().opened, self.port.shows().loans, rows, (id, self.loans@[id]),); }",
             "fn put_loan(&mut self, key: LoanId, loan: Loan) { self.opened = Ghost(::trustbelt_domain::context::listed_after(self.opened@, self.loans@, key)); self.loans.put(key, loan); }",
             // An event of a loan is applied to the loan its key names, and the first one stored
@@ -3390,7 +3395,8 @@ fn an_actor_sends_a_command_to_an_aggregate_alone() {
         &[
             "pub enum External { Repay(LoanId, Repay), Adjust(Adjust) }",
             "::trustbelt_domain::context::Routed::External(External::Adjust(command)) => self.step_adjust(command),",
-            "pub open spec fn step_adjust(self, command: Adjust) -> Result<(Lender, Option<DomainEvent>), Rejection> { match ::trustbelt_domain::context::handled_alone::<Adjust, DomainEvent>(self.book, command) { Some((book, happened)) => Ok((Lender { book, ..self }, happened)),",
+            "pub open spec fn step_adjust(self, command: Adjust) -> Result<(Lender, Option<DomainEvent>), Rejection> { match ::trustbelt_domain::context::handled_alone::<Adjust, DomainEvent>(self.book, command) { Some((book, happened)) => Ok((Lender { book, ..self }, happened)), None => Err(Rejection::Adjust(::trustbelt_domain::context::refused_alone::<Adjust>(self.book, command))), } }",
+            "Err(error) => Err(Rejection::Adjust(error)),",
             "::trustbelt_domain::table::handle_alone::<Adjust, DomainEvent>(&mut book, &command)",
             "External::Adjust(command) => *actor == Actor::Accountant(command.by)",
             "External::Adjust(command) => self.checks_adjust(command)",
@@ -3469,6 +3475,24 @@ fn an_aggregate_alone_is_not_created_by_an_external_command() {
     );
 }
 
+/// A command is not named as a refusal of the frame, which `Rejection` names beside a case for
+/// each external command.
+#[test]
+fn a_command_is_not_named_as_a_refusal_of_the_frame() {
+    for (refusal, when) in crate::scenario::REFUSALS {
+        let text = ledger_with_adjust(
+            "external Adjust on book, sent by Accountant(command.by), facts: none, proved by lemma_adjusting, shown by an_adjustment;",
+        )
+        .replace("external Adjust on book", &format!("external {refusal} on book"));
+        says(
+            &refused(crate::expand_bounded_context, &text),
+            &[&format!(
+                "a command may not be named `{refusal}`: `Rejection` names by it the frame's refusal where {when}, beside a case for each external command"
+            )],
+        );
+    }
+}
+
 const REJECTING: &str = r#"
     /// The second offer, accepted by a person with an open loan.
     rejected_for_an_open_loan {
@@ -3485,7 +3509,8 @@ fn scenario_names_the_commands_own_error_and_states_an_untrue_fact() {
         &out,
         &[
             "pub proof fn error_holds() ensures <Lender as ::trustbelt_domain::context::Meets<AcceptOffer>>::meets(rejected_for_an_open_loan::given(), ApplicationId(20)) matches Some(aggregate) && <AcceptOffer as ::trustbelt_domain::decider::Decider>::decided(&aggregate, &(AcceptOffer { open_loans: OpenLoans::HasOne })) == Err::<Option<<AcceptOffer as ::trustbelt_domain::decider::Decider>::Event>, AcceptOfferError>(AcceptOfferError::HasOpenLoan),",
-            "== Err::<::trustbelt_domain::context::Carried<Lender>, Rejection>(Rejection::NotCarriedOut)",
+            // The chain gives the command's own case of `Rejection`, with the error's value.
+            "== Err::<::trustbelt_domain::context::Carried<Lender>, Rejection>(Rejection::AcceptOffer(AcceptOfferError::HasOpenLoan))",
         ],
     );
     let untrue = becomes(
@@ -3605,7 +3630,19 @@ fn scenario_refuses_an_error_of_another_command_and_a_rejection_it_does_not_know
             crate::expand_scenario,
             &REJECTING.replace("AcceptOffer::HasOpenLoan", "HasOpenLoan"),
         ),
-        &["`rejected: AcceptOffer::HasOpenLoan`, or `rejected: NotCarriedOut`"],
+        &[
+            "a rejection is one of the command's own errors, `rejected: AcceptOffer::HasOpenLoan`, or a refusal of the frame: `rejected: NotFound` (no aggregate stands under the key the command names), `rejected: AlreadyExists` (an aggregate stands already under the key of a command that creates one), `rejected: ChainRejected` (a command the chain issues at once is rejected, and the whole command with it)",
+        ],
+    );
+    // The word of the release before is refused at the author's token, with what to write now.
+    says(
+        &refused(
+            crate::expand_scenario,
+            &REJECTING.replace("AcceptOffer::HasOpenLoan", "NotCarriedOut"),
+        ),
+        &[
+            "`NotCarriedOut` is no longer a rejection: a rejection says why. Name the refusal you mean: `rejected: NotFound` (no aggregate stands under the key the command names), `rejected: AlreadyExists`",
+        ],
     );
 }
 
@@ -6289,7 +6326,7 @@ fn scenario_writes_each_part_of_its_ending_in_the_lemma_it_belongs_to() {
         &rejected,
         "pub proof fn rejected_for_an_open_loan()",
         &[
-            "ensures rejected_for_an_open_loan::actor().may_send(rejected_for_an_open_loan::command()), <Lender as ::trustbelt_domain::context::BoundedContext>::truthful(&rejected_for_an_open_loan::given(), &rejected_for_an_open_loan::command()), <Lender as ::trustbelt_domain::context::Meets<AcceptOffer>>::meets(rejected_for_an_open_loan::given(), ApplicationId(20)) matches Some(aggregate) && <AcceptOffer as ::trustbelt_domain::decider::Decider>::decided(&aggregate, &(AcceptOffer { open_loans: OpenLoans::HasOne })) == Err::<Option<<AcceptOffer as ::trustbelt_domain::decider::Decider>::Event>, AcceptOfferError>(AcceptOfferError::HasOpenLoan), ::trustbelt_domain::context::carried(rejected_for_an_open_loan::given(), ::trustbelt_domain::context::Routed::External(rejected_for_an_open_loan::command())) == Err::<::trustbelt_domain::context::Carried<Lender>, Rejection>(Rejection::NotCarriedOut),",
+            "ensures rejected_for_an_open_loan::actor().may_send(rejected_for_an_open_loan::command()), <Lender as ::trustbelt_domain::context::BoundedContext>::truthful(&rejected_for_an_open_loan::given(), &rejected_for_an_open_loan::command()), <Lender as ::trustbelt_domain::context::Meets<AcceptOffer>>::meets(rejected_for_an_open_loan::given(), ApplicationId(20)) matches Some(aggregate) && <AcceptOffer as ::trustbelt_domain::decider::Decider>::decided(&aggregate, &(AcceptOffer { open_loans: OpenLoans::HasOne })) == Err::<Option<<AcceptOffer as ::trustbelt_domain::decider::Decider>::Event>, AcceptOfferError>(AcceptOfferError::HasOpenLoan), ::trustbelt_domain::context::carried(rejected_for_an_open_loan::given(), ::trustbelt_domain::context::Routed::External(rejected_for_an_open_loan::command())) == Err::<::trustbelt_domain::context::Carried<Lender>, Rejection>(Rejection::AcceptOffer(AcceptOfferError::HasOpenLoan)),",
             "rejected_for_an_open_loan::facts_hold(); rejected_for_an_open_loan::error_holds();",
         ],
     );
@@ -6297,14 +6334,14 @@ fn scenario_writes_each_part_of_its_ending_in_the_lemma_it_belongs_to() {
         crate::expand_scenario,
         &REJECTING.replace(
             "rejected: AcceptOffer::HasOpenLoan,",
-            "rejected: NotCarriedOut,",
+            "rejected: ChainRejected,",
         ),
     );
     holds_in(
         &elsewhere,
         "pub proof fn rejected_for_an_open_loan()",
         &[
-            "ensures rejected_for_an_open_loan::actor().may_send(rejected_for_an_open_loan::command()), <Lender as ::trustbelt_domain::context::BoundedContext>::truthful(&rejected_for_an_open_loan::given(), &rejected_for_an_open_loan::command()), !(<Lender as ::trustbelt_domain::context::Meets<AcceptOffer>>::meets(rejected_for_an_open_loan::given(), ApplicationId(20)) matches Some(aggregate) && <AcceptOffer as ::trustbelt_domain::decider::Decider>::decided(&aggregate, &(AcceptOffer { open_loans: OpenLoans::HasOne })) is Err), ::trustbelt_domain::context::carried(rejected_for_an_open_loan::given(), ::trustbelt_domain::context::Routed::External(rejected_for_an_open_loan::command())) == Err::<::trustbelt_domain::context::Carried<Lender>, Rejection>(Rejection::NotCarriedOut),",
+            "ensures rejected_for_an_open_loan::actor().may_send(rejected_for_an_open_loan::command()), <Lender as ::trustbelt_domain::context::BoundedContext>::truthful(&rejected_for_an_open_loan::given(), &rejected_for_an_open_loan::command()), !(<Lender as ::trustbelt_domain::context::Meets<AcceptOffer>>::meets(rejected_for_an_open_loan::given(), ApplicationId(20)) matches Some(aggregate) && <AcceptOffer as ::trustbelt_domain::decider::Decider>::decided(&aggregate, &(AcceptOffer { open_loans: OpenLoans::HasOne })) is Err), ::trustbelt_domain::context::carried(rejected_for_an_open_loan::given(), ::trustbelt_domain::context::Routed::External(rejected_for_an_open_loan::command())) == Err::<::trustbelt_domain::context::Carried<Lender>, Rejection>(Rejection::ChainRejected),",
             "rejected_for_an_open_loan::facts_hold(); rejected_for_an_open_loan::rejected_elsewhere();",
         ],
     );
@@ -6313,7 +6350,7 @@ fn scenario_writes_each_part_of_its_ending_in_the_lemma_it_belongs_to() {
         "a rejection elsewhere names no error of the command: {elsewhere}"
     );
     // Where the command's own decision rejects it, the scenario names the error: the block
-    // proves that it does not, in a lemma of its own at `NotCarriedOut`.
+    // proves that it does not, in a lemma of its own at the refusal named.
     holds_in(
         &elsewhere,
         "pub proof fn rejected_elsewhere()",
@@ -8160,13 +8197,13 @@ fn each_assertion_at_the_authors_line_says_what_its_failure_means() {
         crate::expand_scenario,
         &REJECTING.replace(
             "rejected: AcceptOffer::HasOpenLoan,",
-            "rejected: NotCarriedOut,",
+            "rejected: ChainRejected,",
         ),
     );
     told_before(
         &elsewhere,
         "pub proof fn rejected_elsewhere()",
-        "`decide` of `AcceptOffer` rejects the command itself, in the aggregate it meets: name the error it gives, `rejected: AcceptOffer::<error>`, with what the error carries",
+        "`decide` of `AcceptOffer` rejects the command itself, in the aggregate it meets: name the error it gives, `rejected: AcceptOffer::<error>`, with what the error carries; `rejected: ChainRejected` is for a command rejected outside its own decision (a command the chain issues at once is rejected, and the whole command with it)",
         "assert(!(<Lender as ::trustbelt_domain::context::Meets<AcceptOffer>>::meets(",
     );
     for (signature, message, assertion) in [
@@ -8182,12 +8219,18 @@ fn each_assertion_at_the_authors_line_says_what_its_failure_means() {
         ),
         (
             "pub proof fn rejected_for_an_open_loan()",
-            "`AcceptOffer` is not rejected with `NotCarriedOut`: it is carried out, with every command that follows it at once",
+            "`AcceptOffer` is not rejected with `AcceptOffer::HasOpenLoan`: it is carried out, with every command that follows it at once, or rejected for another reason",
             "assert(::trustbelt_domain::context::carried(",
         ),
     ] {
         told_before(&rejected, signature, message, assertion);
     }
+    told_before(
+        &elsewhere,
+        "pub proof fn rejected_for_an_open_loan()",
+        "`AcceptOffer` is not rejected with `ChainRejected`: it is carried out, with every command that follows it at once, or rejected for another reason",
+        "assert(::trustbelt_domain::context::carried(",
+    );
     let untrue = told(
         crate::expand_scenario,
         &REJECTING.replace("rejected: AcceptOffer::HasOpenLoan,", "untrue,"),

@@ -76,12 +76,12 @@ them all):
 | `shop.orders`, `lender.opened`, `lender.book` | the context's fields: each table a `Map` from its key to its aggregate, a list (`listed in`) a `Seq` of keys, an aggregate alone its value |
 | `shop.orders[id] is Open`, `shop.orders[id]->Open_0.attempts` | a state, and what it holds (`Order::Open(OpenOrder)`) |
 | `Routed::External(External::RecordPayment(id, command))`, `Routed::Internal(Internal::Pack(id, Pack))` | a command, routed: the frame's `Routed`, the context's `External` or `Internal`, the key and the command |
-| `shop.step(routed)` | the command's one step: `Ok((context, event))` or `Err(rejection)`; `shop.step(routed)->Ok_0.0` is the context it leaves, and `shop.step(routed)->Ok_0.1` its one event, `Some(..)`, or `None` where nothing happened |
+| `shop.step(routed)` | the command's one step: `Ok((context, event))` or `Err(rejection)`, the context's `Rejection` with the reason (`Rejection::RecordPayment(error)`, `NotFound`, `AlreadyExists`, or `ChainRejected` for a command issued at once); `shop.step(routed)->Ok_0.0` is the context it leaves, and `shop.step(routed)->Ok_0.1` its one event, `Some(..)`, or `None` where nothing happened |
 | `DomainEvent::Order(id, OrderEvent::RecordPayment(RecordPaymentEvent::Paid { address, items }))` | an event, by its table's aggregate and its key |
 | `Shop::reaction(event)` | what the row of `policies` issues for the event, in order: `Then::Now(..)`, `Then::Attempt(..)`, `Then::Outside(..)`, `Then::Later(..)` |
 | `shop.sound()`, `shop.steady()` | sound: steady, and every named invariant; steady: every aggregate keeps the invariant of its state |
 | `paid_orders_are_packed(context)` | a named invariant: a `spec fn` of the context, of the invariant's name |
-| `carried(shop, routed)` | the whole chain: `Ok(done)`, whose `done.context` is the context it ends in, or the rejection |
+| `carried(shop, routed)` | the whole chain: `Ok(done)`, whose `done.context` is the context it ends in, or the rejection; `done.happened` is empty exactly where the command's own step decided nothing (`lemma_nothing_happened`) |
 | `Total::NOTHING.spec_count()` | an operation of a value as a formula, `spec_` and its name, which a proof and a helper formula call; the name alone (`count`) is its code |
 
 `step`, `sound` and `reaction` are methods of the frame's `BoundedContext`. What a proof names of
