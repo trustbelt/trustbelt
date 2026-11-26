@@ -1887,10 +1887,7 @@ fn an_application_crate_of_the_last_release_is_told_what_to_write_now() -> Resul
     let dir = copy.path().join("example/shop/application");
     std::fs::create_dir_all(dir.join("src"))?;
     std::fs::write(dir.join("Cargo.toml"), SHOP_APPLICATION_MANIFEST)?;
-    std::fs::write(
-        dir.join("src/lib.rs"),
-        "//! The shop's application.\n\nuse vstd::prelude::*;\n\nverus! {\n\n} // verus!\n",
-    )?;
+    std::fs::write(dir.join("src/lib.rs"), "//! The shop's application.\n")?;
     let (code, printed) = trustbelt(copy.path(), &["check", "-p", "shop-application"])?;
     assert_eq!(code, Some(1), "{printed}");
     assert!(
