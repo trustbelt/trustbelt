@@ -36,4 +36,16 @@ pub enum Then<Internal, External, Request> {
     Later(External, Deferral),
 }
 
+/// What the policy of an event issues, in two stretches one after the other: the code of a row of
+/// `policies` that joins fixed things and a thing for each element of a list.
+pub fn in_turn<T>(first: Vec<T>, second: Vec<T>) -> (both: Vec<T>)
+    ensures
+        both@ == first@ + second@,
+{
+    let mut both = first;
+    let mut second = second;
+    both.append(&mut second);
+    both
+}
+
 } // verus!

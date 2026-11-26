@@ -53,7 +53,7 @@ Examples (`examples`):
 
 | In state | Decided in this order | Event or error | Goes to | Policy |
 |---|---|---|---|---|
-| Open (`course`) | always | **Given**: The course is given to the members on it, whom the event carries for its policy. It carries `attendees: Attendees`, given `course.attendees`. | Held, with `attendees` | reading `{ attendees }`: at once, for each of `attendees`: `\|attendee: MemberId\| Certify(attendee)` |
+| Open (`course`) | always | **Given**: The course is given to the members on it, whom the event carries for its policy. It carries `attendees: Attendees`, given `course.attendees`. | Held, with `attendees` | reading `{ attendees }`: for each of `attendees`, `\|attendee: MemberId\|`, at once: `Certify(attendee)`; outside: `PrintCertificates(attendees)` |
 | Held | always | nothing happens | stays |  |
 
 Examples (`examples`):
@@ -113,10 +113,12 @@ flowchart TB
     o_1_Given["Given<br/>Course becomes Held"]
     o_1_1_Certified["Certified<br/>Member becomes Rewarded"]
     n_1_2_nothing["Member is Rewarded:<br/>nothing happens"]
+    r_1_3_PrintCertificates[/"Print certificates"/]
     n_2_nothing["Course is Held:<br/>nothing happens"]
     a_Hold --> o_1_Given
     o_1_Given ==>|"for each: Certify"| o_1_1_Certified
     o_1_Given ==>|"for each: Certify"| n_1_2_nothing
+    o_1_Given -.->|"asks outside"| r_1_3_PrintCertificates
     a_Hold --> n_2_nothing
 ```
 
@@ -158,7 +160,7 @@ Each story is a `scenario!` that sends a command to a course: one command, sent 
 - When: Staff sends `Hold`
 - Then, what changes, everything else as it was: `Hire { members: { MemberId(1) => Member::Rewarded { card: Card(10) }, MemberId(2) => Member::Rewarded { card: Card(20) } }, course: Course::Held { attendees: Attendees([MemberId(2), MemberId(1)]) } }`
 - Events, in order: `Course: Hold::Given { attendees: Attendees([MemberId(2), MemberId(1)]) }`, `Member(MemberId(2)): Certify::Certified`, `Member(MemberId(1)): Certify::Certified`
-- Requests to the outside: nothing
+- Requests to the outside: `PrintCertificates(Attendees([MemberId(2), MemberId(1)]))`
 - Put off: nothing
 - The actor is told: `Done`
 
@@ -170,6 +172,6 @@ Each story is a `scenario!` that sends a command to a course: one command, sent 
 - When: Staff sends `Hold`
 - Then, what changes, everything else as it was: `Hire { members: { MemberId(2) => Member::Rewarded { card: Card(20) } }, course: Course::Held { attendees: Attendees([MemberId(1), MemberId(2), MemberId(1)]) } }`
 - Events, in order: `Course: Hold::Given { attendees: Attendees([MemberId(1), MemberId(2), MemberId(1)]) }`, `Member(MemberId(2)): Certify::Certified`
-- Requests to the outside: nothing
+- Requests to the outside: `PrintCertificates(Attendees([MemberId(1), MemberId(2), MemberId(1)]))`
 - Put off: nothing
 - The actor is told: `Done`

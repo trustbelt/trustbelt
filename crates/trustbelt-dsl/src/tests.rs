@@ -2588,7 +2588,7 @@ fn a_row_issues_a_command_for_each_element_of_a_list_its_event_carries() {
     let out = becomes(
         crate::expand_bounded_context,
         &hire_each(
-            "Settle::Settled { members } => now each members, |member: MemberId| Certify(member);",
+            "Settle::Settled { members } => each members, |member: MemberId| now Certify(member);",
         ),
     );
     holds(
@@ -2601,96 +2601,158 @@ fn a_row_issues_a_command_for_each_element_of_a_list_its_event_carries() {
             "::trustbelt_domain::context::Routed::Internal(Internal::Certify(_, _)) => 0",
         ],
     );
-    // A row with `each` sends no request, so the state its event leaves waits for nothing: said
-    // at the row where it waits.
-    let waits = told(
-        crate::expand_bounded_context,
-        &hire_each("Settle::Settled { members } => now each members, |member: MemberId| Certify(member);")
-            .replace(
-                "HandOver(BookingId), answered by nothing;",
-                "HandOver(BookingId), answered by nothing;\n        /// Count the till.\n        Count(TillId), answered by Settle;",
-            )
-            .replace("waiting: none,", "waiting { Till(id) { /// Counted.\n Counted => Count(id: TillId), asked by Count(id); } }"),
-    );
-    holds(
-        &waits,
-        &[
-            "the row `Settle::Settled` of `policies` does not send what `waiting` asks: its event leaves `Till` in a state that waits (`Counted` is asked by `Count(id)`), and a row that issues a command for each element of a list (`now each`) issues nothing else, so it sends no request",
-        ],
-    );
 }
 
-/// A command for each element is `now` and alone in its row, over a field of the event the row
-/// names, with a closure that names the type it binds and gives an internal command that leads
-/// to nothing at once; each other way of writing it is refused at the author's word.
+/// A row is composed: fixed things and things for each element of a list, in any order and of
+/// any kind. Its reaction is the fixed things of each stretch in `seq!` and each list's
+/// `spec_each`, joined with `+` in the row's order, and its code the same joined with
+/// `policy::in_turn`; a scenario walks the fixed things and as many links as each list holds; a
+/// command issued for each element may lead on at once, and weighs what it leads to.
 #[test]
-fn a_command_for_each_element_is_refused_where_it_is_written_otherwise() {
-    let refusal = |row: &str| refused(crate::expand_bounded_context, &hire_each(row));
-    for word in ["attempt", "later", "outside"] {
-        says(
-            &refusal(&format!(
-                "Settle::Settled {{ members }} => {word} each members, |member: MemberId| Certify(member);"
-            )),
-            &[
-                &format!("`{word} each` issues something for each element of a list"),
-                "now each",
-            ],
-        );
-    }
-    says(
-        &refusal(
-            "Settle::Settled { members } => now each members, |member: MemberId| Certify(member), outside HandOver(BookingId(1));",
-        ),
-        &["a row with `each` issues nothing else"],
-    );
-    says(
-        &refusal("Settle::Settled => now each members, |member: MemberId| Certify(member);"),
-        &[
-            "`each members` walks a list the event carries",
-            "names none of its fields",
-            "`Settle::Settled { members } => now each members, |..| ..;`",
-        ],
-    );
-    says(
-        &refusal("Settle::Settled { members } => now each members, |member| Certify(member);"),
-        &["`|member|` names no type", "as `all`, `any` and `sum` do"],
-    );
-    says(
-        &refusal(
-            "Settle::Settled { members } => now each members, |member: MemberId| now Certify(member);",
-        ),
-        &["the closure of `each` gives the command alone"],
-    );
-    says(
-        &refusal("Settle::Settled { members } => now each members, |id: MemberId| Certify(id);"),
-        &["`id`"],
-    );
-    says(
-        &refusal(
-            "Settle::Settled { members } => now each members, |member: MemberId| Settle(TillId(1)) { amount: member };",
-        ),
-        &[
-            "`Settle` is an external command",
-            "`internal SettleEach(id) on <table>;`",
-        ],
-    );
-    // The command for each element leads to nothing at once.
-    let leads = refused(
+fn a_row_joins_fixed_things_and_things_for_each_element() {
+    let out = becomes(
         crate::expand_bounded_context,
         &hire_each(
-            "Settle::Settled { members } => now each members, |member: MemberId| Certify(member);",
+            "Settle::Settled { members } => each members, |member: MemberId| now Certify(member), outside HandOver(BookingId(1)), each members, |member: MemberId| attempt Reward(member);",
         )
         .replace(
             "Certify::Certified => nothing;",
             "Certify::Certified => now Take(BookingId(1)) { amount: Money(1) };",
         ),
     );
-    says(
-        &leads,
+    holds(
+        &out,
         &[
-            "`now each members` issues `Certify` for each element, and `Certify` leads on at once",
-            "`Certify::Certified` issues `now Take(..)`",
+            "TillEvent::Settle(SettleEvent::Settled { members, .. }) => members.spec_each(|member: MemberId| trustbelt_domain::policy::Then::Now(Internal::Certify(member, Certify))) + ::vstd::prelude::seq![trustbelt_domain::policy::Then::Outside(Request::HandOver(BookingId(1)))] + members.spec_each(|member: MemberId| trustbelt_domain::policy::Then::Attempt(Internal::Reward(member, Reward)))",
+            "TillEvent::Settle(SettleEvent::Settled { members, .. }) => ::trustbelt_domain::policy::in_turn(::trustbelt_domain::policy::in_turn(members.each(",
+            "DomainEvent::Till(_, TillEvent::Settle(SettleEvent::Settled { .. })) => 65",
+            "::trustbelt_domain::context::Routed::Internal(Internal::Certify(_, _)) => 1",
+            "::trustbelt_domain::context::Routed::External(External::Settle(_, _)) => 2",
         ],
+    );
+    // Each of the four kinds for each element, put off and sent out too.
+    let kinds = becomes(
+        crate::expand_bounded_context,
+        &hire_each(
+            "Settle::Settled { members } => outside HandOver(BookingId(1)), each members, |member: MemberId| outside HandOver(BookingId(2)), each members, |member: MemberId| later Settle(TillId(2)) { amount: Money(1) } because HotAggregate;",
+        ),
+    );
+    holds(
+        &kinds,
+        &[
+            "TillEvent::Settle(SettleEvent::Settled { members, .. }) => ::vstd::prelude::seq![trustbelt_domain::policy::Then::Outside(Request::HandOver(BookingId(1)))] + members.spec_each(|member: MemberId| trustbelt_domain::policy::Then::Outside(Request::HandOver(BookingId(2)))) + members.spec_each(|member: MemberId| trustbelt_domain::policy::Then::Later(External::Settle(TillId(2), Settle { amount: Money(1) }), trustbelt_domain::policy::Deferral::HotAggregate))",
+        ],
+    );
+    // A row that fans out and sends what the state its event leaves waits for: the request is
+    // read in its stretch.
+    let waiting = |row: &str| {
+        hire_each(row)
+            .replace(
+                "HandOver(BookingId), answered by nothing;",
+                "HandOver(BookingId), answered by nothing;\n        /// Count the till.\n        Count(TillId), answered by Settle;",
+            )
+            .replace("waiting: none,", "waiting { Till(id) { /// Counted.\n Counted => Count(id: TillId), asked by Count(id); } }")
+    };
+    let asks = becomes(
+        crate::expand_bounded_context,
+        &waiting(
+            "Settle::Settled { members } => each members, |member: MemberId| now Certify(member), outside Count(id);",
+        ),
+    );
+    holds(
+        &asks,
+        &["broadcast use ::trustbelt_domain::context::lemma_sends_joined;"],
+    );
+    // A row that sends no request beside its `each` sends nothing a state that waits is asked
+    // by: said at the row, and a request for each element does not count.
+    let waits = told(
+        crate::expand_bounded_context,
+        &waiting(
+            "Settle::Settled { members } => each members, |member: MemberId| outside Count(id);",
+        ),
+    );
+    holds(
+        &waits,
+        &[
+            "the row `Settle::Settled` of `policies` does not send what `waiting` asks: its event leaves `Till` in a state that waits (`Counted` is asked by `Count(id)`)",
+            "A request the row sends for each element of a list (`each .., |..| outside ..`) does not count, since the list may be empty: send it beside the `each`",
+            "does not count, since the list may be empty: send it beside the `each`",
+        ],
+    );
+}
+
+/// A thing for each element is written `each`, a field of the event the row names and a closure
+/// that names the type it binds and gives one thing with its word, never an `each`; each other
+/// way of writing it is refused at the author's word.
+#[test]
+fn a_command_for_each_element_is_refused_where_it_is_written_otherwise() {
+    let refusal = |row: &str| refused(crate::expand_bounded_context, &hire_each(row));
+    for word in ["now", "attempt", "later", "outside"] {
+        says(
+            &refusal(&format!(
+                "Settle::Settled {{ members }} => {word} each members, |member: MemberId| Certify(member);"
+            )),
+            &[
+                &format!("`{word} each` is not a form"),
+                "a row issues something for each element of a list with `each` first, the list and a closure, and what it issues for an element after the closure, with its word",
+                "=> each attendees, |attendee: MemberId|",
+            ],
+        );
+    }
+    says(
+        &refusal(
+            "Settle::Settled { members } => now each members, |member: MemberId| Certify(member);",
+        ),
+        &["`now each` is not a form"],
+    );
+    says(
+        &refusal("Settle::Settled => each members, |member: MemberId| now Certify(member);"),
+        &[
+            "`each members` walks a list the event carries",
+            "names none of its fields",
+            "`Settle::Settled { members } => each members, |..| ..;`",
+        ],
+    );
+    says(
+        &refusal("Settle::Settled { members } => each members, |member| now Certify(member);"),
+        &["`|member|` names no type", "as `all`, `any` and `sum` do"],
+    );
+    says(
+        &refusal(
+            "Settle::Settled { members } => each members, |member: MemberId| Certify(member);",
+        ),
+        &[
+            "the closure of `each` gives one thing for each element with its word",
+            "now Certify(member)",
+        ],
+    );
+    says(
+        &refusal(
+            "Settle::Settled { members } => each members, |member: MemberId| each members, |other: MemberId| now Certify(other);",
+        ),
+        &[
+            "no `each` of its own",
+            "a list inside each element of `members` is not walked",
+        ],
+    );
+    says(
+        &refusal("Settle::Settled { members } => each members, |id: MemberId| now Certify(id);"),
+        &["`id`"],
+    );
+    says(
+        &refusal(
+            "Settle::Settled { members } => each members, |member: MemberId| now Settle(TillId(1)) { amount: member };",
+        ),
+        &[
+            "`Settle` is an external command",
+            "`later Settle(..) { .. } because HotAggregate`",
+        ],
+    );
+    says(
+        &refusal(
+            "Settle::Settled { members } => each members, |member: MemberId| later Certify(member) because HotAggregate;",
+        ),
+        &["`later Certify` puts off `Certify`, and `Certify` is an internal command"],
     );
 }
 

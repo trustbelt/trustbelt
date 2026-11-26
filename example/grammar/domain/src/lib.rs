@@ -15,9 +15,10 @@
 //! - errors decided in an order (`Accept`: `NotTheirs` before `TooLate`);
 //! - a list taken from and changed by a condition, with no place named: a tool withdrawn from a
 //!   rack (`without`) and a tool repriced on it (`replacing`), under an invariant of every tool;
-//! - a command at once for each element of a list an event carries (`now each`): the safety
-//!   course held certifies each member on it, under an invariant across the course and the
-//!   members, proved by hand from the fold of the certifications;
+//! - a row that issues a command at once for each element of a list an event carries (`each`)
+//!   and sends a request beside it: the safety course held certifies each member on it and has
+//!   their certificates printed, under an invariant across the course and the members, proved by
+//!   hand from the fold of the certifications;
 //! - scenarios that are one history from the hire shop before anything happened (`given:
 //!   initial`, `given: after <scenario>`), and two that start from a context supposed (`given:
 //!   supposing Hire { .. }`).
@@ -29,10 +30,12 @@
 
 #[cfg(verus_only)]
 use trustbelt_domain::context::{
-    BoundedContext, Routed, begun, carried, each_now, lemma_carried_is_steady,
-    lemma_carried_reacts, lemma_created_in, lemma_each_command_follows, lemma_fanned_keeps,
-    lemma_handled_alone, lemma_handled_in, lemma_link, lemma_quiet_command, linked_at,
+    BoundedContext, Carried, Routed, begun, carried, lemma_carried_is_steady, lemma_carried_joined,
+    lemma_carried_reacts, lemma_created_in, lemma_handled_alone, lemma_handled_in, lemma_link,
+    lemma_linked_each, lemma_linked_each_keeps, lemma_quiet_command, link, linked, linked_at,
 };
+#[cfg(verus_only)]
+use trustbelt_domain::policy::Then;
 use trustbelt_macros::{aggregate, bounded_context, command, scenario, value_objects};
 use vstd::prelude::*;
 
@@ -705,6 +708,8 @@ bounded_context! {
         HandOver(BookingId), answered by nothing;
         /// Tell the member the booking expired.
         TellExpired(BookingId), answered by nothing;
+        /// Print the certificates of the members who took the safety course.
+        PrintCertificates(Attendees), answered by nothing;
     }
 
     waiting {
@@ -756,7 +761,9 @@ bounded_context! {
         }
         Course {
             Enrol::Enrolled             => nothing;
-            Hold::Given { attendees }   => now each attendees, |attendee: MemberId| Certify(attendee);
+            Hold::Given { attendees }   =>
+                each attendees, |attendee: MemberId| now Certify(attendee),
+                outside PrintCertificates(attendees);
         }
     }
 
@@ -941,11 +948,12 @@ proof fn lemma_one_more_certified(
     assert(certified_so_far(hire, held, after));
 }
 
-/// The safety course held: the course is held with the members on it, and each of them is
-/// certified at once, in the order they enrolled. The invariant of the course is broken after the
-/// first step and holds again once the last member is certified. The chain is the fold of the
-/// certifications over the members on the course (`lemma_each_command_follows`), and what holds
-/// after the first `at` of them holds after them all (`lemma_fanned_keeps`,
+/// The safety course held: the course is held with the members on it, each of them is certified
+/// at once, in the order they enrolled, and their certificates are printed. The invariant of the
+/// course is broken after the first step and holds again once the last member is certified. The
+/// row is two stretches, the certifications and the request (`lemma_carried_joined`); the first is
+/// the fold of the certifications' chains over the members on the course (`lemma_linked_each`),
+/// and what holds after the first `at` of them holds after them all (`lemma_linked_each_keeps`,
 /// `certified_so_far`). No certification is rejected, since everyone on the course is a member.
 proof fn lemma_holding_the_course_keeps_the_invariants(hire: Hire, command: Hold)
     requires
@@ -964,22 +972,31 @@ proof fn lemma_holding_the_course_keeps_the_invariants(hire: Hire, command: Hold
     if let Course::Open(open) = hire.course {
         let attendees = open.attendees;
         let elements = attendees.spec_elements();
-        let certify = |attendee: MemberId| Internal::Certify(attendee, Certify);
+        let certify = |attendee: MemberId| Then::Now(Internal::Certify(attendee, Certify));
         let first = hire.step(routed)->Ok_0;
-        assert(Hire::reaction(first.1->Some_0) =~= each_now::<Hire, MemberId>(elements, certify));
-        lemma_each_command_follows::<Hire, MemberId>(hire, routed, elements, certify);
+        let certified = elements.map_values(certify);
+        let printed = seq![Then::Outside(Request::PrintCertificates(attendees))];
+        assert(Hire::reaction(first.1->Some_0) =~= certified + printed);
+        lemma_carried_joined::<Hire>(hire, routed, certified, printed);
+        lemma_linked_each::<Hire, MemberId>(begun(first), elements, certify);
         // Everyone on the course is a member: so is each element, and each is certified.
         attendees.lemma_all_is_every(|attendee: MemberId| is_member(hire.members, attendee));
-        let holds = |context: Hire, at: int|
-            certified_so_far(hire, first.0.course, context) && forall|i: int|
-                0 <= i < at ==> #[trigger] is_rewarded(context.members, elements[i]);
-        assert forall|context: Hire, at: int|
-            0 <= at < elements.len() && #[trigger] holds(context, at) implies (context.step(
-            Routed::Internal(certify(elements[at])),
-        ) matches Ok(done) && holds(done.0, at + 1)) by {
-            lemma_one_more_certified(hire, first.0.course, elements, context, at);
+        let holds = |chain: Carried<Hire>, at: int|
+            certified_so_far(hire, first.0.course, chain.context) && forall|i: int|
+                0 <= i < at ==> #[trigger] is_rewarded(chain.context.members, elements[i]);
+        assert forall|chain: Carried<Hire>, at: int|
+            0 <= at < elements.len() && #[trigger] holds(chain, at) implies (link(
+            chain,
+            certify(elements[at]),
+        ) matches Ok(next) && holds(next, at + 1)) by {
+            let one = Routed::<External, Internal>::Internal(
+                Internal::Certify(elements[at], Certify),
+            );
+            lemma_one_more_certified(hire, first.0.course, elements, chain.context, at);
+            lemma_quiet_command::<Hire>(chain.context, one);
         }
-        lemma_fanned_keeps::<Hire, MemberId>(begun(first), elements, certify, holds);
+        lemma_linked_each_keeps::<Hire, MemberId>(begun(first), elements, certify, holds);
+        reveal_with_fuel(linked, 2);
         let last = carried(hire, routed)->Ok_0.context;
         // Each member on the course is rewarded, and the bookings still belong to members.
         attendees.lemma_all_is_every(|attendee: MemberId| is_rewarded(last.members, attendee));
@@ -1352,7 +1369,7 @@ scenario! {
             Member(MemberId(2)): Certify::Certified,
             Member(MemberId(1)): Certify::Certified,
         ],
-        outside: [],
+        outside: [PrintCertificates(attendees)],
         reply:   Done,
     }
 }
@@ -1380,7 +1397,7 @@ scenario! {
             Course: Hold::Given { attendees },
             Member(MemberId(2)): Certify::Certified,
         ],
-        outside: [],
+        outside: [PrintCertificates(attendees)],
         reply:   Done,
     }
 }

@@ -509,24 +509,35 @@ fn can_be_nothing(model: &Model, command: &trustbelt_dsl::document::model::Comma
 }
 
 /// The arrows out of the box of an event, by their labels, as its row of `policies` says them:
-/// one `asks outside` for each `outside`; one `later: X` for each `later X`; for `now X`,
-/// `attempt X` and `now each list, |..| X`, one arrow to each event of X's command, one to the box where nothing happens
-/// if X's decision can be nothing where it is decided, and one to the hexagon of X's rejections if it has errors.
+/// one `asks outside` for each `outside`; one `later: X` for each `later X`; for `now X` and
+/// `attempt X`, one arrow to each event of X's command, one to the box where nothing happens if X's
+/// decision can be nothing where it is decided, and one to the hexagon of X's rejections if it has
+/// errors; what an `each` issues as the same, its label read "for each".
 fn expected_arrows(model: &Model, command: &str, event: &str) -> Vec<String> {
     let command = model.command(command).expect("a command of the model");
     let row = model.row(command, event).expect("a row of policies");
     let mut out = Vec::new();
     for then in &row.thens {
-        match then {
-            Then::Outside { .. } => out.push("asks outside".to_string()),
-            Then::Later { routed, .. } => out.push(format!("later: {}", words(routed))),
-            Then::Now { routed, .. } | Then::Attempt { routed, .. } | Then::Each { routed, .. } => {
-                let label = match then {
+        let each = matches!(then, Then::Each { .. });
+        let labelled = |label: String| {
+            if !each {
+                label
+            } else if let Some(routed) = label.strip_prefix("at once: ") {
+                format!("for each: {routed}")
+            } else {
+                format!("for each, {label}")
+            }
+        };
+        match then.inner() {
+            Then::Outside { .. } => out.push(labelled("asks outside".to_string())),
+            Then::Later { routed, .. } => out.push(labelled(format!("later: {}", words(routed)))),
+            Then::Now { routed, .. } | Then::Attempt { routed, .. } => {
+                let label = match then.inner() {
                     Then::Now { .. } => format!("at once: {}", words(routed)),
-                    Then::Each { .. } => format!("for each: {}", words(routed)),
-                    Then::Attempt { .. } | Then::Outside { .. } | Then::Later { .. } => {
-                        format!("attempted: {}", words(routed))
-                    }
+                    Then::Attempt { .. }
+                    | Then::Outside { .. }
+                    | Then::Later { .. }
+                    | Then::Each { .. } => format!("attempted: {}", words(routed)),
                 };
                 let issued = model
                     .command(routed)
@@ -535,11 +546,12 @@ fn expected_arrows(model: &Model, command: &str, event: &str) -> Vec<String> {
                 // A command carried out at once is never rejected there: the frame proves of
                 // every chain that nothing after its first step rejects it, so only an attempt
                 // draws its errors.
-                let rejected = matches!(then, Then::Attempt { .. })
+                let rejected = matches!(then.inner(), Then::Attempt { .. })
                     && issued.errors.as_ref().is_some_and(|o| !o.is_empty());
                 let count = issued.events.len() + usize::from(nothing) + usize::from(rejected);
-                out.extend(std::iter::repeat_n(label, count));
+                out.extend(std::iter::repeat_n(labelled(label), count));
             }
+            Then::Each { .. } => {}
         }
     }
     out

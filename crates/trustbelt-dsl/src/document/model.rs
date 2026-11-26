@@ -452,13 +452,26 @@ pub enum Then {
         written: String,
         because: String,
     },
-    /// `now each attendees, |attendee: MemberId| Certify(attendee)`: a command at once for each
-    /// element of a list the event carries.
+    /// `each attendees, |attendee: MemberId| now Certify(attendee)`: one thing for each element of
+    /// a list the event carries, `binds` the closure as written, `|attendee: MemberId|`, and `item`
+    /// what it issues for an element, never an `Each`.
     Each {
-        routed: String,
         list: String,
-        written: String,
+        binds: String,
+        item: Box<Then>,
     },
+}
+
+impl Then {
+    /// What this issues for one element where it is an `Each`, and itself otherwise.
+    pub fn inner(&self) -> &Then {
+        match self {
+            Then::Each { item, .. } => item,
+            Then::Now { .. } | Then::Attempt { .. } | Then::Outside { .. } | Then::Later { .. } => {
+                self
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -828,14 +841,13 @@ fn then(then: &crate::bounded_context::Then) -> Then {
             because: because.to_string(),
         },
         Written::Each(each) => Then::Each {
-            routed: each.routed.to_string(),
             list: each.list.to_string(),
-            written: format!(
-                "|{}: {}| {}",
+            binds: format!(
+                "|{}: {}|",
                 each.element,
-                code(&quote::ToTokens::to_token_stream(&each.ty)),
-                command_written(&each.routed, &each.key, &each.value)
+                code(&quote::ToTokens::to_token_stream(&each.ty))
             ),
+            item: Box::new(self::then(&each.item)),
         },
     }
 }

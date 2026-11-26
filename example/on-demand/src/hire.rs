@@ -346,7 +346,10 @@ impl Model for HireModel {
 
     fn answers(request: &Request) -> Vec<Call<Actor, External>> {
         match *request {
-            Request::WakeOn(_, _) | Request::HandOver(_) | Request::TellExpired(_) => Vec::new(),
+            Request::WakeOn(_, _)
+            | Request::HandOver(_)
+            | Request::TellExpired(_)
+            | Request::PrintCertificates(_) => Vec::new(),
         }
     }
 

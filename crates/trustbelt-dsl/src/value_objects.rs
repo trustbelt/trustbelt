@@ -1077,13 +1077,13 @@ fn list(docs: &[Attribute], name: &Ident, element: &Type, most: &LitInt) -> Toke
             }
 
             /// The elements, first to last: what a proof of a row of `policies` that issues a
-            /// command for each element (`now each`) walks.
+            /// thing for each element (`each`) walks.
             pub open spec fn spec_elements(self) -> ::vstd::prelude::Seq<#element> {
                 self.0.spec_elements(#bound)
             }
 
             /// What `by` gives of each element, first to last: the reaction of a row of
-            /// `policies` that issues a command for each element (`now each`), which the block
+            /// `policies` that issues a thing for each element (`each`), which the block
             /// writes; no operation of a domain.
             pub open spec fn spec_each<U>(self, by: spec_fn(#element) -> U) -> ::vstd::prelude::Seq<U> {
                 self.0.spec_each(by, #bound)

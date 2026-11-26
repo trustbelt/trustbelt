@@ -394,12 +394,7 @@ fn each_read(
     let Some(fields) = fields else {
         return;
     };
-    let read: proc_macro2::TokenStream = each
-        .key
-        .iter()
-        .map(quote::ToTokens::to_token_stream)
-        .chain(std::iter::once(each.value.clone()))
-        .collect();
+    let read: proc_macro2::TokenStream = each.item.tokens();
     let mut wrong = None;
     element_fields(&read, &each.element, &mut |field| {
         if wrong.is_none() && !fields.contains(&field) {

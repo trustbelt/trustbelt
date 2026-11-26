@@ -167,26 +167,50 @@ fn thens(row_binds: &Option<String>, thens: &[Then]) -> String {
     if thens.is_empty() {
         return "nothing".to_string();
     }
-    let said: Vec<String> = thens
-        .iter()
-        .map(|then| match then {
+    fn said(then: &Then) -> String {
+        match then {
             Then::Now { written, .. } => format!("at once: {}", code(written)),
             Then::Attempt { written, .. } => format!("attempted: {}", code(written)),
             Then::Outside { written, .. } => format!("outside: {}", code(written)),
             Then::Later {
                 written, because, ..
             } => format!("later: {}, because {}", code(written), small_words(because)),
-            Then::Each { list, written, .. } => {
-                format!("at once, for each of {}: {}", code(list), code(written))
+            Then::Each { list, binds, item } => {
+                format!(
+                    "for each of {}, {}, {}",
+                    code(list),
+                    code(binds),
+                    said(item)
+                )
             }
-        })
-        .collect();
+        }
+    }
+    let said: Vec<String> = thens.iter().map(said).collect();
     // A row that binds nothing of its event (`{ .. }`) reads nothing worth saying.
     match row_binds {
         Some(binds) if binds.split_whitespace().collect::<String>() != "{..}" => {
             format!("reading {}: {}", code(binds), said.join("; "))
         }
         Some(_) | None => said.join("; "),
+    }
+}
+
+/// How an edge of a process is drawn: its line, and its label; one for each element of a list
+/// reads "for each" before what it issues.
+fn edge_drawn(edge: &Edge) -> (Line, Option<String>) {
+    match edge {
+        Edge::Decided => (Line::Solid, None),
+        Edge::Now(routed) => (Line::Thick, Some(format!("at once: {}", words(routed)))),
+        Edge::Attempt(routed) => (Line::Thick, Some(format!("attempted: {}", words(routed)))),
+        Edge::Outside => (Line::Dotted, Some("asks outside".to_string())),
+        Edge::Later(routed) => (Line::Dotted, Some(format!("later: {}", words(routed)))),
+        Edge::Each(inner, _) => match inner.as_ref() {
+            Edge::Now(routed) => (Line::Thick, Some(format!("for each: {}", words(routed)))),
+            other => {
+                let (line, label) = edge_drawn(other);
+                (line, label.map(|label| format!("for each, {label}")))
+            }
+        },
     }
 }
 
@@ -432,18 +456,26 @@ impl<'a> Writer<'a> {
             let mut put_off: Vec<(String, Vec<String>)> = Vec::new();
             let mut requests: Vec<String> = Vec::new();
             for then in rows() {
-                let (into, line) = match then {
-                    Then::Now { routed, .. } => (&mut at_once, words(routed)),
-                    Then::Each { routed, .. } => {
+                let each = matches!(then, Then::Each { .. });
+                let (into, line) = match then.inner() {
+                    Then::Now { routed, .. } if each => {
                         (&mut at_once, format!("for each: {}", words(routed)))
                     }
+                    Then::Now { routed, .. } => (&mut at_once, words(routed)),
+                    Then::Attempt { routed, .. } if each => (
+                        &mut at_once,
+                        format!("for each, attempted: {}", words(routed)),
+                    ),
                     Then::Attempt { routed, .. } => {
                         (&mut at_once, format!("attempted: {}", words(routed)))
+                    }
+                    Then::Later { routed, .. } if each => {
+                        (&mut put_off, format!("for each, later: {}", words(routed)))
                     }
                     Then::Later { routed, .. } => {
                         (&mut put_off, format!("later: {}", words(routed)))
                     }
-                    Then::Outside { request, .. } => {
+                    Then::Outside { request, .. } | Then::Each { list: request, .. } => {
                         let line = words(request);
                         if !requests.contains(&line) {
                             requests.push(line);
@@ -451,12 +483,11 @@ impl<'a> Writer<'a> {
                         continue;
                     }
                 };
-                let routed = match then {
+                let routed = match then.inner() {
                     Then::Now { routed, .. }
                     | Then::Attempt { routed, .. }
-                    | Then::Later { routed, .. }
-                    | Then::Each { routed, .. } => routed,
-                    Then::Outside { request, .. } => request,
+                    | Then::Later { routed, .. } => routed,
+                    Then::Outside { request, .. } | Then::Each { list: request, .. } => request,
                 };
                 let target = self.aggregate_of_command(routed)?.to_string();
                 match into.iter_mut().find(|(aggregate, _)| *aggregate == target) {
@@ -952,12 +983,9 @@ impl<'a> Writer<'a> {
         for group in &model.context.policies {
             for row in &group.rows {
                 for then in &row.thens {
-                    let how = match then {
+                    let how = match then.inner() {
                         Then::Now { routed, .. } if *routed == command.name => {
                             "carried out at once"
-                        }
-                        Then::Each { routed, .. } if *routed == command.name => {
-                            "carried out at once for each element of a list"
                         }
                         Then::Attempt { routed, .. } if *routed == command.name => "attempted",
                         Then::Later { routed, .. } if *routed == command.name => "put off",
@@ -966,6 +994,10 @@ impl<'a> Writer<'a> {
                         | Then::Later { .. }
                         | Then::Each { .. }
                         | Then::Outside { .. } => continue,
+                    };
+                    let how = match then {
+                        Then::Each { .. } => format!("{how} for each element of a list"),
+                        _ => how.to_string(),
                     };
                     issued.push(format!(
                         "{how} after {} of {}",
@@ -1354,14 +1386,23 @@ impl<'a> Writer<'a> {
                         into.push((routed.clone(), ", carried out at once,", attempted));
                         attempted
                     }
-                    Edge::Each(routed, _) => {
-                        into.push((
-                            routed.clone(),
-                            ", carried out at once for each element,",
-                            attempted,
-                        ));
-                        attempted
-                    }
+                    Edge::Each(inner, _) => match inner.as_ref() {
+                        Edge::Now(routed) => {
+                            into.push((
+                                routed.clone(),
+                                ", carried out at once for each element,",
+                                attempted,
+                            ));
+                            attempted
+                        }
+                        Edge::Attempt(routed) => {
+                            into.push((routed.clone(), ", attempted for each element,", true));
+                            true
+                        }
+                        Edge::Decided | Edge::Outside | Edge::Later(_) | Edge::Each(..) => {
+                            attempted
+                        }
+                    },
                     Edge::Attempt(routed) => {
                         into.push((routed.clone(), ", attempted,", true));
                         true
@@ -1522,14 +1563,7 @@ impl<'a> Writer<'a> {
             shape,
             label: safe(model, &lines, Quoting::Quoted)?,
         });
-        let (line, label) = match &node.edge {
-            Edge::Decided => (Line::Solid, None),
-            Edge::Now(routed) => (Line::Thick, Some(format!("at once: {}", words(routed)))),
-            Edge::Each(routed, _) => (Line::Thick, Some(format!("for each: {}", words(routed)))),
-            Edge::Attempt(routed) => (Line::Thick, Some(format!("attempted: {}", words(routed)))),
-            Edge::Outside => (Line::Dotted, Some("asks outside".to_string())),
-            Edge::Later(routed) => (Line::Dotted, Some(format!("later: {}", words(routed)))),
-        };
+        let (line, label) = edge_drawn(&node.edge);
         let label = match label {
             Some(label) => Some(safe(model, &[label], Quoting::Quoted)?),
             None => None,

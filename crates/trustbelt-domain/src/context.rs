@@ -1076,8 +1076,9 @@ pub open spec fn fanned_one<B: BoundedContext>(
 /// fold of their steps (`Seq::fold_left`), each one step that leaves the context the next meets,
 /// adds its event to what happened, and adds what the policy of its event sends out and puts off;
 /// the first rejection rejects them all. What a row of `policies` that issues a command for each
-/// element of a list (`now each`) does, where no event of that command issues anything at once
-/// (`lemma_each_command_follows`).
+/// element of a list and nothing else (`each .., |..| now ..`) does, where no event of that command
+/// issues anything at once (`lemma_each_command_follows`); `linked_each` is the fold of whole
+/// chains, for any row.
 pub open spec fn fanned<B: BoundedContext, T>(
     so_far: Carried<B>,
     elements: Seq<T>,
@@ -1091,7 +1092,7 @@ pub open spec fn fanned<B: BoundedContext, T>(
 
 /// A command carried out at once for each of `elements`, in their order: what the reaction of an
 /// event is where its row of `policies` issues a command for each element of a list it carries
-/// (`now each`).
+/// and nothing else (`each .., |..| now ..`).
 pub open spec fn each_now<B: BoundedContext, T>(
     elements: Seq<T>,
     each: spec_fn(T) -> B::Internal,
@@ -1102,8 +1103,9 @@ pub open spec fn each_now<B: BoundedContext, T>(
 }
 
 /// The links of two stretches of things issued, one after the other: the links of the first, then
-/// those of the second on the chain the first leaves.
-proof fn lemma_linked_joined<B: BoundedContext>(
+/// those of the second on the chain the first leaves. A row of `policies` written in stretches,
+/// fixed things and a thing for each element of a list, is walked one stretch at a time.
+pub proof fn lemma_linked_joined<B: BoundedContext>(
     so_far: Carried<B>,
     first: Seq<Then<B::Internal, B::External, B::Request>>,
     second: Seq<Then<B::Internal, B::External, B::Request>>,
@@ -1202,7 +1204,7 @@ proof fn lemma_linked_fan<B: Chained, T>(
 }
 
 /// A link of a chain: where the event of a command issues one command at once for each element of
-/// a list it carries and nothing else (`now each`, whose reaction is `elements` mapped to those
+/// a list it carries and nothing else (`each .., |..| now ..`, whose reaction is `elements` mapped to those
 /// commands), each command of weight 0, so that none of their events issues anything at once, the
 /// whole command is its own step, then the fold of their steps over the elements, in order
 /// (`fanned`): the context each leaves is the one the next meets, and what happened, the outbox
@@ -1351,6 +1353,250 @@ proof fn lemma_fanned_up_to<B: BoundedContext, T>(
         let prefix = elements.take(at);
         assert(prefix.drop_last() =~= elements.take(at - 1));
         assert(prefix.last() == elements[at - 1]);
+    }
+}
+
+/// The links of one thing issued for each of `elements`, in their order: the fold of the links of
+/// what `item` gives of each (`Seq::fold_left`), each on the chain the one before it left; the
+/// first rejection rejects them all. The link of a command carried out at once is that command's
+/// whole chain, so this is a fold of chains, whatever each command leads to at once. What a row of
+/// `policies` does for each element of a list (`each`), whatever it issues for an element
+/// (`lemma_linked_each`).
+pub open spec fn linked_each<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    item: spec_fn(T) -> Then<B::Internal, B::External, B::Request>,
+) -> Result<Carried<B>, B::Rejection> {
+    elements.fold_left(
+        Ok(so_far),
+        |chain: Result<Carried<B>, B::Rejection>, element: T|
+            match chain {
+                Err(rejection) => Err(rejection),
+                Ok(chain) => link(chain, item(element)),
+            },
+    )
+}
+
+/// The links of one thing for each of `elements` (`elements.map_values(item)`, what the block
+/// writes for `each`) are their fold, one link for each element (`linked_each`).
+pub proof fn lemma_linked_each<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    item: spec_fn(T) -> Then<B::Internal, B::External, B::Request>,
+)
+    ensures
+        linked(so_far, elements.map_values(item)) == linked_each(so_far, elements, item),
+    decreases elements.len(),
+{
+    reveal_with_fuel(linked, 2);
+    if elements.len() == 0 {
+        assert(elements.map_values(item) =~= Seq::<
+            Then<B::Internal, B::External, B::Request>,
+        >::empty());
+    } else {
+        let rest = elements.drop_last();
+        lemma_linked_each::<B, T>(so_far, rest, item);
+        let one = seq![item(elements.last())];
+        assert(elements.map_values(item) =~= rest.map_values(item) + one);
+        lemma_linked_joined::<B>(so_far, rest.map_values(item), one);
+        assert(one.first() == item(elements.last()));
+        assert(one.drop_first() =~= Seq::<Then<B::Internal, B::External, B::Request>>::empty());
+    }
+}
+
+/// A link of a chain: where the policy of a command's event is written in two stretches, one
+/// after the other (`first + second`, as the block writes a row of fixed things and of things for
+/// each element of a list), the whole command is its own step, then the links of the first
+/// stretch, then those of the second on the chain the first leaves; a rejection in the first
+/// rejects the whole command, and a command its step rejects is rejected. It needs no guard: where
+/// the step rejects the command it asks nothing.
+///
+/// A proof of a row of `policies` written in stretches cuts it with this lemma, takes a fixed
+/// stretch apart with `reveal_with_fuel(linked, ..)` or one link at a time, and a stretch for each
+/// element of a list with `lemma_linked_each` and `lemma_linked_each_keeps`.
+pub proof fn lemma_carried_joined<B: Chained>(
+    context: B,
+    routed: RoutedOf<B>,
+    first: Seq<Then<B::Internal, B::External, B::Request>>,
+    second: Seq<Then<B::Internal, B::External, B::Request>>,
+)
+    requires
+        context.step(routed) matches Ok(done) ==> {
+            &&& done.1 is Some
+            &&& B::reaction(done.1->Some_0) == first + second
+        },
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok(done) => carried(context, routed) == match linked(begun::<B>(done), first) {
+                Err(rejection) => Err::<Carried<B>, B::Rejection>(rejection),
+                Ok(after) => linked(after, second),
+            },
+        },
+{
+    lemma_carried_reacts::<B>(context, routed);
+    if let Ok(done) = context.step(routed) {
+        lemma_linked_joined::<B>(begun(done), first, second);
+    }
+}
+
+/// What holds of the chain after the links of the first `at` elements, and holds before the first,
+/// holds after them all, and none of them is rejected: the induction over the elements a proof of
+/// `each` makes, made once, for a fold of whole chains (`linked_each`). `holds(chain, at)` says
+/// what holds once the links of the elements before `at` are carried out; the link of the element
+/// at `at` (`link`: for a command at once, its whole chain, `carried`), from a chain where it holds
+/// for `at`, is carried out and leaves a chain where it holds for `at + 1`. It speaks of the whole
+/// chain, its context, what happened, what is sent out and what is put off, so that a proof
+/// follows any of them.
+pub proof fn lemma_linked_each_keeps<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    item: spec_fn(T) -> Then<B::Internal, B::External, B::Request>,
+    holds: spec_fn(Carried<B>, int) -> bool,
+)
+    requires
+        holds(so_far, 0),
+        forall|chain: Carried<B>, at: int|
+            0 <= at < elements.len() && #[trigger] holds(chain, at) ==> (link(
+                chain,
+                item(elements[at]),
+            ) matches Ok(next) && holds(next, at + 1)),
+    ensures
+        linked_each(so_far, elements, item) matches Ok(done) && holds(done, elements.len() as int),
+{
+    lemma_linked_each_up_to::<B, T>(so_far, elements, item, holds, elements.len() as int);
+    assert(elements.take(elements.len() as int) =~= elements);
+}
+
+/// What holds of the chain after the links of the first `at` elements, and holds before the first,
+/// holds after them all wherever the fold is carried out: `lemma_linked_each_keeps` where a link
+/// may be rejected, for the first part of `Sound::command_keeps_sound`.
+pub proof fn lemma_linked_each_keeps_where_carried<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    item: spec_fn(T) -> Then<B::Internal, B::External, B::Request>,
+    holds: spec_fn(Carried<B>, int) -> bool,
+)
+    requires
+        holds(so_far, 0),
+        forall|chain: Carried<B>, at: int|
+            0 <= at < elements.len() && #[trigger] holds(chain, at) ==> (link(
+                chain,
+                item(elements[at]),
+            ) matches Ok(next) ==> holds(next, at + 1)),
+    ensures
+        linked_each(so_far, elements, item) matches Ok(done) ==> holds(done, elements.len() as int),
+{
+    lemma_linked_each_where_carried_up_to::<B, T>(
+        so_far,
+        elements,
+        item,
+        holds,
+        elements.len() as int,
+    );
+    assert(elements.take(elements.len() as int) =~= elements);
+}
+
+/// `lemma_linked_each_keeps` for the first `at` elements.
+proof fn lemma_linked_each_up_to<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    item: spec_fn(T) -> Then<B::Internal, B::External, B::Request>,
+    holds: spec_fn(Carried<B>, int) -> bool,
+    at: int,
+)
+    requires
+        0 <= at <= elements.len(),
+        holds(so_far, 0),
+        forall|chain: Carried<B>, at: int|
+            0 <= at < elements.len() && #[trigger] holds(chain, at) ==> (link(
+                chain,
+                item(elements[at]),
+            ) matches Ok(next) && holds(next, at + 1)),
+    ensures
+        linked_each(so_far, elements.take(at), item) matches Ok(done) && holds(done, at),
+    decreases at,
+{
+    if at == 0 {
+        assert(elements.take(0) =~= Seq::<T>::empty());
+    } else {
+        lemma_linked_each_up_to::<B, T>(so_far, elements, item, holds, at - 1);
+        let prefix = elements.take(at);
+        assert(prefix.drop_last() =~= elements.take(at - 1));
+        assert(prefix.last() == elements[at - 1]);
+    }
+}
+
+/// `lemma_linked_each_keeps_where_carried` for the first `at` elements.
+proof fn lemma_linked_each_where_carried_up_to<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    item: spec_fn(T) -> Then<B::Internal, B::External, B::Request>,
+    holds: spec_fn(Carried<B>, int) -> bool,
+    at: int,
+)
+    requires
+        0 <= at <= elements.len(),
+        holds(so_far, 0),
+        forall|chain: Carried<B>, at: int|
+            0 <= at < elements.len() && #[trigger] holds(chain, at) ==> (link(
+                chain,
+                item(elements[at]),
+            ) matches Ok(next) ==> holds(next, at + 1)),
+    ensures
+        linked_each(so_far, elements.take(at), item) matches Ok(done) ==> holds(done, at),
+    decreases at,
+{
+    if at == 0 {
+        assert(elements.take(0) =~= Seq::<T>::empty());
+    } else {
+        lemma_linked_each_where_carried_up_to::<B, T>(so_far, elements, item, holds, at - 1);
+        let prefix = elements.take(at);
+        assert(prefix.drop_last() =~= elements.take(at - 1));
+        assert(prefix.last() == elements[at - 1]);
+    }
+}
+
+/// What two stretches of things issued send out, one after the other, is what either sends: the
+/// block's proof that a row of `policies` written in stretches sends what `waiting` asks
+/// (`Chained::waiting_is_asked_for`) reads each stretch alone.
+pub broadcast proof fn lemma_sends_joined<B: BoundedContext>(
+    first: Seq<Then<B::Internal, B::External, B::Request>>,
+    second: Seq<Then<B::Internal, B::External, B::Request>>,
+    request: B::Request,
+)
+    ensures
+        #[trigger] sends::<B>(first + second, request) == (sends::<B>(first, request) || sends::<B>(
+            second,
+            request,
+        )),
+    decreases first.len(),
+{
+    if first.len() == 0 {
+        assert(first + second =~= second);
+    } else {
+        assert((first + second).first() == first.first());
+        assert((first + second).drop_first() =~= first.drop_first() + second);
+        lemma_sends_joined::<B>(first.drop_first(), second, request);
+    }
+}
+
+/// A request at any place of `thens` is sent out: what a proof reads of a request issued for an
+/// element of a list (`each`), at that element's place.
+pub proof fn lemma_sends_at<B: BoundedContext>(
+    thens: Seq<Then<B::Internal, B::External, B::Request>>,
+    at: int,
+)
+    requires
+        0 <= at < thens.len(),
+        thens[at] is Outside,
+    ensures
+        sends::<B>(thens, thens[at]->Outside_0),
+    decreases at,
+{
+    if at > 0 {
+        assert(thens.drop_first()[at - 1] == thens[at]);
+        lemma_sends_at::<B>(thens.drop_first(), at - 1);
     }
 }
 

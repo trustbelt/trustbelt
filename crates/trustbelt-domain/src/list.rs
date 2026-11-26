@@ -25,8 +25,8 @@
 //!
 //! Beside them, what no author writes and the blocks read: the elements in their order
 //! (`spec_elements`, a gap giving none) and what a closure gives of each (`spec_each`, and `each`
-//! as code), for a row of `policies` that issues a command for each element of a list its event
-//! carries (`now each`); and the two lemmas a proof of such a row reads the list by, one element
+//! as code), for a row of `policies` that issues something for each element of a list its event
+//! carries (`each`); and the two lemmas a proof of such a row reads the list by, one element
 //! at a time: `all` is every element satisfying its condition, with no gap
 //! (`lemma_all_is_every`), and a sum is the fold of the elements (`lemma_sum_is_fold`).
 //!
@@ -1503,9 +1503,8 @@ impl<T: Copy> List<T> {
         elements32
     }
 
-    /// What `by` gives of each element, first to last: the commands a row of `policies` issues
-    /// for each element of a list an event carries (`now each`), in the list's order. A gap gives
-    /// none.
+    /// What `by` gives of each element, first to last: what a row of `policies` issues for each
+    /// element of a list an event carries (`each`), in the list's order. A gap gives none.
     pub open spec fn spec_each<U>(self, by: spec_fn(T) -> U, limit: usize) -> Seq<U> {
         self.spec_elements(limit).map_values(by)
     }

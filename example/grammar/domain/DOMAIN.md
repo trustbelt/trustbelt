@@ -33,6 +33,7 @@ flowchart TB
     s_Booking -.->|"Wake on<br/>Hand over<br/>Tell expired"| out_Hire
     s_Booking -.->|"later: Settle"| s_Till
     s_Course ==>|"for each: Certify"| s_Member
+    s_Course -.->|"Print certificates"| out_Hire
 ```
 
 A solid arrow is a command an actor sends; a thick one, a command carried out at once in the same unit of work ("attempted" where its rejection leaves no trace and the rest goes on); a dotted one, a request to the outside or a command put off ("later").
@@ -63,6 +64,7 @@ What the hire asks of the outside, and the external commands that answer each (`
 | Wake on | Wake the booking on this day, to expire it if it still waits. | `BookingId`, `Day` | Expire |
 | Hand over | Hand the tool over to the member. | `BookingId` | nothing |
 | Tell expired | Tell the member the booking expired. | `BookingId` | nothing |
+| Print certificates | Print the certificates of the members who took the safety course. | `Attendees` | nothing |
 
 What each state waits for, and the requests that bring the answer (`waiting`). The actor of a command is told what the aggregate it was sent to then waits for, and every event that leaves an aggregate in such a state sends the requests of its row. Every state but the initial and the terminal ones is named here, with what it waits for or with nothing; an initial or a terminal state waits for nothing.
 
