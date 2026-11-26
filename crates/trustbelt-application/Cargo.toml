@@ -6,6 +6,8 @@ edition.workspace = true
 repository.workspace = true
 license.workspace = true
 readme = "README.md"
+# The tests carry commands out on the example domains of the repository, which are not published.
+exclude = ["tests/"]
 keywords = ["domain-driven-design", "cqrs", "outbox", "framework"]
 categories = ["development-tools"]
 publish = true
