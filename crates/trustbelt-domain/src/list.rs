@@ -23,6 +23,13 @@
 //! without some satisfies, and of the list with some replaced when what replaces an element
 //! satisfies it too (`lemma_replacing_keeps_all`, by hand).
 //!
+//! Beside them, what no author writes and the blocks read: the elements in their order
+//! (`spec_elements`, a gap giving none) and what a closure gives of each (`spec_each`, and `each`
+//! as code), for a row of `policies` that issues a command for each element of a list its event
+//! carries (`now each`); and the two lemmas a proof of such a row reads the list by, one element
+//! at a time: `all` is every element satisfying its condition, with no gap
+//! (`lemma_all_is_every`), and a sum is the fold of the elements (`lemma_sum_is_fold`).
+//!
 //! A list holds at most `CAPACITY` elements, each in a place of its own, so that it is copied as
 //! a number is and compared by Verus as a value; a domain's bound is at most that. Each formula is
 //! written out over the `CAPACITY` places, not by recursion and not through an array, so that
@@ -261,6 +268,141 @@ fn replace_in<T: Copy, F: Fn(T) -> bool, G: Fn(T) -> T>(
             place
         },
         None => place,
+    }
+}
+
+/// The elements of a list so far with a place read: its element pushed at the end, or nothing at
+/// a gap.
+pub open spec fn placed_after<T>(before: Seq<T>, place: Option<T>) -> Seq<T> {
+    match place {
+        Some(element) => before.push(element),
+        None => before,
+    }
+}
+
+/// What `make` gives of the element of a place, after what it gave of the places before, as code;
+/// nothing at a gap.
+fn give_in<T: Copy, U, F: Fn(T) -> U>(
+    given: &mut Vec<U>,
+    place: Option<T>,
+    make: &F,
+    Ghost(by): Ghost<spec_fn(T) -> U>,
+    Ghost(before): Ghost<Seq<T>>,
+)
+    requires
+        forall|element: T| #[trigger] make.requires((element,)),
+        forall|element: T, made: U| make.ensures((element,), made) ==> made == by(element),
+        old(given)@ == before.map_values(by),
+    ensures
+        final(given)@ == (placed_after(before, place)).map_values(by),
+{
+    match place {
+        Some(element) => {
+            let made = make(element);
+            given.push(made);
+            assert(given@ =~= (placed_after(before, place)).map_values(by));
+        },
+        None => {
+            assert(placed_after(before, place) =~= before);
+        },
+    }
+}
+
+/// The fold of the elements so far with a place read: its element added by `add`, nothing at a
+/// gap, as a sum adds it (`added_in`).
+proof fn lemma_fold_placed<A, T>(
+    before: Seq<T>,
+    place: Option<T>,
+    start: A,
+    add: spec_fn(A, T) -> A,
+)
+    ensures
+        (placed_after(before, place)).fold_left(start, add) == added_in(
+            before.fold_left(start, add),
+            place,
+            add,
+        ),
+{
+    let after = placed_after(before, place);
+    match place {
+        Some(element) => {
+            assert(after.drop_last() =~= before);
+            assert(after.last() == element);
+        },
+        None => {
+            assert(after =~= before);
+        },
+    }
+}
+
+/// Whether each of `elements` satisfies `holds`: opaque, so that a walk of the places carries it
+/// from one place to the next without Verus reading every element at each.
+#[verifier::opaque]
+spec fn every_element<T>(elements: Seq<T>, holds: spec_fn(T) -> bool) -> bool {
+    forall|i: int| 0 <= i < elements.len() ==> holds(#[trigger] elements[i])
+}
+
+/// What `all` says of the places before `at`, with the place at `at` read: the elements read so
+/// far are as many as the places, and each satisfies `holds`, exactly where every place so far
+/// holds an element that does. A gap leaves the elements one short of the places for good.
+proof fn lemma_all_placed<T>(
+    before: Seq<T>,
+    so_far: bool,
+    place: Option<T>,
+    at: nat,
+    count: nat,
+    holds: spec_fn(T) -> bool,
+)
+    requires
+        before.len() <= at,
+        before.len() <= count,
+        so_far == (before.len() == (if at <= count {
+            at
+        } else {
+            count
+        }) && every_element(before, holds)),
+    ensures
+        ({
+            let after = if count <= at {
+                before
+            } else {
+                placed_after(before, place)
+            };
+            &&& after.len() <= at + 1
+            &&& after.len() <= count
+            &&& (so_far && (count <= at || holds_in(place, holds))) == (after.len() == (if at + 1
+                <= count {
+                at + 1
+            } else {
+                count
+            }) && every_element(after, holds))
+        }),
+{
+    reveal(every_element);
+    if count > at {
+        let after = placed_after(before, place);
+        if let Some(element) = place {
+            assert(after.len() == before.len() + 1);
+            assert(after[before.len() as int] == element);
+            let every_before = forall|i: int| 0 <= i < before.len() ==> holds(#[trigger] before[i]);
+            let every_after = forall|i: int| 0 <= i < after.len() ==> holds(#[trigger] after[i]);
+            if every_after {
+                assert forall|i: int| 0 <= i < before.len() implies holds(#[trigger] before[i]) by {
+                    assert(after[i] == before[i]);
+                }
+                assert(holds(after[before.len() as int]));
+            }
+            if every_before && holds(element) {
+                assert forall|i: int| 0 <= i < after.len() implies holds(#[trigger] after[i]) by {
+                    if i < before.len() {
+                        assert(after[i] == before[i]);
+                    }
+                }
+            }
+            assert(every_after == (every_before && holds(element)));
+        } else {
+            assert(after =~= before);
+        }
     }
 }
 
@@ -1192,6 +1334,1115 @@ impl<T: Copy> List<T> {
         } else {
             add_in(sum31, self.at31, &add, Ghost(added))
         }
+    }
+
+    /// The elements the list holds, first to last, as a domain whose bound is `limit` reads them:
+    /// each place up to the count in turn, and nothing for a gap, as a sum adds nothing for one.
+    pub open spec fn spec_elements(self, limit: usize) -> Seq<T> {
+        let elements0 = Seq::<T>::empty();
+        let elements1 = if self.spec_count(limit) <= 0 {
+            elements0
+        } else {
+            placed_after(elements0, self.at0)
+        };
+        let elements2 = if self.spec_count(limit) <= 1 {
+            elements1
+        } else {
+            placed_after(elements1, self.at1)
+        };
+        let elements3 = if self.spec_count(limit) <= 2 {
+            elements2
+        } else {
+            placed_after(elements2, self.at2)
+        };
+        let elements4 = if self.spec_count(limit) <= 3 {
+            elements3
+        } else {
+            placed_after(elements3, self.at3)
+        };
+        let elements5 = if self.spec_count(limit) <= 4 {
+            elements4
+        } else {
+            placed_after(elements4, self.at4)
+        };
+        let elements6 = if self.spec_count(limit) <= 5 {
+            elements5
+        } else {
+            placed_after(elements5, self.at5)
+        };
+        let elements7 = if self.spec_count(limit) <= 6 {
+            elements6
+        } else {
+            placed_after(elements6, self.at6)
+        };
+        let elements8 = if self.spec_count(limit) <= 7 {
+            elements7
+        } else {
+            placed_after(elements7, self.at7)
+        };
+        let elements9 = if self.spec_count(limit) <= 8 {
+            elements8
+        } else {
+            placed_after(elements8, self.at8)
+        };
+        let elements10 = if self.spec_count(limit) <= 9 {
+            elements9
+        } else {
+            placed_after(elements9, self.at9)
+        };
+        let elements11 = if self.spec_count(limit) <= 10 {
+            elements10
+        } else {
+            placed_after(elements10, self.at10)
+        };
+        let elements12 = if self.spec_count(limit) <= 11 {
+            elements11
+        } else {
+            placed_after(elements11, self.at11)
+        };
+        let elements13 = if self.spec_count(limit) <= 12 {
+            elements12
+        } else {
+            placed_after(elements12, self.at12)
+        };
+        let elements14 = if self.spec_count(limit) <= 13 {
+            elements13
+        } else {
+            placed_after(elements13, self.at13)
+        };
+        let elements15 = if self.spec_count(limit) <= 14 {
+            elements14
+        } else {
+            placed_after(elements14, self.at14)
+        };
+        let elements16 = if self.spec_count(limit) <= 15 {
+            elements15
+        } else {
+            placed_after(elements15, self.at15)
+        };
+        let elements17 = if self.spec_count(limit) <= 16 {
+            elements16
+        } else {
+            placed_after(elements16, self.at16)
+        };
+        let elements18 = if self.spec_count(limit) <= 17 {
+            elements17
+        } else {
+            placed_after(elements17, self.at17)
+        };
+        let elements19 = if self.spec_count(limit) <= 18 {
+            elements18
+        } else {
+            placed_after(elements18, self.at18)
+        };
+        let elements20 = if self.spec_count(limit) <= 19 {
+            elements19
+        } else {
+            placed_after(elements19, self.at19)
+        };
+        let elements21 = if self.spec_count(limit) <= 20 {
+            elements20
+        } else {
+            placed_after(elements20, self.at20)
+        };
+        let elements22 = if self.spec_count(limit) <= 21 {
+            elements21
+        } else {
+            placed_after(elements21, self.at21)
+        };
+        let elements23 = if self.spec_count(limit) <= 22 {
+            elements22
+        } else {
+            placed_after(elements22, self.at22)
+        };
+        let elements24 = if self.spec_count(limit) <= 23 {
+            elements23
+        } else {
+            placed_after(elements23, self.at23)
+        };
+        let elements25 = if self.spec_count(limit) <= 24 {
+            elements24
+        } else {
+            placed_after(elements24, self.at24)
+        };
+        let elements26 = if self.spec_count(limit) <= 25 {
+            elements25
+        } else {
+            placed_after(elements25, self.at25)
+        };
+        let elements27 = if self.spec_count(limit) <= 26 {
+            elements26
+        } else {
+            placed_after(elements26, self.at26)
+        };
+        let elements28 = if self.spec_count(limit) <= 27 {
+            elements27
+        } else {
+            placed_after(elements27, self.at27)
+        };
+        let elements29 = if self.spec_count(limit) <= 28 {
+            elements28
+        } else {
+            placed_after(elements28, self.at28)
+        };
+        let elements30 = if self.spec_count(limit) <= 29 {
+            elements29
+        } else {
+            placed_after(elements29, self.at29)
+        };
+        let elements31 = if self.spec_count(limit) <= 30 {
+            elements30
+        } else {
+            placed_after(elements30, self.at30)
+        };
+        let elements32 = if self.spec_count(limit) <= 31 {
+            elements31
+        } else {
+            placed_after(elements31, self.at31)
+        };
+        elements32
+    }
+
+    /// What `by` gives of each element, first to last: the commands a row of `policies` issues
+    /// for each element of a list an event carries (`now each`), in the list's order. A gap gives
+    /// none.
+    pub open spec fn spec_each<U>(self, by: spec_fn(T) -> U, limit: usize) -> Seq<U> {
+        self.spec_elements(limit).map_values(by)
+    }
+
+    /// What `make` gives of each element, first to last, as code: `make` is the closure as code and
+    /// `by` as a formula, which the caller proves they agree.
+    pub fn each<U, F: Fn(T) -> U>(
+        self,
+        make: F,
+        Ghost(by): Ghost<spec_fn(T) -> U>,
+        limit: usize,
+    ) -> (each: Vec<U>)
+        requires
+            forall|element: T| #[trigger] make.requires((element,)),
+            forall|element: T, made: U| make.ensures((element,), made) ==> made == by(element),
+        ensures
+            each@ == self.spec_each(by, limit),
+    {
+        let count = self.counted(limit);
+        let mut each: Vec<U> = Vec::new();
+        let ghost elements0 = Seq::<T>::empty();
+        assert(each@ =~= elements0.map_values(by));
+        if count > 0 {
+            give_in(&mut each, self.at0, &make, Ghost(by), Ghost(elements0));
+        }
+        let ghost elements1 = if self.spec_count(limit) <= 0 {
+            elements0
+        } else {
+            placed_after(elements0, self.at0)
+        };
+        if count > 1 {
+            give_in(&mut each, self.at1, &make, Ghost(by), Ghost(elements1));
+        }
+        let ghost elements2 = if self.spec_count(limit) <= 1 {
+            elements1
+        } else {
+            placed_after(elements1, self.at1)
+        };
+        if count > 2 {
+            give_in(&mut each, self.at2, &make, Ghost(by), Ghost(elements2));
+        }
+        let ghost elements3 = if self.spec_count(limit) <= 2 {
+            elements2
+        } else {
+            placed_after(elements2, self.at2)
+        };
+        if count > 3 {
+            give_in(&mut each, self.at3, &make, Ghost(by), Ghost(elements3));
+        }
+        let ghost elements4 = if self.spec_count(limit) <= 3 {
+            elements3
+        } else {
+            placed_after(elements3, self.at3)
+        };
+        if count > 4 {
+            give_in(&mut each, self.at4, &make, Ghost(by), Ghost(elements4));
+        }
+        let ghost elements5 = if self.spec_count(limit) <= 4 {
+            elements4
+        } else {
+            placed_after(elements4, self.at4)
+        };
+        if count > 5 {
+            give_in(&mut each, self.at5, &make, Ghost(by), Ghost(elements5));
+        }
+        let ghost elements6 = if self.spec_count(limit) <= 5 {
+            elements5
+        } else {
+            placed_after(elements5, self.at5)
+        };
+        if count > 6 {
+            give_in(&mut each, self.at6, &make, Ghost(by), Ghost(elements6));
+        }
+        let ghost elements7 = if self.spec_count(limit) <= 6 {
+            elements6
+        } else {
+            placed_after(elements6, self.at6)
+        };
+        if count > 7 {
+            give_in(&mut each, self.at7, &make, Ghost(by), Ghost(elements7));
+        }
+        let ghost elements8 = if self.spec_count(limit) <= 7 {
+            elements7
+        } else {
+            placed_after(elements7, self.at7)
+        };
+        if count > 8 {
+            give_in(&mut each, self.at8, &make, Ghost(by), Ghost(elements8));
+        }
+        let ghost elements9 = if self.spec_count(limit) <= 8 {
+            elements8
+        } else {
+            placed_after(elements8, self.at8)
+        };
+        if count > 9 {
+            give_in(&mut each, self.at9, &make, Ghost(by), Ghost(elements9));
+        }
+        let ghost elements10 = if self.spec_count(limit) <= 9 {
+            elements9
+        } else {
+            placed_after(elements9, self.at9)
+        };
+        if count > 10 {
+            give_in(&mut each, self.at10, &make, Ghost(by), Ghost(elements10));
+        }
+        let ghost elements11 = if self.spec_count(limit) <= 10 {
+            elements10
+        } else {
+            placed_after(elements10, self.at10)
+        };
+        if count > 11 {
+            give_in(&mut each, self.at11, &make, Ghost(by), Ghost(elements11));
+        }
+        let ghost elements12 = if self.spec_count(limit) <= 11 {
+            elements11
+        } else {
+            placed_after(elements11, self.at11)
+        };
+        if count > 12 {
+            give_in(&mut each, self.at12, &make, Ghost(by), Ghost(elements12));
+        }
+        let ghost elements13 = if self.spec_count(limit) <= 12 {
+            elements12
+        } else {
+            placed_after(elements12, self.at12)
+        };
+        if count > 13 {
+            give_in(&mut each, self.at13, &make, Ghost(by), Ghost(elements13));
+        }
+        let ghost elements14 = if self.spec_count(limit) <= 13 {
+            elements13
+        } else {
+            placed_after(elements13, self.at13)
+        };
+        if count > 14 {
+            give_in(&mut each, self.at14, &make, Ghost(by), Ghost(elements14));
+        }
+        let ghost elements15 = if self.spec_count(limit) <= 14 {
+            elements14
+        } else {
+            placed_after(elements14, self.at14)
+        };
+        if count > 15 {
+            give_in(&mut each, self.at15, &make, Ghost(by), Ghost(elements15));
+        }
+        let ghost elements16 = if self.spec_count(limit) <= 15 {
+            elements15
+        } else {
+            placed_after(elements15, self.at15)
+        };
+        if count > 16 {
+            give_in(&mut each, self.at16, &make, Ghost(by), Ghost(elements16));
+        }
+        let ghost elements17 = if self.spec_count(limit) <= 16 {
+            elements16
+        } else {
+            placed_after(elements16, self.at16)
+        };
+        if count > 17 {
+            give_in(&mut each, self.at17, &make, Ghost(by), Ghost(elements17));
+        }
+        let ghost elements18 = if self.spec_count(limit) <= 17 {
+            elements17
+        } else {
+            placed_after(elements17, self.at17)
+        };
+        if count > 18 {
+            give_in(&mut each, self.at18, &make, Ghost(by), Ghost(elements18));
+        }
+        let ghost elements19 = if self.spec_count(limit) <= 18 {
+            elements18
+        } else {
+            placed_after(elements18, self.at18)
+        };
+        if count > 19 {
+            give_in(&mut each, self.at19, &make, Ghost(by), Ghost(elements19));
+        }
+        let ghost elements20 = if self.spec_count(limit) <= 19 {
+            elements19
+        } else {
+            placed_after(elements19, self.at19)
+        };
+        if count > 20 {
+            give_in(&mut each, self.at20, &make, Ghost(by), Ghost(elements20));
+        }
+        let ghost elements21 = if self.spec_count(limit) <= 20 {
+            elements20
+        } else {
+            placed_after(elements20, self.at20)
+        };
+        if count > 21 {
+            give_in(&mut each, self.at21, &make, Ghost(by), Ghost(elements21));
+        }
+        let ghost elements22 = if self.spec_count(limit) <= 21 {
+            elements21
+        } else {
+            placed_after(elements21, self.at21)
+        };
+        if count > 22 {
+            give_in(&mut each, self.at22, &make, Ghost(by), Ghost(elements22));
+        }
+        let ghost elements23 = if self.spec_count(limit) <= 22 {
+            elements22
+        } else {
+            placed_after(elements22, self.at22)
+        };
+        if count > 23 {
+            give_in(&mut each, self.at23, &make, Ghost(by), Ghost(elements23));
+        }
+        let ghost elements24 = if self.spec_count(limit) <= 23 {
+            elements23
+        } else {
+            placed_after(elements23, self.at23)
+        };
+        if count > 24 {
+            give_in(&mut each, self.at24, &make, Ghost(by), Ghost(elements24));
+        }
+        let ghost elements25 = if self.spec_count(limit) <= 24 {
+            elements24
+        } else {
+            placed_after(elements24, self.at24)
+        };
+        if count > 25 {
+            give_in(&mut each, self.at25, &make, Ghost(by), Ghost(elements25));
+        }
+        let ghost elements26 = if self.spec_count(limit) <= 25 {
+            elements25
+        } else {
+            placed_after(elements25, self.at25)
+        };
+        if count > 26 {
+            give_in(&mut each, self.at26, &make, Ghost(by), Ghost(elements26));
+        }
+        let ghost elements27 = if self.spec_count(limit) <= 26 {
+            elements26
+        } else {
+            placed_after(elements26, self.at26)
+        };
+        if count > 27 {
+            give_in(&mut each, self.at27, &make, Ghost(by), Ghost(elements27));
+        }
+        let ghost elements28 = if self.spec_count(limit) <= 27 {
+            elements27
+        } else {
+            placed_after(elements27, self.at27)
+        };
+        if count > 28 {
+            give_in(&mut each, self.at28, &make, Ghost(by), Ghost(elements28));
+        }
+        let ghost elements29 = if self.spec_count(limit) <= 28 {
+            elements28
+        } else {
+            placed_after(elements28, self.at28)
+        };
+        if count > 29 {
+            give_in(&mut each, self.at29, &make, Ghost(by), Ghost(elements29));
+        }
+        let ghost elements30 = if self.spec_count(limit) <= 29 {
+            elements29
+        } else {
+            placed_after(elements29, self.at29)
+        };
+        if count > 30 {
+            give_in(&mut each, self.at30, &make, Ghost(by), Ghost(elements30));
+        }
+        let ghost elements31 = if self.spec_count(limit) <= 30 {
+            elements30
+        } else {
+            placed_after(elements30, self.at30)
+        };
+        if count > 31 {
+            give_in(&mut each, self.at31, &make, Ghost(by), Ghost(elements31));
+        }
+        let ghost elements32 = if self.spec_count(limit) <= 31 {
+            elements31
+        } else {
+            placed_after(elements31, self.at31)
+        };
+        assert(elements32 == self.spec_elements(limit));
+        each
+    }
+
+    /// The elements summed from `start` are their fold, first to last (`Seq::fold_left`): what a
+    /// proof that walks the elements one at a time, as a fan of commands does, reads a sum by.
+    pub proof fn lemma_sum_is_fold<A>(self, start: A, add: spec_fn(A, T) -> A, limit: usize)
+        ensures
+            self.spec_sum(start, add, limit) == self.spec_elements(limit).fold_left(start, add),
+    {
+        let elements0 = Seq::<T>::empty();
+        let sum0 = start;
+        assert(elements0.fold_left(start, add) == sum0);
+        lemma_fold_placed(elements0, self.at0, start, add);
+        let elements1 = if self.spec_count(limit) <= 0 {
+            elements0
+        } else {
+            placed_after(elements0, self.at0)
+        };
+        let sum1 = if self.spec_count(limit) <= 0 {
+            sum0
+        } else {
+            added_in(sum0, self.at0, add)
+        };
+        assert(elements1.fold_left(start, add) == sum1);
+        lemma_fold_placed(elements1, self.at1, start, add);
+        let elements2 = if self.spec_count(limit) <= 1 {
+            elements1
+        } else {
+            placed_after(elements1, self.at1)
+        };
+        let sum2 = if self.spec_count(limit) <= 1 {
+            sum1
+        } else {
+            added_in(sum1, self.at1, add)
+        };
+        assert(elements2.fold_left(start, add) == sum2);
+        lemma_fold_placed(elements2, self.at2, start, add);
+        let elements3 = if self.spec_count(limit) <= 2 {
+            elements2
+        } else {
+            placed_after(elements2, self.at2)
+        };
+        let sum3 = if self.spec_count(limit) <= 2 {
+            sum2
+        } else {
+            added_in(sum2, self.at2, add)
+        };
+        assert(elements3.fold_left(start, add) == sum3);
+        lemma_fold_placed(elements3, self.at3, start, add);
+        let elements4 = if self.spec_count(limit) <= 3 {
+            elements3
+        } else {
+            placed_after(elements3, self.at3)
+        };
+        let sum4 = if self.spec_count(limit) <= 3 {
+            sum3
+        } else {
+            added_in(sum3, self.at3, add)
+        };
+        assert(elements4.fold_left(start, add) == sum4);
+        lemma_fold_placed(elements4, self.at4, start, add);
+        let elements5 = if self.spec_count(limit) <= 4 {
+            elements4
+        } else {
+            placed_after(elements4, self.at4)
+        };
+        let sum5 = if self.spec_count(limit) <= 4 {
+            sum4
+        } else {
+            added_in(sum4, self.at4, add)
+        };
+        assert(elements5.fold_left(start, add) == sum5);
+        lemma_fold_placed(elements5, self.at5, start, add);
+        let elements6 = if self.spec_count(limit) <= 5 {
+            elements5
+        } else {
+            placed_after(elements5, self.at5)
+        };
+        let sum6 = if self.spec_count(limit) <= 5 {
+            sum5
+        } else {
+            added_in(sum5, self.at5, add)
+        };
+        assert(elements6.fold_left(start, add) == sum6);
+        lemma_fold_placed(elements6, self.at6, start, add);
+        let elements7 = if self.spec_count(limit) <= 6 {
+            elements6
+        } else {
+            placed_after(elements6, self.at6)
+        };
+        let sum7 = if self.spec_count(limit) <= 6 {
+            sum6
+        } else {
+            added_in(sum6, self.at6, add)
+        };
+        assert(elements7.fold_left(start, add) == sum7);
+        lemma_fold_placed(elements7, self.at7, start, add);
+        let elements8 = if self.spec_count(limit) <= 7 {
+            elements7
+        } else {
+            placed_after(elements7, self.at7)
+        };
+        let sum8 = if self.spec_count(limit) <= 7 {
+            sum7
+        } else {
+            added_in(sum7, self.at7, add)
+        };
+        assert(elements8.fold_left(start, add) == sum8);
+        lemma_fold_placed(elements8, self.at8, start, add);
+        let elements9 = if self.spec_count(limit) <= 8 {
+            elements8
+        } else {
+            placed_after(elements8, self.at8)
+        };
+        let sum9 = if self.spec_count(limit) <= 8 {
+            sum8
+        } else {
+            added_in(sum8, self.at8, add)
+        };
+        assert(elements9.fold_left(start, add) == sum9);
+        lemma_fold_placed(elements9, self.at9, start, add);
+        let elements10 = if self.spec_count(limit) <= 9 {
+            elements9
+        } else {
+            placed_after(elements9, self.at9)
+        };
+        let sum10 = if self.spec_count(limit) <= 9 {
+            sum9
+        } else {
+            added_in(sum9, self.at9, add)
+        };
+        assert(elements10.fold_left(start, add) == sum10);
+        lemma_fold_placed(elements10, self.at10, start, add);
+        let elements11 = if self.spec_count(limit) <= 10 {
+            elements10
+        } else {
+            placed_after(elements10, self.at10)
+        };
+        let sum11 = if self.spec_count(limit) <= 10 {
+            sum10
+        } else {
+            added_in(sum10, self.at10, add)
+        };
+        assert(elements11.fold_left(start, add) == sum11);
+        lemma_fold_placed(elements11, self.at11, start, add);
+        let elements12 = if self.spec_count(limit) <= 11 {
+            elements11
+        } else {
+            placed_after(elements11, self.at11)
+        };
+        let sum12 = if self.spec_count(limit) <= 11 {
+            sum11
+        } else {
+            added_in(sum11, self.at11, add)
+        };
+        assert(elements12.fold_left(start, add) == sum12);
+        lemma_fold_placed(elements12, self.at12, start, add);
+        let elements13 = if self.spec_count(limit) <= 12 {
+            elements12
+        } else {
+            placed_after(elements12, self.at12)
+        };
+        let sum13 = if self.spec_count(limit) <= 12 {
+            sum12
+        } else {
+            added_in(sum12, self.at12, add)
+        };
+        assert(elements13.fold_left(start, add) == sum13);
+        lemma_fold_placed(elements13, self.at13, start, add);
+        let elements14 = if self.spec_count(limit) <= 13 {
+            elements13
+        } else {
+            placed_after(elements13, self.at13)
+        };
+        let sum14 = if self.spec_count(limit) <= 13 {
+            sum13
+        } else {
+            added_in(sum13, self.at13, add)
+        };
+        assert(elements14.fold_left(start, add) == sum14);
+        lemma_fold_placed(elements14, self.at14, start, add);
+        let elements15 = if self.spec_count(limit) <= 14 {
+            elements14
+        } else {
+            placed_after(elements14, self.at14)
+        };
+        let sum15 = if self.spec_count(limit) <= 14 {
+            sum14
+        } else {
+            added_in(sum14, self.at14, add)
+        };
+        assert(elements15.fold_left(start, add) == sum15);
+        lemma_fold_placed(elements15, self.at15, start, add);
+        let elements16 = if self.spec_count(limit) <= 15 {
+            elements15
+        } else {
+            placed_after(elements15, self.at15)
+        };
+        let sum16 = if self.spec_count(limit) <= 15 {
+            sum15
+        } else {
+            added_in(sum15, self.at15, add)
+        };
+        assert(elements16.fold_left(start, add) == sum16);
+        lemma_fold_placed(elements16, self.at16, start, add);
+        let elements17 = if self.spec_count(limit) <= 16 {
+            elements16
+        } else {
+            placed_after(elements16, self.at16)
+        };
+        let sum17 = if self.spec_count(limit) <= 16 {
+            sum16
+        } else {
+            added_in(sum16, self.at16, add)
+        };
+        assert(elements17.fold_left(start, add) == sum17);
+        lemma_fold_placed(elements17, self.at17, start, add);
+        let elements18 = if self.spec_count(limit) <= 17 {
+            elements17
+        } else {
+            placed_after(elements17, self.at17)
+        };
+        let sum18 = if self.spec_count(limit) <= 17 {
+            sum17
+        } else {
+            added_in(sum17, self.at17, add)
+        };
+        assert(elements18.fold_left(start, add) == sum18);
+        lemma_fold_placed(elements18, self.at18, start, add);
+        let elements19 = if self.spec_count(limit) <= 18 {
+            elements18
+        } else {
+            placed_after(elements18, self.at18)
+        };
+        let sum19 = if self.spec_count(limit) <= 18 {
+            sum18
+        } else {
+            added_in(sum18, self.at18, add)
+        };
+        assert(elements19.fold_left(start, add) == sum19);
+        lemma_fold_placed(elements19, self.at19, start, add);
+        let elements20 = if self.spec_count(limit) <= 19 {
+            elements19
+        } else {
+            placed_after(elements19, self.at19)
+        };
+        let sum20 = if self.spec_count(limit) <= 19 {
+            sum19
+        } else {
+            added_in(sum19, self.at19, add)
+        };
+        assert(elements20.fold_left(start, add) == sum20);
+        lemma_fold_placed(elements20, self.at20, start, add);
+        let elements21 = if self.spec_count(limit) <= 20 {
+            elements20
+        } else {
+            placed_after(elements20, self.at20)
+        };
+        let sum21 = if self.spec_count(limit) <= 20 {
+            sum20
+        } else {
+            added_in(sum20, self.at20, add)
+        };
+        assert(elements21.fold_left(start, add) == sum21);
+        lemma_fold_placed(elements21, self.at21, start, add);
+        let elements22 = if self.spec_count(limit) <= 21 {
+            elements21
+        } else {
+            placed_after(elements21, self.at21)
+        };
+        let sum22 = if self.spec_count(limit) <= 21 {
+            sum21
+        } else {
+            added_in(sum21, self.at21, add)
+        };
+        assert(elements22.fold_left(start, add) == sum22);
+        lemma_fold_placed(elements22, self.at22, start, add);
+        let elements23 = if self.spec_count(limit) <= 22 {
+            elements22
+        } else {
+            placed_after(elements22, self.at22)
+        };
+        let sum23 = if self.spec_count(limit) <= 22 {
+            sum22
+        } else {
+            added_in(sum22, self.at22, add)
+        };
+        assert(elements23.fold_left(start, add) == sum23);
+        lemma_fold_placed(elements23, self.at23, start, add);
+        let elements24 = if self.spec_count(limit) <= 23 {
+            elements23
+        } else {
+            placed_after(elements23, self.at23)
+        };
+        let sum24 = if self.spec_count(limit) <= 23 {
+            sum23
+        } else {
+            added_in(sum23, self.at23, add)
+        };
+        assert(elements24.fold_left(start, add) == sum24);
+        lemma_fold_placed(elements24, self.at24, start, add);
+        let elements25 = if self.spec_count(limit) <= 24 {
+            elements24
+        } else {
+            placed_after(elements24, self.at24)
+        };
+        let sum25 = if self.spec_count(limit) <= 24 {
+            sum24
+        } else {
+            added_in(sum24, self.at24, add)
+        };
+        assert(elements25.fold_left(start, add) == sum25);
+        lemma_fold_placed(elements25, self.at25, start, add);
+        let elements26 = if self.spec_count(limit) <= 25 {
+            elements25
+        } else {
+            placed_after(elements25, self.at25)
+        };
+        let sum26 = if self.spec_count(limit) <= 25 {
+            sum25
+        } else {
+            added_in(sum25, self.at25, add)
+        };
+        assert(elements26.fold_left(start, add) == sum26);
+        lemma_fold_placed(elements26, self.at26, start, add);
+        let elements27 = if self.spec_count(limit) <= 26 {
+            elements26
+        } else {
+            placed_after(elements26, self.at26)
+        };
+        let sum27 = if self.spec_count(limit) <= 26 {
+            sum26
+        } else {
+            added_in(sum26, self.at26, add)
+        };
+        assert(elements27.fold_left(start, add) == sum27);
+        lemma_fold_placed(elements27, self.at27, start, add);
+        let elements28 = if self.spec_count(limit) <= 27 {
+            elements27
+        } else {
+            placed_after(elements27, self.at27)
+        };
+        let sum28 = if self.spec_count(limit) <= 27 {
+            sum27
+        } else {
+            added_in(sum27, self.at27, add)
+        };
+        assert(elements28.fold_left(start, add) == sum28);
+        lemma_fold_placed(elements28, self.at28, start, add);
+        let elements29 = if self.spec_count(limit) <= 28 {
+            elements28
+        } else {
+            placed_after(elements28, self.at28)
+        };
+        let sum29 = if self.spec_count(limit) <= 28 {
+            sum28
+        } else {
+            added_in(sum28, self.at28, add)
+        };
+        assert(elements29.fold_left(start, add) == sum29);
+        lemma_fold_placed(elements29, self.at29, start, add);
+        let elements30 = if self.spec_count(limit) <= 29 {
+            elements29
+        } else {
+            placed_after(elements29, self.at29)
+        };
+        let sum30 = if self.spec_count(limit) <= 29 {
+            sum29
+        } else {
+            added_in(sum29, self.at29, add)
+        };
+        assert(elements30.fold_left(start, add) == sum30);
+        lemma_fold_placed(elements30, self.at30, start, add);
+        let elements31 = if self.spec_count(limit) <= 30 {
+            elements30
+        } else {
+            placed_after(elements30, self.at30)
+        };
+        let sum31 = if self.spec_count(limit) <= 30 {
+            sum30
+        } else {
+            added_in(sum30, self.at30, add)
+        };
+        assert(elements31.fold_left(start, add) == sum31);
+        lemma_fold_placed(elements31, self.at31, start, add);
+        let elements32 = if self.spec_count(limit) <= 31 {
+            elements31
+        } else {
+            placed_after(elements31, self.at31)
+        };
+        let sum32 = if self.spec_count(limit) <= 31 {
+            sum31
+        } else {
+            added_in(sum31, self.at31, add)
+        };
+        assert(elements32.fold_left(start, add) == sum32);
+        assert(elements32 == self.spec_elements(limit));
+        assert(sum32 == self.spec_sum(start, add, limit));
+    }
+
+    /// Every element satisfies `holds` exactly when the list has no gap below its count and each
+    /// of its elements, first to last, satisfies it: what a proof that walks the elements one at a
+    /// time reads `all` by, and gives `all` back by.
+    pub proof fn lemma_all_is_every(self, holds: spec_fn(T) -> bool, limit: usize)
+        ensures
+            self.spec_all(holds, limit) == (self.spec_elements(limit).len() == self.spec_count(
+                limit,
+            ) && forall|at: int|
+                0 <= at < self.spec_elements(limit).len() ==> holds(
+                    #[trigger] self.spec_elements(limit)[at],
+                )),
+    {
+        self.lemma_all_is_every_element(holds, limit);
+        reveal(every_element);
+    }
+
+    /// `lemma_all_is_every`, with what each element satisfies said by `every_element`, which a
+    /// walk of the places carries from one to the next.
+    proof fn lemma_all_is_every_element(self, holds: spec_fn(T) -> bool, limit: usize)
+        ensures
+            self.spec_all(holds, limit) == (self.spec_elements(limit).len() == self.spec_count(
+                limit,
+            ) && every_element(self.spec_elements(limit), holds)),
+    {
+        assert(every_element(Seq::<T>::empty(), holds)) by {
+            reveal(every_element);
+        }
+        self.lemma_at_most(limit);
+        let elements0 = Seq::<T>::empty();
+        let all0 = true;
+        lemma_all_placed(elements0, all0, self.at0, 0, self.spec_count(limit), holds);
+        let elements1 = if self.spec_count(limit) <= 0 {
+            elements0
+        } else {
+            placed_after(elements0, self.at0)
+        };
+        let all1 = (self.spec_count(limit) <= 0 || holds_in(self.at0, holds));
+        lemma_all_placed(elements1, all1, self.at1, 1, self.spec_count(limit), holds);
+        let elements2 = if self.spec_count(limit) <= 1 {
+            elements1
+        } else {
+            placed_after(elements1, self.at1)
+        };
+        let all2 = all1 && (self.spec_count(limit) <= 1 || holds_in(self.at1, holds));
+        lemma_all_placed(elements2, all2, self.at2, 2, self.spec_count(limit), holds);
+        let elements3 = if self.spec_count(limit) <= 2 {
+            elements2
+        } else {
+            placed_after(elements2, self.at2)
+        };
+        let all3 = all2 && (self.spec_count(limit) <= 2 || holds_in(self.at2, holds));
+        lemma_all_placed(elements3, all3, self.at3, 3, self.spec_count(limit), holds);
+        let elements4 = if self.spec_count(limit) <= 3 {
+            elements3
+        } else {
+            placed_after(elements3, self.at3)
+        };
+        let all4 = all3 && (self.spec_count(limit) <= 3 || holds_in(self.at3, holds));
+        lemma_all_placed(elements4, all4, self.at4, 4, self.spec_count(limit), holds);
+        let elements5 = if self.spec_count(limit) <= 4 {
+            elements4
+        } else {
+            placed_after(elements4, self.at4)
+        };
+        let all5 = all4 && (self.spec_count(limit) <= 4 || holds_in(self.at4, holds));
+        lemma_all_placed(elements5, all5, self.at5, 5, self.spec_count(limit), holds);
+        let elements6 = if self.spec_count(limit) <= 5 {
+            elements5
+        } else {
+            placed_after(elements5, self.at5)
+        };
+        let all6 = all5 && (self.spec_count(limit) <= 5 || holds_in(self.at5, holds));
+        lemma_all_placed(elements6, all6, self.at6, 6, self.spec_count(limit), holds);
+        let elements7 = if self.spec_count(limit) <= 6 {
+            elements6
+        } else {
+            placed_after(elements6, self.at6)
+        };
+        let all7 = all6 && (self.spec_count(limit) <= 6 || holds_in(self.at6, holds));
+        lemma_all_placed(elements7, all7, self.at7, 7, self.spec_count(limit), holds);
+        let elements8 = if self.spec_count(limit) <= 7 {
+            elements7
+        } else {
+            placed_after(elements7, self.at7)
+        };
+        let all8 = all7 && (self.spec_count(limit) <= 7 || holds_in(self.at7, holds));
+        lemma_all_placed(elements8, all8, self.at8, 8, self.spec_count(limit), holds);
+        let elements9 = if self.spec_count(limit) <= 8 {
+            elements8
+        } else {
+            placed_after(elements8, self.at8)
+        };
+        let all9 = all8 && (self.spec_count(limit) <= 8 || holds_in(self.at8, holds));
+        lemma_all_placed(elements9, all9, self.at9, 9, self.spec_count(limit), holds);
+        let elements10 = if self.spec_count(limit) <= 9 {
+            elements9
+        } else {
+            placed_after(elements9, self.at9)
+        };
+        let all10 = all9 && (self.spec_count(limit) <= 9 || holds_in(self.at9, holds));
+        lemma_all_placed(elements10, all10, self.at10, 10, self.spec_count(limit), holds);
+        let elements11 = if self.spec_count(limit) <= 10 {
+            elements10
+        } else {
+            placed_after(elements10, self.at10)
+        };
+        let all11 = all10 && (self.spec_count(limit) <= 10 || holds_in(self.at10, holds));
+        lemma_all_placed(elements11, all11, self.at11, 11, self.spec_count(limit), holds);
+        let elements12 = if self.spec_count(limit) <= 11 {
+            elements11
+        } else {
+            placed_after(elements11, self.at11)
+        };
+        let all12 = all11 && (self.spec_count(limit) <= 11 || holds_in(self.at11, holds));
+        lemma_all_placed(elements12, all12, self.at12, 12, self.spec_count(limit), holds);
+        let elements13 = if self.spec_count(limit) <= 12 {
+            elements12
+        } else {
+            placed_after(elements12, self.at12)
+        };
+        let all13 = all12 && (self.spec_count(limit) <= 12 || holds_in(self.at12, holds));
+        lemma_all_placed(elements13, all13, self.at13, 13, self.spec_count(limit), holds);
+        let elements14 = if self.spec_count(limit) <= 13 {
+            elements13
+        } else {
+            placed_after(elements13, self.at13)
+        };
+        let all14 = all13 && (self.spec_count(limit) <= 13 || holds_in(self.at13, holds));
+        lemma_all_placed(elements14, all14, self.at14, 14, self.spec_count(limit), holds);
+        let elements15 = if self.spec_count(limit) <= 14 {
+            elements14
+        } else {
+            placed_after(elements14, self.at14)
+        };
+        let all15 = all14 && (self.spec_count(limit) <= 14 || holds_in(self.at14, holds));
+        lemma_all_placed(elements15, all15, self.at15, 15, self.spec_count(limit), holds);
+        let elements16 = if self.spec_count(limit) <= 15 {
+            elements15
+        } else {
+            placed_after(elements15, self.at15)
+        };
+        let all16 = all15 && (self.spec_count(limit) <= 15 || holds_in(self.at15, holds));
+        lemma_all_placed(elements16, all16, self.at16, 16, self.spec_count(limit), holds);
+        let elements17 = if self.spec_count(limit) <= 16 {
+            elements16
+        } else {
+            placed_after(elements16, self.at16)
+        };
+        let all17 = all16 && (self.spec_count(limit) <= 16 || holds_in(self.at16, holds));
+        lemma_all_placed(elements17, all17, self.at17, 17, self.spec_count(limit), holds);
+        let elements18 = if self.spec_count(limit) <= 17 {
+            elements17
+        } else {
+            placed_after(elements17, self.at17)
+        };
+        let all18 = all17 && (self.spec_count(limit) <= 17 || holds_in(self.at17, holds));
+        lemma_all_placed(elements18, all18, self.at18, 18, self.spec_count(limit), holds);
+        let elements19 = if self.spec_count(limit) <= 18 {
+            elements18
+        } else {
+            placed_after(elements18, self.at18)
+        };
+        let all19 = all18 && (self.spec_count(limit) <= 18 || holds_in(self.at18, holds));
+        lemma_all_placed(elements19, all19, self.at19, 19, self.spec_count(limit), holds);
+        let elements20 = if self.spec_count(limit) <= 19 {
+            elements19
+        } else {
+            placed_after(elements19, self.at19)
+        };
+        let all20 = all19 && (self.spec_count(limit) <= 19 || holds_in(self.at19, holds));
+        lemma_all_placed(elements20, all20, self.at20, 20, self.spec_count(limit), holds);
+        let elements21 = if self.spec_count(limit) <= 20 {
+            elements20
+        } else {
+            placed_after(elements20, self.at20)
+        };
+        let all21 = all20 && (self.spec_count(limit) <= 20 || holds_in(self.at20, holds));
+        lemma_all_placed(elements21, all21, self.at21, 21, self.spec_count(limit), holds);
+        let elements22 = if self.spec_count(limit) <= 21 {
+            elements21
+        } else {
+            placed_after(elements21, self.at21)
+        };
+        let all22 = all21 && (self.spec_count(limit) <= 21 || holds_in(self.at21, holds));
+        lemma_all_placed(elements22, all22, self.at22, 22, self.spec_count(limit), holds);
+        let elements23 = if self.spec_count(limit) <= 22 {
+            elements22
+        } else {
+            placed_after(elements22, self.at22)
+        };
+        let all23 = all22 && (self.spec_count(limit) <= 22 || holds_in(self.at22, holds));
+        lemma_all_placed(elements23, all23, self.at23, 23, self.spec_count(limit), holds);
+        let elements24 = if self.spec_count(limit) <= 23 {
+            elements23
+        } else {
+            placed_after(elements23, self.at23)
+        };
+        let all24 = all23 && (self.spec_count(limit) <= 23 || holds_in(self.at23, holds));
+        lemma_all_placed(elements24, all24, self.at24, 24, self.spec_count(limit), holds);
+        let elements25 = if self.spec_count(limit) <= 24 {
+            elements24
+        } else {
+            placed_after(elements24, self.at24)
+        };
+        let all25 = all24 && (self.spec_count(limit) <= 24 || holds_in(self.at24, holds));
+        lemma_all_placed(elements25, all25, self.at25, 25, self.spec_count(limit), holds);
+        let elements26 = if self.spec_count(limit) <= 25 {
+            elements25
+        } else {
+            placed_after(elements25, self.at25)
+        };
+        let all26 = all25 && (self.spec_count(limit) <= 25 || holds_in(self.at25, holds));
+        lemma_all_placed(elements26, all26, self.at26, 26, self.spec_count(limit), holds);
+        let elements27 = if self.spec_count(limit) <= 26 {
+            elements26
+        } else {
+            placed_after(elements26, self.at26)
+        };
+        let all27 = all26 && (self.spec_count(limit) <= 26 || holds_in(self.at26, holds));
+        lemma_all_placed(elements27, all27, self.at27, 27, self.spec_count(limit), holds);
+        let elements28 = if self.spec_count(limit) <= 27 {
+            elements27
+        } else {
+            placed_after(elements27, self.at27)
+        };
+        let all28 = all27 && (self.spec_count(limit) <= 27 || holds_in(self.at27, holds));
+        lemma_all_placed(elements28, all28, self.at28, 28, self.spec_count(limit), holds);
+        let elements29 = if self.spec_count(limit) <= 28 {
+            elements28
+        } else {
+            placed_after(elements28, self.at28)
+        };
+        let all29 = all28 && (self.spec_count(limit) <= 28 || holds_in(self.at28, holds));
+        lemma_all_placed(elements29, all29, self.at29, 29, self.spec_count(limit), holds);
+        let elements30 = if self.spec_count(limit) <= 29 {
+            elements29
+        } else {
+            placed_after(elements29, self.at29)
+        };
+        let all30 = all29 && (self.spec_count(limit) <= 29 || holds_in(self.at29, holds));
+        lemma_all_placed(elements30, all30, self.at30, 30, self.spec_count(limit), holds);
+        let elements31 = if self.spec_count(limit) <= 30 {
+            elements30
+        } else {
+            placed_after(elements30, self.at30)
+        };
+        let all31 = all30 && (self.spec_count(limit) <= 30 || holds_in(self.at30, holds));
+        lemma_all_placed(elements31, all31, self.at31, 31, self.spec_count(limit), holds);
+        let elements32 = if self.spec_count(limit) <= 31 {
+            elements31
+        } else {
+            placed_after(elements31, self.at31)
+        };
+        let all32 = all31 && (self.spec_count(limit) <= 31 || holds_in(self.at31, holds));
+        assert(all32 == (elements32.len() == self.spec_count(limit) && every_element(
+            elements32,
+            holds,
+        )));
     }
 
     /// The list without every element that satisfies `holds`, the others in the order they

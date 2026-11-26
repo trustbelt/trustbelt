@@ -1049,6 +1049,254 @@ proof fn lemma_quiet_thens_give<B: BoundedContext>(
     }
 }
 
+/// One command of a fan carried out on the chain so far: its one step, with what the policy of its
+/// event sends out and puts off; its rejection, or one before it, rejects the fan.
+pub open spec fn fanned_one<B: BoundedContext>(
+    so_far: Result<Carried<B>, B::Rejection>,
+    routed: B::Internal,
+) -> Result<Carried<B>, B::Rejection> {
+    match so_far {
+        Err(rejection) => Err(rejection),
+        Ok(chain) => match chain.context.step(Routed::Internal(routed)) {
+            Err(rejection) => Err(rejection),
+            Ok((after, None)) => Ok(Carried { context: after, ..chain }),
+            Ok((after, Some(event))) => Ok(
+                Carried {
+                    context: after,
+                    happened: chain.happened.push(event),
+                    outbox: chain.outbox + requests_in::<B>(B::reaction(event)),
+                    later: chain.later + put_off_in::<B>(B::reaction(event)),
+                },
+            ),
+        },
+    }
+}
+
+/// A command for each of `elements`, carried out at once on the chain so far, in their order: the
+/// fold of their steps (`Seq::fold_left`), each one step that leaves the context the next meets,
+/// adds its event to what happened, and adds what the policy of its event sends out and puts off;
+/// the first rejection rejects them all. What a row of `policies` that issues a command for each
+/// element of a list (`now each`) does, where no event of that command issues anything at once
+/// (`lemma_each_command_follows`).
+pub open spec fn fanned<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    each: spec_fn(T) -> B::Internal,
+) -> Result<Carried<B>, B::Rejection> {
+    elements.fold_left(
+        Ok(so_far),
+        |chain: Result<Carried<B>, B::Rejection>, element: T| fanned_one::<B>(chain, each(element)),
+    )
+}
+
+/// A command carried out at once for each of `elements`, in their order: what the reaction of an
+/// event is where its row of `policies` issues a command for each element of a list it carries
+/// (`now each`).
+pub open spec fn each_now<B: BoundedContext, T>(
+    elements: Seq<T>,
+    each: spec_fn(T) -> B::Internal,
+) -> Seq<Then<B::Internal, B::External, B::Request>> {
+    elements.map_values(
+        |element: T| Then::<B::Internal, B::External, B::Request>::Now(each(element)),
+    )
+}
+
+/// The links of two stretches of things issued, one after the other: the links of the first, then
+/// those of the second on the chain the first leaves.
+proof fn lemma_linked_joined<B: BoundedContext>(
+    so_far: Carried<B>,
+    first: Seq<Then<B::Internal, B::External, B::Request>>,
+    second: Seq<Then<B::Internal, B::External, B::Request>>,
+)
+    ensures
+        linked(so_far, first + second) == match linked(so_far, first) {
+            Err(rejection) => Err::<Carried<B>, B::Rejection>(rejection),
+            Ok(after) => linked(after, second),
+        },
+    decreases first.len(),
+{
+    if first.len() == 0 {
+        assert(first + second =~= second);
+    } else {
+        assert((first + second).first() == first.first());
+        assert((first + second).drop_first() =~= first.drop_first() + second);
+        if let Ok(next) = link(so_far, first.first()) {
+            lemma_linked_joined::<B>(next, first.drop_first(), second);
+        }
+    }
+}
+
+/// A command of weight 0 issues nothing at once: whatever its event, its policy only sends out and
+/// puts off (`Chained::issued_commands_weigh_less`).
+proof fn lemma_weightless_is_quiet<B: Chained>(context: B, routed: RoutedOf<B>)
+    requires
+        B::weight(routed) == 0,
+    ensures
+        context.step(routed) matches Ok((_, Some(event))) ==> nothing_now::<B>(B::reaction(event)),
+{
+    if let Ok((_, Some(event))) = context.step(routed) {
+        assert forall|index: int| 0 <= index < B::reaction(event).len() implies (
+        #[trigger] B::reaction(event)[index] is Outside || B::reaction(event)[index] is Later) by {
+            context.issued_commands_weigh_less(routed, index);
+        }
+    }
+}
+
+/// The links of a command at once for each of `elements`, each of weight 0, are their fold.
+proof fn lemma_linked_fan<B: Chained, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    each: spec_fn(T) -> B::Internal,
+)
+    requires
+        forall|at: int|
+            0 <= at < elements.len() ==> B::weight(Routed::Internal(each(#[trigger] elements[at])))
+                == 0,
+    ensures
+        linked(so_far, each_now::<B, T>(elements, each)) == fanned(so_far, elements, each),
+    decreases elements.len(),
+{
+    reveal_with_fuel(linked, 2);
+    if elements.len() == 0 {
+        assert(each_now::<B, T>(elements, each) =~= Seq::<
+            Then<B::Internal, B::External, B::Request>,
+        >::empty());
+    } else {
+        let rest = elements.drop_last();
+        let last = elements.last();
+        assert forall|at: int| 0 <= at < rest.len() implies B::weight(
+            Routed::Internal(each(#[trigger] rest[at])),
+        ) == 0 by {
+            assert(rest[at] == elements[at]);
+            assert(B::weight(Routed::Internal(each(elements[at]))) == 0);
+        }
+        lemma_linked_fan::<B, T>(so_far, rest, each);
+        let one = seq![Then::<B::Internal, B::External, B::Request>::Now(each(last))];
+        assert(each_now::<B, T>(elements, each) =~= each_now::<B, T>(rest, each) + one);
+        lemma_linked_joined::<B>(so_far, each_now::<B, T>(rest, each), one);
+        if let Ok(after) = fanned(so_far, rest, each) {
+            let routed = Routed::<B::External, B::Internal>::Internal(each(last));
+            assert(B::weight(routed) == 0) by {
+                assert(elements[elements.len() - 1] == last);
+            }
+            lemma_weightless_is_quiet::<B>(after.context, routed);
+            lemma_quiet_or_rejected::<B>(after.context, routed);
+            assert(one.first() == Then::<B::Internal, B::External, B::Request>::Now(each(last)));
+            assert(one.drop_first() =~= Seq::<Then<B::Internal, B::External, B::Request>>::empty());
+            if let Ok(inner) = carried(after.context, routed) {
+                let joined = joined(after, inner);
+                match after.context.step(routed) {
+                    Ok((_, None)) => {
+                        assert(joined.happened =~= after.happened);
+                        assert(joined.outbox =~= after.outbox);
+                        assert(joined.later =~= after.later);
+                    },
+                    Ok((_, Some(event))) => {
+                        assert(joined.happened =~= after.happened.push(event));
+                    },
+                    Err(_) => {},
+                }
+            }
+        }
+    }
+}
+
+/// A link of a chain: where the event of a command issues one command at once for each element of
+/// a list it carries and nothing else (`now each`, whose reaction is `elements` mapped to those
+/// commands), each command of weight 0, so that none of their events issues anything at once, the
+/// whole command is its own step, then the fold of their steps over the elements, in order
+/// (`fanned`): the context each leaves is the one the next meets, and what happened, the outbox
+/// and what is put off are the step's event, then each command's event and what the policy of
+/// that event sends out and puts off, in order; a rejection of one of them rejects the whole
+/// command, and a command its step rejects is rejected. It needs no guard: where the step rejects
+/// the command it asks nothing.
+///
+/// A proof that such a chain keeps the invariants takes the fold apart with `lemma_fanned_keeps`,
+/// one element at a time, and reads the elements of the list with `List::lemma_all_is_every` and
+/// a sum over them with `List::lemma_sum_is_fold`.
+pub proof fn lemma_each_command_follows<B: Chained, T>(
+    context: B,
+    routed: RoutedOf<B>,
+    elements: Seq<T>,
+    each: spec_fn(T) -> B::Internal,
+)
+    requires
+        context.step(routed) matches Ok(done) ==> {
+            &&& done.1 is Some
+            &&& B::reaction(done.1->Some_0) == each_now::<B, T>(elements, each)
+            &&& forall|at: int|
+                0 <= at < elements.len() ==> B::weight(
+                    Routed::Internal(each(#[trigger] elements[at])),
+                ) == 0
+        },
+    ensures
+        match context.step(routed) {
+            Err(why) => carried(context, routed) == Err::<Carried<B>, B::Rejection>(why),
+            Ok(done) => carried(context, routed) == fanned(begun::<B>(done), elements, each),
+        },
+{
+    lemma_carried_reacts::<B>(context, routed);
+    if let Ok(done) = context.step(routed) {
+        lemma_linked_fan::<B, T>(begun(done), elements, each);
+    }
+}
+
+/// What holds of the context after the first `at` commands of a fan, and holds before the first,
+/// holds after them all, and none of them is rejected: the induction over the elements a proof of a
+/// fan makes, made once. `holds(context, at)` says what holds once the commands of the elements
+/// before `at` are carried out; the step of the command of the element at `at`, from a context
+/// where it holds for `at`, is carried out and leaves a context where it holds for `at + 1`.
+pub proof fn lemma_fanned_keeps<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    each: spec_fn(T) -> B::Internal,
+    holds: spec_fn(B, int) -> bool,
+)
+    requires
+        holds(so_far.context, 0),
+        forall|context: B, at: int|
+            0 <= at < elements.len() && #[trigger] holds(context, at) ==> (context.step(
+                Routed::Internal(each(elements[at])),
+            ) matches Ok(done) && holds(done.0, at + 1)),
+    ensures
+        fanned(so_far, elements, each) matches Ok(done) && holds(
+            done.context,
+            elements.len() as int,
+        ),
+{
+    lemma_fanned_up_to::<B, T>(so_far, elements, each, holds, elements.len() as int);
+    assert(elements.take(elements.len() as int) =~= elements);
+}
+
+/// `lemma_fanned_keeps` for the first `at` elements.
+proof fn lemma_fanned_up_to<B: BoundedContext, T>(
+    so_far: Carried<B>,
+    elements: Seq<T>,
+    each: spec_fn(T) -> B::Internal,
+    holds: spec_fn(B, int) -> bool,
+    at: int,
+)
+    requires
+        0 <= at <= elements.len(),
+        holds(so_far.context, 0),
+        forall|context: B, at: int|
+            0 <= at < elements.len() && #[trigger] holds(context, at) ==> (context.step(
+                Routed::Internal(each(elements[at])),
+            ) matches Ok(done) && holds(done.0, at + 1)),
+    ensures
+        fanned(so_far, elements.take(at), each) matches Ok(done) && holds(done.context, at),
+    decreases at,
+{
+    if at == 0 {
+        assert(elements.take(0) =~= Seq::<T>::empty());
+    } else {
+        lemma_fanned_up_to::<B, T>(so_far, elements, each, holds, at - 1);
+        let prefix = elements.take(at);
+        assert(prefix.drop_last() =~= elements.take(at - 1));
+        assert(prefix.last() == elements[at - 1]);
+    }
+}
+
 /// One part of what `lemma_one_command_follows` says, where the step is carried out, for a proof
 /// that states one part of a chain alone, so that Verus does not read the others: the context the
 /// chain ends in.
