@@ -12,6 +12,8 @@ stateDiagram-v2
     [*] --> p_Open : a new course
     p_Open --> p_Open : Enrol<br/>Enrolled
     p_Open --> p_Held : Hold<br/>Given
+    p_Open --> p_Open : Accredit<br/>Accredited
+    p_Held --> p_Held : Accredit<br/>Accredited
 ```
 
 | State | What it means | Holds | Invariant | A value it refuses |
@@ -62,6 +64,27 @@ Examples (`examples`):
 |---|---|---|
 | Given | `Open { attendees: Attendees([MemberId(1), MemberId(2)]) }` | `Hold` |
 
+### Accredit
+
+*Staff accredit a group trained elsewhere, carrying whether each of them is a member: each is certified, and the course stays as it is.* Sent by: Staff. It changes `course`, an aggregate alone. Carries: `members: Attendees`, `standing: Membership` (from facts: the application reads it from the context, and the fact of the command holds it true).
+
+| Error | What it means |
+|---|---|
+| Not a member | Only members are accredited. |
+
+| In state | Decided in this order | Event or error | Goes to | Policy |
+|---|---|---|---|---|
+| Open or Held | if `command.standing == Membership::NotMember` | rejected: **Not a member** | stays |  |
+|  | otherwise | **Accredited**: The group is accredited; the event carries its members for its policy. It carries `members: Attendees`, given `command.members`. | from Open: Open, with `attendees: course.attendees`; from Held: Held, with `attendees: course.attendees` | reading `{ members }`: at once, for each of `members`: `\|member: MemberId\| Certify(member)` |
+
+Examples (`examples`):
+
+| Gives | In | Command |
+|---|---|---|
+| Accredited, from Open | `Open { attendees: Attendees::EMPTY }` | `Accredit { members: Attendees([MemberId(1), MemberId(2)]), standing: Membership::Member }` |
+| Accredited, from Held | `Held { attendees: Attendees::EMPTY }` | `Accredit { members: Attendees([MemberId(1), MemberId(2)]), standing: Membership::Member }` |
+| rejected: Not a member | `Open { attendees: Attendees::EMPTY }` | `Accredit { members: Attendees([MemberId(1), MemberId(2)]), standing: Membership::NotMember }` |
+
 ## What never goes back
 
 | From | May become | Only if |
@@ -94,13 +117,10 @@ flowchart LR
     a_Enrol --> x_3_rejected
 ```
 
-The facts it carries about other aggregates, which the unit of work checks against what is stored before any step (`facts`): *Whether the member put on the course joined, as the command says: the fact reads one member by their key.* They read: one aggregate of `members`, by the key `command.attendee`.
+The facts it carries about other aggregates, which the unit of work checks against what is stored before any step (`facts`): *Whether the member put on the course joined, as the command says: the fact asks the store a question written by hand, the helper `spec_joined` and its code `joined`.* They read: `members`, through the formula written by hand `spec_joined`, which the store answers as a question of its own.
 
 ```rust
-(command.standing == Membership::Member) == match members.get(command.attendee) {
-    Some(Rewarded) | Some(Joined) => true,
-    Some(NotJoined) | None => false,
-}
+(command.standing == Membership::Member) == spec_joined(members, command)
 ```
 
 ### When the staff sends Hold
@@ -121,6 +141,34 @@ flowchart TB
 ```
 
 Also rejected when Certify, carried out at once for each element, finds no member under its key.
+
+### When the staff sends Accredit
+
+*Staff accredit a group trained elsewhere, carrying whether each of them is a member: each is certified, and the course stays as it is.*
+
+```mermaid
+flowchart TB
+    a_Accredit(["Staff sends<br/>Accredit"])
+    o_1_Accredited["Accredited<br/>Course stays Open or<br/>stays Held"]
+    o_1_1_Certified["Certified<br/>Member becomes Rewarded"]
+    n_1_2_nothing["Member is Rewarded:<br/>nothing happens"]
+    x_2_rejected{{"rejected:<br/>Not a member"}}
+    a_Accredit --> o_1_Accredited
+    o_1_Accredited ==>|"for each: Certify"| o_1_1_Certified
+    o_1_Accredited ==>|"for each: Certify"| n_1_2_nothing
+    a_Accredit --> x_2_rejected
+```
+
+Also rejected when Certify, carried out at once for each element, finds no member under its key.
+
+The facts it carries about other aggregates, which the unit of work checks against what is stored before any step (`facts`): *Whether each member of the group joined, as the command says: the fact reads each by their key.* They read: for each element of `command.members`, one aggregate of `members`, by the key `member`.
+
+```rust
+(command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member) {
+    Some(Joined) | Some(Rewarded) => true,
+    Some(NotJoined) | None => false,
+})
+```
 
 ## Stories
 
@@ -170,6 +218,18 @@ Each story is a `scenario!` that sends a command to a course: one command, sent 
 - When: Staff sends `Hold`
 - Then, what changes, everything else as it was: `Hire { members: { MemberId(2) => Member::Rewarded { card: Card(20) } }, course: Course::Held { attendees: Attendees([MemberId(1), MemberId(2), MemberId(1)]) } }`
 - Events, in order: `Course: Hold::Given { attendees: Attendees([MemberId(1), MemberId(2), MemberId(1)]) }`, `Member(MemberId(2)): Certify::Certified`
+- Requests to the outside: nothing
+- Put off: nothing
+- The actor is told: `Done`
+
+### A group trained elsewhere is accredited
+
+*A group trained elsewhere is accredited: each member of it is certified at once, in the order the command gives them, each under their own key; the fact reads each by their key.* The example of Accredit that the context names (`shown by`).
+
+- Given: where the story "[A second member joins with another card](member.md#a-second-member-joins-with-another-card)" ends (`after a_second_member_joins_with_another_card`)
+- When: Staff sends `Accredit { members: Attendees([MemberId(2), MemberId(1)]), standing: Membership::Member }`
+- Then, what changes, everything else as it was: `Hire { members: { MemberId(1) => Member::Rewarded { card: Card(10) }, MemberId(2) => Member::Rewarded { card: Card(20) } } }`
+- Events, in order: `Course: Accredit::Accredited { members: Attendees([MemberId(2), MemberId(1)]) }`, `Member(MemberId(2)): Certify::Certified`, `Member(MemberId(1)): Certify::Certified`
 - Requests to the outside: nothing
 - Put off: nothing
 - The actor is told: `Done`

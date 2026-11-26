@@ -4,7 +4,7 @@
 //! only a fact that determines its fields has.
 //!
 //! A fact is a condition over the command's key and the command, in which a table is read in one
-//! of two ways, nothing else:
+//! of three ways, nothing else:
 //!
 //! ```text
 //! // One aggregate, by its key:
@@ -17,7 +17,18 @@
 //!     Joined(held) | Rewarded(held) => held.card == command.card,
 //!     NotJoined => false,
 //! })
+//! // For each element of a list the command carries, one aggregate by its key, with the frame's
+//! // `all` or `any` of the list:
+//! (command.fit == Fit::Yes) == command.lines.all(|line: Line| match accounts.get(line.account) {
+//!     Some(Open(account)) => account.debit.can_add(line.amount),
+//!     Some(NotOpened) | None => false,
+//! })
 //! ```
+//!
+//! A walk of a whole table, and a walk of a list that reads a table inside, is a question of the
+//! context's port: a named method a store answers as it can, whose one `ensures` is the walk as
+//! written over what the store shows. Inside the closure of a list, a table is read by its key
+//! alone: no walk of a whole table, and no walk of another list that reads one.
 //!
 //! An aggregate alone, under no key, is read by its name, as an invariant reads it:
 //!
@@ -50,19 +61,26 @@ pub struct Readable<'a> {
     pub singular: String,
 }
 
-pub(crate) const FORMS: &str = "a fact reads a table in one of two ways: one aggregate by its key, \
-                     `match members.get(command.member) { Some(Joined) => true, Some(NotJoined) | None => false }`, \
-                     or every aggregate, `members.any(|member| match member { Joined(joined) => joined.card == command.card, NotJoined => false })`; \
+pub(crate) const FORMS: &str = "a fact reads a table in one of three ways: one aggregate by its key, \
+                     `match members.get(command.member) { Some(Joined) => true, Some(NotJoined) | None => false }`; \
+                     every aggregate, `members.any(|member| match member { Joined(joined) => joined.card == command.card, NotJoined => false })`; \
+                     or, for each element of a list the command carries, one aggregate by its key, \
+                     `command.lines.all(|line: Line| match accounts.get(line.account) { Some(Open(account)) => account.debit.can_add(line.amount), Some(NotOpened) | None => false })`; \
                      an aggregate alone is read by its name, `book.cash.debit.can_add(command.amount)`";
 
-/// A question a fact asks of a whole table (`members.any(..)`), which the store answers through a
-/// named method of the context's port, the best its database has: the method's name, its
-/// parameters (the command's key and the command, each where the question reads it), the formula
-/// its `ensures` holds the answer to, and its body in the port that holds the context in memory,
-/// which walks every aggregate.
+/// The walk of a list a fact makes, as an author writes one, for the messages.
+pub(crate) const LIST_WALK: &str = "command.lines.all(|line: Line| match accounts.get(line.account) { Some(Open(account)) => account.debit.can_add(line.amount), Some(NotOpened) | None => false })";
+
+/// A question a fact asks of a whole table (`members.any(..)`), or of a table for each element of a
+/// list the command carries (`command.lines.all(|line: Line| match accounts.get(line.account) {
+/// .. })`), which the store answers through a named method of the context's port, the best its
+/// database has: the method's name, its parameters (the command's key and the command, each where
+/// the question reads it), the formula its `ensures` holds the answer to, and its body in the port
+/// that holds the context in memory, which walks every aggregate, or the list and a read by key
+/// for each element.
 pub struct Question {
     /// The walk in the author's text, which the code through the port replaces by the call.
-    call: *const syn::ExprMethodCall,
+    call: *const (),
     pub name: Ident,
     pub doc: String,
     pub parameters: TokenStream,
@@ -94,6 +112,11 @@ enum How<'q> {
     /// Code through the context's port: `self.port.<read>(..)` for a read by key, each question
     /// by its name, and each aggregate alone as the local its function read first.
     Port(&'q [Question], &'q std::cell::RefCell<Vec<Ident>>),
+    /// Inside the closure of a walk of a list, in the port that holds the context in memory: each
+    /// table and each aggregate alone read through a local of the block's own of its name, which
+    /// the closure captures (`accounts`, `&self.accounts`), as a formula (`accounts@`) or as code
+    /// (`accounts.get(..)`), since a closure does not hold the port itself.
+    Local(Mode),
 }
 
 impl How<'_> {
@@ -101,6 +124,7 @@ impl How<'_> {
         match self {
             How::Formula(_) | How::Held => Mode::Formula,
             How::HeldCode | How::Port(_, _) => Mode::Code,
+            How::Local(mode) => mode,
         }
     }
 }
@@ -113,6 +137,308 @@ fn table_named<'a>(expr: &Expr, tables: &'a [Readable<'a>]) -> Option<&'a Readab
             tables.iter().find(|t| t.name == ident && t.key.is_some())
         }
         _ => None,
+    }
+}
+
+/// The local of the block's own through which the closure of a walk of a list reads a table or an
+/// aggregate alone, in the port that holds the context in memory: of the same name, at the site
+/// of the macro, where the author's text cannot name it.
+fn local(name: &Ident) -> Ident {
+    Ident::new(&name.to_string(), proc_macro2::Span::mixed_site())
+}
+
+/// The first table of keys a text names, if it names one.
+fn names_a_table<'a>(tokens: &TokenStream, tables: &'a [Readable<'a>]) -> Option<&'a Readable<'a>> {
+    tables
+        .iter()
+        .find(|t| t.key.is_some() && uses(tokens, t.name))
+}
+
+/// The example of a question written by hand, for the messages.
+pub(crate) const BY_HAND: &str = "(command.fit == Fit::Yes) == spec_fits(accounts, command), with `spec fn spec_fits(accounts: Map<AccountId, Account>, command: Write) -> bool` and its code `fn fits(accounts: &Table<AccountId, Account>, command: Write) -> (out: bool) ensures out == spec_fits(accounts@, command)` written by hand in `verus!`";
+
+/// A question written by hand: a call of a helper formula, `spec_fits(accounts, command)`, that
+/// names a table of keys among its arguments. Its name without `spec_`, its code's name, and its
+/// arguments; or why it is not one.
+fn by_hand<'e>(
+    call: &'e syn::ExprCall,
+    tables: &[Readable<'_>],
+) -> Option<syn::Result<(Ident, &'e syn::punctuated::Punctuated<Expr, syn::Token![,]>)>> {
+    let Expr::Path(func) = call.func.as_ref() else {
+        return None;
+    };
+    let formula = func.path.get_ident()?;
+    let tokens = call.args.to_token_stream();
+    names_a_table(&tokens, tables)?;
+    let Some(code) = formula
+        .to_string()
+        .strip_prefix("spec_")
+        .map(str::to_string)
+    else {
+        return Some(Err(syn::Error::new(
+            formula.span(),
+            format!(
+                "a fact that reads a table through a formula written by hand calls a `spec fn` \
+                 whose name begins with `spec_`, beside its code of the same name without it, \
+                 as in `{BY_HAND}`"
+            ),
+        )));
+    };
+    Some(Ok((Ident::new(&code, formula.span()), &call.args)))
+}
+
+/// Refuses an argument of a question written by hand that is not a table, an aggregate alone,
+/// `command` or the command's key, each by its name.
+fn by_hand_arguments(
+    arguments: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
+    tables: &[Readable<'_>],
+    key: Option<&Ident>,
+) -> syn::Result<()> {
+    for argument in arguments {
+        let named = match argument {
+            Expr::Path(path) => path.path.get_ident(),
+            _ => None,
+        };
+        let fits = named.is_some_and(|name| {
+            name == "command" || key == Some(name) || tables.iter().any(|t| t.name == name)
+        });
+        if !fits {
+            return Err(syn::Error::new_spanned(
+                argument,
+                format!(
+                    "a formula written by hand that a fact asks of the store takes each table it \
+                     reads, each aggregate alone, `command` and the command's key, each by its \
+                     name, and nothing else, so that the store answers it from what it shows: \
+                     read anything else inside the formula, as in `{BY_HAND}`"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The arguments of a question written by hand, each as `how` reads it: a table and an aggregate
+/// alone from the context (`self.accounts`), held in memory as its formula (`self.accounts@`) or
+/// for its code (`&self.accounts`, `self.book`), and `command` and the key as they are.
+fn by_hand_read(
+    arguments: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
+    tables: &[Readable<'_>],
+    how: How<'_>,
+) -> Vec<TokenStream> {
+    arguments
+        .iter()
+        .map(|argument| {
+            let table = match argument {
+                Expr::Path(path) => path
+                    .path
+                    .get_ident()
+                    .and_then(|name| tables.iter().find(|t| t.name == name)),
+                _ => None,
+            };
+            match (table, how) {
+                (Some(table), How::Formula(at)) => {
+                    let name = table.name;
+                    quote_spanned! {name.span()=> #at.#name }
+                }
+                (Some(table), How::Held) => {
+                    let name = table.name;
+                    match table.key {
+                        Some(_) => quote_spanned! {name.span()=> self.#name@ },
+                        None => quote_spanned! {name.span()=> self.#name },
+                    }
+                }
+                (Some(table), _) => {
+                    let name = table.name;
+                    match table.key {
+                        Some(_) => quote_spanned! {name.span()=> &self.#name },
+                        None => quote_spanned! {name.span()=> self.#name },
+                    }
+                }
+                (None, _) => argument.to_token_stream(),
+            }
+        })
+        .collect()
+}
+
+/// Whether a call is a walk of a list that reads a table: `all` or `any` of one argument that
+/// names a table of keys, on anything but a table. What it walks is held to a list the command
+/// carries by `list_walked`.
+fn reads_for_each(call: &syn::ExprMethodCall, tables: &[Readable<'_>]) -> bool {
+    (call.method == "all" || call.method == "any")
+        && call.args.len() == 1
+        && table_named(&call.receiver, tables).is_none()
+        && names_a_table(&call.args[0].to_token_stream(), tables).is_some()
+}
+
+/// The closure of a walk of a list in a fact, its element and its type, and the field of the
+/// command it walks: the walk is of a list the command carries, `command.lines`, and its closure
+/// binds one element, its type written.
+fn list_walked(
+    call: &syn::ExprMethodCall,
+) -> syn::Result<(&Ident, &syn::PatIdent, &syn::Type, &Expr)> {
+    let method = &call.method;
+    let Some(field) = command_field(&call.receiver) else {
+        return Err(syn::Error::new_spanned(
+            &call.receiver,
+            format!(
+                "a fact reads a table for each element of a list the command carries,                  `command.<field>.{method}(..)`, and this walks something else: a list held by                  an aggregate, or a list made in the fact, is read by no question of the store;                  walk a field of the command, as in `{LIST_WALK}`"
+            ),
+        ));
+    };
+    let message = || {
+        syn::Error::new_spanned(
+            &call.args[0],
+            format!(
+                "`command.{field}.{method}` takes the condition on one element as `|line: Line|                  ..`, one name with the type of the list's elements written, as in `{LIST_WALK}`"
+            ),
+        )
+    };
+    let Expr::Closure(closure) = &call.args[0] else {
+        return Err(message());
+    };
+    match closure.inputs.iter().collect::<Vec<_>>().as_slice() {
+        [Pat::Type(typed)] => match typed.pat.as_ref() {
+            Pat::Ident(bound) if bound.subpat.is_none() && bound.by_ref.is_none() => {
+                Ok((field, bound, typed.ty.as_ref(), closure.body.as_ref()))
+            }
+            _ => Err(message()),
+        },
+        _ => Err(message()),
+    }
+}
+
+/// Where a walk stands inside another that it may not: inside the closure of a walk of a list, a
+/// table is read by its key alone, and inside the closure of a walk of a whole table, no list
+/// reads a table. The walk found, with what to write instead.
+fn walk_inside(body: &Expr, tables: &[Readable<'_>], in_list: bool) -> Option<syn::Error> {
+    let inner = |expr: &Expr| walk_inside(expr, tables, in_list);
+    match body {
+        Expr::MethodCall(call) => {
+            if in_list
+                && let Some(table) = table_named(&call.receiver, tables)
+                && call.method == "any"
+            {
+                return Some(syn::Error::new(
+                    call.method.span(),
+                    format!(
+                        "inside the closure of a list, a fact reads a table by its key alone, \
+                         `match {}.get(..) {{ .. }}`, and walks no whole table: a walk of `{}` \
+                         for each element is no question a store answers in one query; write it \
+                         outside the list, as in `{LIST_WALK}`",
+                        table.name, table.name
+                    ),
+                ));
+            }
+            if reads_for_each(call, tables) {
+                let message = if in_list {
+                    format!(
+                        "inside the closure of a list, a fact walks no other list that reads a \
+                         table: one walk of a list the command carries, reading a table by key \
+                         for each element, as in `{LIST_WALK}`"
+                    )
+                } else {
+                    format!(
+                        "inside the closure of a walk of a whole table, a fact walks no list \
+                         that reads a table: a walk of a list the command carries stands \
+                         outside, as in `{LIST_WALK}`"
+                    )
+                };
+                return Some(syn::Error::new(call.method.span(), message));
+            }
+            inner(&call.receiver).or_else(|| call.args.iter().find_map(inner))
+        }
+        Expr::Unary(unary) => inner(&unary.expr),
+        Expr::Binary(binary) => inner(&binary.left).or_else(|| inner(&binary.right)),
+        Expr::Paren(paren) => inner(&paren.expr),
+        Expr::Group(group) => inner(&group.expr),
+        Expr::Field(field) => inner(&field.base),
+        Expr::Closure(closure) => inner(&closure.body),
+        Expr::Call(call) => {
+            if by_hand(call, tables).is_some() {
+                return Some(syn::Error::new_spanned(
+                    &call.func,
+                    format!(
+                        "a formula written by hand that reads a table is a question of its own, \
+                         asked of the store once, and stands inside no walk: call it outside, \
+                         and walk inside it what it needs, as in `{BY_HAND}`"
+                    ),
+                ));
+            }
+            call.args.iter().find_map(inner)
+        }
+        Expr::Match(matched) => {
+            inner(&matched.expr).or_else(|| matched.arms.iter().find_map(|arm| inner(&arm.body)))
+        }
+        Expr::If(branch) => inner(&branch.cond)
+            .or_else(|| {
+                branch.then_branch.stmts.iter().find_map(|stmt| match stmt {
+                    syn::Stmt::Expr(expr, _) => inner(expr),
+                    _ => None,
+                })
+            })
+            .or_else(|| branch.else_branch.as_ref().and_then(|(_, e)| inner(e))),
+        Expr::Block(block) => block.block.stmts.iter().find_map(|stmt| match stmt {
+            syn::Stmt::Expr(expr, _) => inner(expr),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
+/// `command.lines.all(|line: Line| ..)` or `.any(..)`, where the closure reads a table by key: as
+/// a formula over a context (`spec_all`), or, in the port that holds the context in memory, as the
+/// code that walks the list with the frame's `all` or `any`, each element's condition read
+/// through the locals the closure captures, and proved against its formula.
+fn over_list(
+    call: &syn::ExprMethodCall,
+    tables: &[Readable<'_>],
+    how: How<'_>,
+) -> syn::Result<TokenStream> {
+    let (field, bound, ty, body) = list_walked(call)?;
+    if let Some(inside) = walk_inside(body, tables, true) {
+        return Err(inside);
+    }
+    let receiver = quote_spanned! {field.span()=> command.#field };
+    let method = &call.method;
+    let element = &bound.ident;
+    match how {
+        How::Formula(_) | How::Held | How::Local(Mode::Formula) => {
+            let formula = written_in(body, tables, how)?;
+            let spec = Ident::new(&format!("spec_{method}"), method.span());
+            Ok(quote_spanned! {method.span()=>
+                (#receiver.#spec(|#element: #ty| #formula))
+            })
+        }
+        How::HeldCode => {
+            let formula = written_in(body, tables, How::Local(Mode::Formula))?;
+            let code = written_in(body, tables, How::Local(Mode::Code))?;
+            // The closure captures each table and each aggregate alone it reads, through a local.
+            let read = body.to_token_stream();
+            let captured = tables.iter().filter(|t| uses(&read, t.name)).map(|t| {
+                let (name, own) = (t.name, local(t.name));
+                match t.key {
+                    Some(_) => quote! { let #own = &self.#name; },
+                    None => quote! { let #own = self.#name; },
+                }
+            });
+            let found = Ident::new("found", proc_macro2::Span::mixed_site());
+            Ok(quote_spanned! {method.span()=>
+                {
+                    #(#captured)*
+                    #receiver.#method(
+                        |#element: #ty| -> (#found: bool)
+                            ensures #found == (#formula),
+                        { #code },
+                        Ghost(|#element: #ty| #formula),
+                    )
+                }
+            })
+        }
+        How::Local(Mode::Code) | How::Port(_, _) => {
+            unreachable!(
+                "a walk of a list is written through the port as its question, and inside no closure"
+            )
+        }
     }
 }
 
@@ -133,6 +459,7 @@ fn alone_read(tokens: &TokenStream, tables: &[Readable<'_>], how: How<'_>) -> To
                     How::Held | How::HeldCode => {
                         out.extend(quote_spanned! {word.span()=> self.#word });
                     }
+                    How::Local(_) => out.push(TokenTree::Ident(local(&word))),
                     How::Port(_, read) => {
                         if !read.borrow().contains(&word) {
                             read.borrow_mut().push(word.clone());
@@ -574,7 +901,9 @@ fn written_in(expr: &Expr, tables: &[Readable<'_>], how: How<'_>) -> syn::Result
                     How::Port(questions, _) => {
                         let asked = questions
                             .iter()
-                            .find(|q| std::ptr::eq(q.call, call))
+                            .find(|q| {
+                                std::ptr::eq(q.call, (call as *const syn::ExprMethodCall).cast())
+                            })
                             .expect("every walk of the fact is a question it asks");
                         let (name, arguments) = (&asked.name, &asked.arguments);
                         Ok(quote_spanned! {call.method.span()=> self.port.#name(#arguments) })
@@ -582,9 +911,67 @@ fn written_in(expr: &Expr, tables: &[Readable<'_>], how: How<'_>) -> syn::Result
                     How::Formula(_) | How::Held | How::HeldCode => {
                         any(table, &call.args[0], tables, how)
                     }
+                    How::Local(_) => {
+                        Err(walk_inside(&Expr::MethodCall(call.clone()), tables, true)
+                            .expect("a walk of a whole table inside a list is refused"))
+                    }
                 },
                 _ => Err(syn::Error::new(call.method.span(), FORMS)),
             }
+        }
+        Expr::Call(call) if let Some(found) = by_hand(call, tables) => {
+            let (code, arguments) = found?;
+            match how {
+                How::Port(questions, _) => {
+                    let asked = questions
+                        .iter()
+                        .find(|q| std::ptr::eq(q.call, (call as *const syn::ExprCall).cast()))
+                        .expect("every question of the fact is one it asks");
+                    let (name, arguments) = (&asked.name, &asked.arguments);
+                    Ok(quote_spanned! {code.span()=> self.port.#name(#arguments) })
+                }
+                How::Formula(_) | How::Held => {
+                    let func = &call.func;
+                    let read = by_hand_read(arguments, tables, how);
+                    Ok(quote_spanned! {code.span()=> #func(#(#read),*) })
+                }
+                How::HeldCode => {
+                    let read = by_hand_read(arguments, tables, how);
+                    Ok(quote_spanned! {code.span()=> #code(#(#read),*) })
+                }
+                How::Local(_) => Err(walk_inside(&Expr::Call(call.clone()), tables, true)
+                    .expect("a question written by hand inside a list is refused")),
+            }
+        }
+        Expr::MethodCall(call) if reads_for_each(call, tables) => match how {
+            How::Port(questions, _) => {
+                list_walked(call)?;
+                let asked = questions
+                    .iter()
+                    .find(|q| std::ptr::eq(q.call, (call as *const syn::ExprMethodCall).cast()))
+                    .expect("every walk of the fact is a question it asks");
+                let (name, arguments) = (&asked.name, &asked.arguments);
+                Ok(quote_spanned! {call.method.span()=> self.port.#name(#arguments) })
+            }
+            How::Formula(_) | How::Held | How::HeldCode | How::Local(_) => {
+                over_list(call, tables, how)
+            }
+        },
+        Expr::MethodCall(call)
+            if ["sum", "without", "replacing"].contains(&call.method.to_string().as_str())
+                && table_named(&call.receiver, tables).is_none()
+                && names_a_table(&call.to_token_stream(), tables).is_some() =>
+        {
+            Err(syn::Error::new(
+                call.method.span(),
+                format!(
+                    "a fact reads a table for each element of a list with the frame's `all` or \
+                     `any` alone, a condition on each element: `{}` makes a value of the list, \
+                     which no question of the store gives; say what the decision needs as a \
+                     condition, as in `{LIST_WALK}`",
+                    call.method
+                ),
+            ))
         }
         Expr::Match(matched) => {
             let read = match matched.expr.as_ref() {
@@ -620,16 +1007,42 @@ fn written_in(expr: &Expr, tables: &[Readable<'_>], how: How<'_>) -> syn::Result
     }
 }
 
-/// A walk the fact makes of a whole table, where it stands: the reads by key around it, outermost
-/// first, each its table, its key and the arm the walk stands in.
+/// A walk the fact makes of a whole table (`table`, its index) or of a list the command carries
+/// that reads a table for each element (`None`), where it stands: the reads by key around it,
+/// outermost first, each its table, its key and the arm the walk stands in.
 struct Walk<'e> {
-    call: &'e syn::ExprMethodCall,
-    table: usize,
+    over: Over<'e>,
     around: Vec<(usize, &'e Expr, &'e syn::Arm)>,
 }
 
-/// Each walk of a whole table the fact makes, in the order written; a walk inside the condition
-/// of another is part of that one's question.
+/// What a question asks: a walk of a whole table (its index), a walk of a list the command
+/// carries, or a formula written by hand.
+enum Over<'e> {
+    Table(usize, &'e syn::ExprMethodCall),
+    List(&'e syn::ExprMethodCall),
+    Hand(&'e syn::ExprCall),
+}
+
+impl Over<'_> {
+    /// Where the question stands in the author's text, which the code through the port replaces
+    /// by its call.
+    fn at(&self) -> *const () {
+        match self {
+            Over::Table(_, call) | Over::List(call) => (*call as *const syn::ExprMethodCall).cast(),
+            Over::Hand(call) => (*call as *const syn::ExprCall).cast(),
+        }
+    }
+
+    fn tokens(&self) -> TokenStream {
+        match self {
+            Over::Table(_, call) | Over::List(call) => call.to_token_stream(),
+            Over::Hand(call) => call.to_token_stream(),
+        }
+    }
+}
+
+/// Each walk of a whole table, and each walk of a list that reads a table, the fact makes, in the
+/// order written; a walk inside the condition of another is part of that one's question.
 fn walks<'e>(
     expr: &'e Expr,
     tables: &[Readable<'_>],
@@ -649,13 +1062,34 @@ fn walks<'e>(
             walks(&binary.right, tables, around, out);
         }
         Expr::Paren(paren) => walks(&paren.expr, tables, around, out),
+        Expr::MethodCall(call) if reads_for_each(call, tables) => out.push(Walk {
+            over: Over::List(call),
+            around: around.clone(),
+        }),
         Expr::MethodCall(call) if call.method == "any" && call.args.len() == 1 => {
             if let Some(table) = table_named(&call.receiver, tables) {
                 out.push(Walk {
-                    call,
-                    table: index(table),
+                    over: Over::Table(index(table), call),
                     around: around.clone(),
                 });
+            }
+        }
+        Expr::Call(call) if by_hand(call, tables).is_some() => out.push(Walk {
+            over: Over::Hand(call),
+            around: around.clone(),
+        }),
+        Expr::If(branch) => {
+            walks(&branch.cond, tables, around, out);
+            if let [syn::Stmt::Expr(tail, None)] = branch.then_branch.stmts.as_slice() {
+                walks(tail, tables, around, out);
+            }
+            if let Some((_, otherwise)) = &branch.else_branch {
+                walks(otherwise, tables, around, out);
+            }
+        }
+        Expr::Block(block) => {
+            if let [syn::Stmt::Expr(tail, None)] = block.block.stmts.as_slice() {
+                walks(tail, tables, around, out);
             }
         }
         Expr::Match(matched) => {
@@ -677,12 +1111,14 @@ fn walks<'e>(
     }
 }
 
-/// The questions a fact of the command `command` asks of whole tables: one for each walk it
-/// writes, named after the command and the table (`join_any_member`), numbered where the fact
-/// walks the same table again (`accept_offer_any_loan_2`). Each takes the command's key (`key`,
-/// its name and type) and the command, each where the walk, or a read by key it stands in, reads
-/// it; a walk inside the arm of a read by key is asked with that read's key, and its `ensures`
-/// reads the aggregate again under it.
+/// The questions a fact of the command `command` asks of the store: one for each walk it writes,
+/// of a whole table, named after the command and the table (`join_any_member`), or of a list the
+/// command carries that reads a table for each element, named after the command, the walk and the
+/// list (`write_all_lines`); numbered where the fact walks the same again
+/// (`accept_offer_any_loan_2`). Each takes the command's key (`key`, its name and type) and the
+/// command, each where the walk, or a read by key it stands in, reads it; a walk inside the arm of
+/// a read by key is asked with that read's key, and its `ensures` reads the aggregate again under
+/// it.
 pub fn questions(
     command: &Ident,
     key: Option<(&Ident, &syn::Type)>,
@@ -692,22 +1128,34 @@ pub fn questions(
     let mut found = Vec::new();
     walks(expr, tables, &mut Vec::new(), &mut found);
     let mut out: Vec<Question> = Vec::new();
-    let mut asked: Vec<(usize, usize)> = Vec::new();
+    let mut asked: Vec<(String, usize)> = Vec::new();
     let the_command = Ident::new("command", command.span());
     let shown = quote! { ::vstd::prelude::old(self).shows() };
     for walk in found {
-        let table = &tables[walk.table];
-        let count = match asked.iter_mut().find(|(t, _)| *t == walk.table) {
+        let base = match &walk.over {
+            Over::Table(table, _) => {
+                format!("{}_any_{}", snake_of(command), tables[*table].singular)
+            }
+            Over::List(call) => {
+                let (field, ..) = list_walked(call)?;
+                format!("{}_{}_{field}", snake_of(command), call.method)
+            }
+            Over::Hand(call) => {
+                let (code, arguments) = by_hand(call, tables).expect("a question by hand")?;
+                by_hand_arguments(arguments, tables, key.map(|(k, _)| k))?;
+                format!("{}_{code}", snake_of(command))
+            }
+        };
+        let count = match asked.iter_mut().find(|(b, _)| *b == base) {
             Some((_, count)) => {
                 *count += 1;
                 *count
             }
             None => {
-                asked.push((walk.table, 1));
+                asked.push((base.clone(), 1));
                 1
             }
         };
-        let base = format!("{}_any_{}", snake_of(command), table.singular);
         let name = if count == 1 {
             Ident::new(&base, command.span())
         } else {
@@ -715,7 +1163,7 @@ pub fn questions(
         };
         // What the question reads: the keys of the reads around it and the walk.
         let keys = walk.around.iter().map(|(_, key, _)| key);
-        let call = walk.call;
+        let call = walk.over.tokens();
         let read = quote! { #(#keys)* #call };
         let mut parameters = Vec::new();
         let mut arguments = Vec::new();
@@ -730,12 +1178,31 @@ pub fn questions(
             arguments.push(quote! { #the_command });
         }
         let found_name = answer();
-        let condition = &call.args[0];
-        let mut ensures = {
-            let formula = any(table, condition, tables, How::Formula(&shown))?;
-            quote! { #found_name == #formula }
+        let (mut ensures, mut held) = match &walk.over {
+            Over::Table(table, call) => {
+                let (table, condition) = (&tables[*table], &call.args[0]);
+                let formula = any(table, condition, tables, How::Formula(&shown))?;
+                (
+                    quote! { #found_name == #formula },
+                    any(table, condition, tables, How::HeldCode)?,
+                )
+            }
+            Over::List(call) => {
+                let formula = over_list(call, tables, How::Formula(&shown))?;
+                (
+                    quote! { #found_name == #formula },
+                    over_list(call, tables, How::HeldCode)?,
+                )
+            }
+            Over::Hand(call) => {
+                let expr = Expr::Call((*call).clone());
+                let formula = written_in(&expr, tables, How::Formula(&shown))?;
+                (
+                    quote! { #found_name == #formula },
+                    written_in(&expr, tables, How::HeldCode)?,
+                )
+            }
         };
-        let mut held = any(table, condition, tables, How::HeldCode)?;
         // Inside out, each read by key around the walk, with the arm it stands in, and true
         // (in the code, false) where the aggregate is in no state of that arm.
         let mut inner = quote! { #call };
@@ -766,22 +1233,49 @@ pub fn questions(
             };
             inner = quote! { #key #inner };
         }
+        let what = match &walk.over {
+            Over::Table(table, _) => format!(
+                "whether some aggregate of `{}` satisfies the condition the fact writes over the \
+                 whole table",
+                tables[*table].name
+            ),
+            Over::Hand(call) => {
+                let func = &call.func;
+                format!(
+                    "what the formula written by hand `{}` says of what the store shows, which \
+                     the port that holds the context in memory answers with its code",
+                    func.to_token_stream()
+                )
+            }
+            Over::List(call) => {
+                let (field, ..) = list_walked(call)?;
+                let some = if call.method == "all" {
+                    "every"
+                } else {
+                    "some"
+                };
+                let read: Vec<String> = tables
+                    .iter()
+                    .filter(|t| t.key.is_some() && uses(&call.args[0].to_token_stream(), t.name))
+                    .map(|t| format!("`{}`", t.name))
+                    .collect();
+                format!(
+                    "whether {some} element of `command.{field}` satisfies the condition the \
+                     fact writes over it, which reads {} by key for each",
+                    read.join(" and ")
+                )
+            }
+        };
         let doc = if walk.around.is_empty() {
-            format!(
-                " The fact of `{command}`: whether some aggregate of `{}` satisfies the \
-                 condition the fact writes over the whole table.",
-                table.name
-            )
+            format!(" The fact of `{command}`: {what}.")
         } else {
             format!(
-                " The fact of `{command}`: whether some aggregate of `{}` satisfies the \
-                 condition the fact writes over the whole table, where it reads one aggregate by \
-                 its key first and stands in the arm the `ensures` names.",
-                table.name
+                " The fact of `{command}`: {what}, where it reads one aggregate by its key first \
+                 and stands in the arm the `ensures` names."
             )
         };
         out.push(Question {
-            call: walk.call,
+            call: walk.over.at(),
             name,
             doc,
             parameters: quote! { #(#parameters),* },
@@ -886,7 +1380,49 @@ pub fn bindings(expr: &Expr, tables: &[Readable<'_>], seen: &[Ident]) -> syn::Re
                 Some(_) | None => Ok(()),
             }
         }
+        // A walk of a list binds its element, which hides no name seen and no table: the
+        // closure reads a table by its name.
+        Expr::MethodCall(call) => {
+            bindings(&call.receiver, tables, seen)?;
+            for argument in &call.args {
+                let Expr::Closure(closure) = argument else {
+                    continue;
+                };
+                let mut inner = seen.to_vec();
+                for input in &closure.inputs {
+                    let mut bound = Vec::new();
+                    crate::fields::bound_in(input, &mut bound);
+                    if let Some(table) = bound
+                        .iter()
+                        .find(|name| tables.iter().any(|t| t.name == *name))
+                    {
+                        return Err(syn::Error::new(
+                            table.span(),
+                            format!(
+                                "`{table}` is a table of the context, and this closure binds an \
+                                 element by its name, which would hide the table from what the \
+                                 closure reads: give the element a name of its own, as in \
+                                 `{LIST_WALK}`"
+                            ),
+                        ));
+                    }
+                    crate::fields::binds(&mut inner, input)?;
+                }
+                bindings(&closure.body, tables, &inner)?;
+            }
+            Ok(())
+        }
         Expr::Match(matched) => arms_bind(&matched.arms, seen, true),
+        Expr::If(branch) => {
+            bindings(&branch.cond, tables, seen)?;
+            if let [syn::Stmt::Expr(tail, None)] = branch.then_branch.stmts.as_slice() {
+                bindings(tail, tables, seen)?;
+            }
+            match &branch.else_branch {
+                Some((_, otherwise)) => bindings(otherwise, tables, seen),
+                None => Ok(()),
+            }
+        }
         _ => Ok(()),
     }
 }
@@ -923,6 +1459,9 @@ fn any(
     match matched.expr.as_ref() {
         Expr::Path(path) if path.path.is_ident(&bound) => {}
         _ => return Err(message()),
+    }
+    if let Some(inside) = walk_inside(&closure.body, tables, false) {
+        return Err(inside);
     }
     let (name, aggregate) = (table.name, table.aggregate);
     let key = table
@@ -984,6 +1523,7 @@ fn any(
             })
         }
         How::Port(_, _) => unreachable!("a walk through the port is the question it asks"),
+        How::Local(_) => unreachable!("no walk of a whole table stands inside a list"),
     }
 }
 
@@ -1090,6 +1630,18 @@ fn by_key(
         How::Port(_, _) => {
             let method = &table.read;
             quote_spanned! {name.span()=> self.port.#method(#key) }
+        }
+        How::Local(Mode::Formula) => {
+            let own = local(name);
+            quote_spanned! {name.span()=>
+                if #own@.contains_key(#key) { Some(#own@[#key]) } else { None }
+            }
+        }
+        How::Local(Mode::Code) => {
+            let own = local(name);
+            quote_spanned! {name.span()=>
+                match #own.get(&#key) { Some(#found) => Some(*#found), None => None }
+            }
         }
     };
     Ok(quote! { (match (#read) { #(#written_arms)* }) })

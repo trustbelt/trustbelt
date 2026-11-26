@@ -2470,6 +2470,13 @@ fn aggregate_refuses_one_state_written_otherwise() {
     );
 }
 
+/// The fact of `Ask` in `HIRE`, which the tests of a fact replace.
+const ASK_FACT: &str =
+    "facts: (command.membership == Membership::Member) == match members.get(command.member) {
+                Some(Joined) => true,
+                Some(NotJoined) | None => false,
+            },";
+
 const HIRE: &str = r#"
     /// The hire shop.
     Hire {
@@ -2750,7 +2757,7 @@ fn context_refuses_a_fact_that_reads_a_table_otherwise_and_a_command_put_off_wit
             crate::expand_bounded_context,
             &HIRE.replace("== members.any(", "== members.all("),
         ),
-        &["a fact reads a table in one of two ways"],
+        &["a fact reads a table in one of three ways"],
     );
     says(
         &refused(
@@ -2771,6 +2778,127 @@ fn context_refuses_a_fact_that_reads_a_table_otherwise_and_a_command_put_off_wit
             ),
         ),
         &["`Settle` carries a fact, and a command put off carries none: a fact enters only with a command an actor or the outside sends, and is checked when it is sent; put off a command of `facts: none`, or ask the outside with a request that whoever answers sends `Settle`, as in `outside AskPayment(id)`"],
+    );
+}
+
+/// A fact that reads a table by key for each element of a list the command carries is a question
+/// of the port, as a walk of a whole table is: its `ensures` is the walk as written over what the
+/// store shows, the port that holds the context in memory walks the list with the frame's `all`,
+/// reading the table through a local its closure captures, and `truthful`, `checks` and the
+/// reading are what they are for any question.
+#[test]
+fn a_fact_over_each_element_of_a_list_is_a_question_of_the_port() {
+    let out = becomes(
+        crate::expand_bounded_context,
+        &HIRE.replace(
+            ASK_FACT,
+            "facts: (command.membership == Membership::Member) == command.lines.all(|line: Line| match members.get(line.member) {
+                Some(Joined(joined)) => joined.card == line.card,
+                Some(NotJoined) | None => false,
+            }),",
+        ),
+    );
+    holds(
+        &out,
+        &[
+            "External::Ask(_key, command) => (((command.membership) == (Membership::Member))) == ((command.lines.spec_all(|line: Line| (match (if self.members.contains_key(line.member) { Some(self.members[line.member]) } else { None })",
+            "fn ask_all_lines(&mut self, command: Ask) -> (found: bool) ensures found == (command.lines.spec_all(|line: Line| (match (if old(self).shows().members.contains_key(line.member) { Some(old(self).shows().members[line.member]) } else { None }) { Some(Member::Joined(joined)) => { (joined.card) == (line.card) }",
+            "self.port.ask_all_lines(command)",
+            "let members = &self.members; command.lines.all(|line: Line| -> (found: bool) ensures found == ((match (if members@.contains_key(line.member) { Some(members@[line.member]) } else { None })",
+            "{ (match (match members.get(&line.member) { Some(found) => Some(*found), None => None }) {",
+        ],
+    );
+}
+
+/// A fact that asks the store a question written by hand: a helper formula over the tables it
+/// names and the command, whose code by hand the port that holds the context in memory calls.
+#[test]
+fn a_fact_that_names_a_question_written_by_hand_is_a_question_of_the_port() {
+    let out = becomes(
+        crate::expand_bounded_context,
+        &HIRE.replace(
+            ASK_FACT,
+            "facts: (command.membership == Membership::Member) == spec_joined(members, command),",
+        ),
+    );
+    holds(
+        &out,
+        &[
+            "External::Ask(_key, command) => (((command.membership) == (Membership::Member))) == (spec_joined(self.members, command))",
+            "fn ask_joined(&mut self, command: Ask) -> (found: bool) ensures found == spec_joined(old(self).shows().members, command), final(self).shows() == old(self).shows();",
+            "fn ask_joined(&mut self, command: Ask) -> (found: bool) { joined(&self.members, command) }",
+            "(((command.membership) == (Membership::Member))) == (self.port.ask_joined(command))",
+        ],
+    );
+}
+
+/// Each wrong spelling of a fact over a list, or of a question written by hand, is refused at the
+/// author's word with the form it takes.
+#[test]
+fn a_fact_over_a_list_or_by_hand_written_otherwise_is_refused() {
+    let with = |fact: &str| refused(crate::expand_bounded_context, &HIRE.replace(ASK_FACT, fact));
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == Lines::EMPTY.all(|line: Line| match members.get(line.member) { Some(Joined) => true, Some(NotJoined) | None => false }),",
+        ),
+        &[
+            "a fact reads a table for each element of a list the command carries",
+            "command.lines.all(|line: Line| match accounts.get(line.account)",
+        ],
+    );
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == command.lines.all(|line: Line, other: Line| match members.get(line.member) { Some(Joined) => true, Some(NotJoined) | None => false }),",
+        ),
+        &["`.all` over a list takes a closure of an element"],
+    );
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == command.lines.all(|line: Line| members.any(|member| match member { Joined => true, NotJoined => false })),",
+        ),
+        &["inside the closure of a list, a fact reads a table by its key alone"],
+    );
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == command.lines.all(|line: Line| command.others.any(|other: Line| match members.get(other.member) { Some(Joined) => true, Some(NotJoined) | None => false })),",
+        ),
+        &["walks no other list that reads a table"],
+    );
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == members.any(|member| match member { Joined => command.lines.all(|line: Line| match bookings.get(line.booking) { Some(Requested) => true, Some(Collected) | None => false }), NotJoined => false }),",
+        ),
+        &["inside the closure of a walk of a whole table, a fact walks no list that reads a table"],
+    );
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == (command.lines.sum(0, |total: u8, line: Line| match members.get(line.member) { Some(Joined) => total, Some(NotJoined) | None => total }) == 0),",
+        ),
+        &["with the frame's `all` or `any` alone"],
+    );
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == command.lines.all(|members: Line| match bookings.get(members.booking) { Some(Requested) => true, Some(Collected) | None => false }),",
+        ),
+        &["`members` is a table of the context, and this closure binds an element by its name"],
+    );
+    says(
+        &with("facts: (command.membership == Membership::Member) == joined(members, command),"),
+        &["calls a `spec fn` whose name begins with `spec_`"],
+    );
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == spec_joined(members, command.member),",
+        ),
+        &[
+            "takes each table it reads, each aggregate alone, `command` and the command's key, each by its name",
+        ],
+    );
+    says(
+        &with(
+            "facts: (command.membership == Membership::Member) == command.lines.all(|line: Line| spec_joined(members, command)),",
+        ),
+        &["a formula written by hand that reads a table is a question of its own"],
     );
 }
 
@@ -4394,7 +4522,7 @@ fn a_row_of_commands_says_each_thing_once_in_its_place() {
         (
             "/// A fact.\n        external RecordPayment(id) on orders, sent by PaymentProvider, facts: orders.at(id) is Open, proved by lemma_paying, shown by a_paid_order;",
             vec![
-                "a fact does not read a table with `has` and `at`, as an invariant does: a fact reads a table in one of two ways",
+                "a fact does not read a table with `has` and `at`, as an invariant does: a fact reads a table in one of three ways",
             ],
         ),
         (

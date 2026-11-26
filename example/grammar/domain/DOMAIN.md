@@ -25,7 +25,7 @@ flowchart TB
     c_Staff -->|"Review<br/>Collect"| s_Booking
     c_Staff -->|"Open"| s_Till
     c_Staff -->|"Stock<br/>Withdraw<br/>Reprice"| s_Rack
-    c_Staff -->|"Enrol<br/>Hold"| s_Course
+    c_Staff -->|"Enrol<br/>Hold<br/>Accredit"| s_Course
     c_System -->|"Expire"| s_Booking
     c_System -->|"Settle"| s_Till
     s_Booking ==>|"Take"| s_Payment
@@ -40,7 +40,7 @@ A solid arrow is a command an actor sends; a thick one, a command carried out at
 | Actor | Carries who it is | What it is | Sends |
 |---|---|---|---|
 | Customer | `MemberId` | A member of the hire shop, asking for a tool and accepting its price: the member they are signed in as. | Ask, Accept |
-| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice, Enrol, Hold |
+| Staff | nothing | The hire shop's staff: they join members, review bookings, record collections and keep the racks. | Join, Review, Collect, Open, Stock, Withdraw, Reprice, Enrol, Hold, Accredit |
 | System | nothing | The shop's own system: the clock, and what it put off. | Expire, Settle |
 
 An actor that carries who it is stands for one person or system, which a permit names: `sent by Customer(command.member)` of Ask.
@@ -111,6 +111,7 @@ How each external command is proved to keep the invariants: in one step, where i
 | Reprice | in one step |
 | Enrol | in one step |
 | Hold | by hand, in `lemma_holding_the_course_keeps_the_invariants` |
+| Accredit | by hand, in `lemma_accrediting_keeps_the_invariants` |
 
 ## The helper formulas
 
@@ -147,6 +148,16 @@ pub open spec fn belongs_and_is_paid(
             && payments[id].amount == b.price,
         Booking::Expired(b) => is_member(members, b.member),
     }
+}
+```
+
+### `spec_joined`
+
+Whether the member put on the course joined: the question the fact of `Enrol` asks of the store, written by hand.
+
+```rust
+pub open spec fn spec_joined(members: Map<MemberId, Member>, command: Enrol) -> bool {
+    is_member(members, command.attendee)
 }
 ```
 

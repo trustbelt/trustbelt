@@ -88,7 +88,7 @@ flowchart TD
 |---|---|---|
 | Domain | a crate for each bounded context, written in the frame's blocks, and crates of shared values between them | built: the frame (`crates/trustbelt-domain`), its macros (`crates/trustbelt-macros`, `crates/trustbelt-dsl`), `example/shop/domain`, `example/grammar/domain`, `example/lender` and `example/pair` (two contexts and their shared values; the delivery between them is not built) |
 | Unit of work | a command carried out as one chain: the command and everything its policies issue at once, in memory, then one atomic write | built, in the frame: `work::carry` and `store::execute`, both proved |
-| Ports | traits with contracts; the store's is the one the proofs assume. A domain reaches a store through named methods that take parameters and nothing else, which `bounded_context!` writes for each context (`ShopPort`: a read and a write for each table, a question for each walk of a whole table a fact makes); an adapter writes the body of each, and its one atomic write | the store: built (`store::Store`, and the port of each context); a clock, outbox delivery and others: not built |
+| Ports | traits with contracts; the store's is the one the proofs assume. A domain reaches a store through named methods that take parameters and nothing else, which `bounded_context!` writes for each context (`ShopPort`: a read and a write for each table, a question for each walk of a whole table a fact makes, each walk of a list that reads a table and each question written by hand); an adapter writes the body of each, and its one atomic write | the store: built (`store::Store`, and the port of each context); a clock, outbox delivery and others: not built |
 | Reference adapters | in-memory models, proved against the port contracts | the store: built (`memory::Memory`, over the port that holds a context in memory, `ShopInMemory`, which the block writes and proves); others: not built |
 | Application | whatever builds a command from a request, names its actor and gives it an identifier; the facts the command carries are checked by the unit of work and never taken on its word | not built |
 | Conformance kit | runs one sequence of operations on a real adapter and on its reference and compares | the store: built (`crates/trustbelt-conformance`, [conformance.md](conformance.md)), run on `Memory` against itself and on a store that loads on demand, over maps (`example/on-demand`), against `Memory`; others: not built |
@@ -164,9 +164,11 @@ work holds in memory only the aggregates its command needs, each asked of the st
 first reads it, through the port of the context: named methods that take parameters and nothing
 else, which `bounded_context!` writes and a store implements with the queries of its choice. What a
 decision must know about other aggregates arrives as a fact in its command, written as before
-(`members.any(..)` is what the question means), and the unit of work checks the fact against what
-the store shows before any decision, and again on every repeat: a read by key, or a question the
-store answers as it can, from an index. The reference store holds the whole context in memory and
+(`members.any(..)` is what the question means, and `command.lines.all(..)` that reads a table by
+key for each element), and the unit of work checks the fact against what the store shows before
+any decision, and again on every repeat: a read by key, or a question the store answers as it can,
+from an index. Where no form says what a fact needs, it names a question written by hand, a helper
+formula and its code beside the blocks, which Verus holds to each other. The reference store holds the whole context in memory and
 answers each from it, proved; a store that loads on demand, over maps, is held to it by the
 conformance run.
 

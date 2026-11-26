@@ -214,13 +214,28 @@ pub fn missing_operations(blocks: &[Block]) -> Vec<Crossed> {
     let mut aggregates = Vec::new();
     let mut commands = Vec::new();
     let mut policies = Vec::new();
+    // The tables of the context, each with its aggregate, and the rows of `commands` of each
+    // block of it, whose facts are read.
+    let mut tables: Vec<(Ident, Ident)> = Vec::new();
+    let mut routed: Vec<(usize, Vec<crate::bounded_context::CommandDecl>)> = Vec::new();
     for (at, block) in blocks.iter().enumerate() {
         match crate::read::block(&block.macro_name, &block.tokens) {
             Parsed::ValueObjects(Ok(read)) => read_values.push((at, read)),
             Parsed::Aggregate(Ok(aggregate)) => aggregates.push((at, aggregate)),
             Parsed::Command(Ok(command)) => commands.push((at, command)),
-            Parsed::Declaring { read: Ok(read), .. } => policies.push((at, read.entries.policies)),
-            Parsed::Part { read: Ok(read), .. } => policies.push((at, read.entries.policies)),
+            Parsed::Declaring { read: Ok(read), .. } => {
+                tables.extend(
+                    read.tables
+                        .iter()
+                        .map(|t| (t.name.clone(), t.aggregate.clone())),
+                );
+                routed.push((at, read.entries.commands));
+                policies.push((at, read.entries.policies));
+            }
+            Parsed::Part { read: Ok(read), .. } => {
+                routed.push((at, read.entries.commands));
+                policies.push((at, read.entries.policies));
+            }
             Parsed::Scenario(Ok(_)) | Parsed::Other => {}
             Parsed::ValueObjects(Err(_))
             | Parsed::Aggregate(Err(_))
@@ -287,6 +302,43 @@ pub fn missing_operations(blocks: &[Block]) -> Vec<Crossed> {
             found: &mut found,
         };
         reader.command(command, aggregate.map(|a| &**a));
+    }
+    // Each fact: what it reads of the command, of each aggregate a `match` binds, and of each
+    // element of a list it walks.
+    let read_tables: Vec<(&Ident, Option<&Aggregate>)> = tables
+        .iter()
+        .map(|(table, aggregate)| {
+            (
+                table,
+                aggregates
+                    .iter()
+                    .map(|(_, a)| &**a)
+                    .find(|a| a.name == *aggregate),
+            )
+        })
+        .collect();
+    for (block, rows) in &routed {
+        for row in rows {
+            let Some(fact) = &row.facts else {
+                continue;
+            };
+            let command = commands
+                .iter()
+                .map(|(_, c)| &**c)
+                .find(|c| c.name == row.name);
+            let mut scope = Scope(Vec::new());
+            if let Some(command) = command {
+                let fields: Vec<(&Ident, &Type)> =
+                    command.fields.iter().map(|(_, f, t)| (f, t)).collect();
+                scope.bind("command".to_string(), Known::Holder(fields));
+            }
+            let mut reader = Reader {
+                values: &values,
+                block: *block,
+                found: &mut found,
+            };
+            reader.fact(fact, &mut scope, &read_tables, command);
+        }
     }
     for (block, groups) in &policies {
         for group in groups {
@@ -607,6 +659,248 @@ impl<'a> Reader<'_, 'a> {
                 }
             }
             Tree::Nothing(_) => {}
+        }
+    }
+
+    /// Reads a fact: an expression as `expr` reads one, where a `match` on what a table holds
+    /// under a key, and the `match` of a walk of a whole table, bind the fields of the states they
+    /// name, and a walk of a list the command carries binds its element by the type written; of
+    /// the element, what it reads is a field the element has.
+    fn fact(
+        &mut self,
+        expr: &'a Expr,
+        scope: &mut Scope<'a>,
+        tables: &[(&'a Ident, Option<&'a Aggregate>)],
+        command: Option<&'a Command>,
+    ) {
+        let table = |expr: &Expr| -> Option<Option<&'a Aggregate>> {
+            let Expr::Path(path) = expr else {
+                return None;
+            };
+            let name = path.path.get_ident()?;
+            tables
+                .iter()
+                .find(|(t, _)| *t == name)
+                .map(|(_, aggregate)| *aggregate)
+        };
+        match expr {
+            Expr::Match(matched) => {
+                let by_key = match matched.expr.as_ref() {
+                    Expr::MethodCall(call) if call.method == "get" => {
+                        table(&call.receiver).map(|aggregate| (aggregate, call))
+                    }
+                    _ => None,
+                };
+                let Some((aggregate, call)) = by_key else {
+                    self.expr(expr, scope);
+                    return;
+                };
+                for argument in &call.args {
+                    self.expr(argument, scope);
+                }
+                for arm in &matched.arms {
+                    let depth = scope.0.len();
+                    match crate::fact::found_or_none(quote::ToTokens::to_token_stream(&arm.pat)) {
+                        Ok(found) => {
+                            let states: Vec<StatePat> = found.into_iter().flatten().collect();
+                            row_binding(aggregate, &states, scope);
+                        }
+                        Err(_) => scope.hide(&arm.pat),
+                    }
+                    self.fact(&arm.body, scope, tables, command);
+                    scope.0.truncate(depth);
+                }
+            }
+            Expr::MethodCall(call) => {
+                let closure = match call.args.first() {
+                    Some(Expr::Closure(closure)) if call.args.len() == 1 => closure,
+                    _ => {
+                        self.expr(expr, scope);
+                        return;
+                    }
+                };
+                if let Some(aggregate) = table(&call.receiver) {
+                    // A walk of a whole table: its closure binds the aggregate, and its `match`
+                    // each state's fields.
+                    let Expr::Match(matched) = closure.body.as_ref() else {
+                        self.expr(expr, scope);
+                        return;
+                    };
+                    for arm in &matched.arms {
+                        let depth = scope.0.len();
+                        match crate::fact::states_of(quote::ToTokens::to_token_stream(&arm.pat)) {
+                            Ok(states) => row_binding(aggregate, &states, scope),
+                            Err(_) => scope.hide(&arm.pat),
+                        }
+                        self.fact(&arm.body, scope, tables, command);
+                        scope.0.truncate(depth);
+                    }
+                    return;
+                }
+                self.call(call, scope);
+                self.expr(&call.receiver, scope);
+                self.list_walked(call, closure, command);
+                let depth = scope.0.len();
+                for input in &closure.inputs {
+                    match input {
+                        Pat::Type(typed) => match &*typed.pat {
+                            Pat::Ident(ident) if ident.subpat.is_none() => {
+                                scope.bind(ident.ident.to_string(), self.values.of(&typed.ty));
+                            }
+                            other => scope.hide(other),
+                        },
+                        other => scope.hide(other),
+                    }
+                }
+                self.fact(&closure.body, scope, tables, command);
+                scope.0.truncate(depth);
+            }
+            Expr::Binary(binary) => {
+                self.fact(&binary.left, scope, tables, command);
+                self.fact(&binary.right, scope, tables, command);
+            }
+            Expr::Unary(unary) => self.fact(&unary.expr, scope, tables, command),
+            Expr::Paren(paren) => self.fact(&paren.expr, scope, tables, command),
+            Expr::If(branch) => {
+                self.fact(&branch.cond, scope, tables, command);
+                match branch.then_branch.stmts.as_slice() {
+                    [Stmt::Expr(tail, None)] => self.fact(tail, scope, tables, command),
+                    _ => self.block(&branch.then_branch, scope),
+                }
+                if let Some((_, otherwise)) = &branch.else_branch {
+                    self.fact(otherwise, scope, tables, command);
+                }
+            }
+            Expr::Block(block) => match block.block.stmts.as_slice() {
+                [Stmt::Expr(tail, None)] => self.fact(tail, scope, tables, command),
+                _ => self.block(&block.block, scope),
+            },
+            other => self.expr(other, scope),
+        }
+    }
+
+    /// What a walk of a list a fact makes reads of other blocks: it walks a field of the command
+    /// that is a list of `value_objects!`, its closure names the type of that list's elements,
+    /// and what it reads of an element is a field of it. Said where the types are known.
+    fn list_walked(
+        &mut self,
+        call: &'a syn::ExprMethodCall,
+        closure: &'a syn::ExprClosure,
+        command: Option<&'a Command>,
+    ) {
+        let (Some(command), Expr::Field(field)) = (command, call.receiver.as_ref()) else {
+            return;
+        };
+        let (Member::Named(name), Expr::Path(base)) = (&field.member, field.base.as_ref()) else {
+            return;
+        };
+        if !base.path.is_ident("command") {
+            return;
+        }
+        let Some((_, _, ty)) = command.fields.iter().find(|(_, f, _)| f == name) else {
+            return;
+        };
+        let [Pat::Type(typed)] = closure.inputs.iter().collect::<Vec<_>>()[..] else {
+            return;
+        };
+        let Pat::Ident(element) = typed.pat.as_ref() else {
+            return;
+        };
+        let shown = |ty: &Type| quote::ToTokens::to_token_stream(ty).to_string();
+        let method = &call.method;
+        let at = |span: proc_macro2::Span, message: String| Crossed {
+            block: self.block,
+            at: span,
+            message,
+        };
+        let list = match self.values.of(ty) {
+            Known::Value(value) => self.values.get(value),
+            Known::Holder(_) | Known::Integer(_) | Known::Unknown => None,
+        };
+        let held = match list {
+            Some(Value::List { element, .. }) => element,
+            Some(other) => {
+                let found = at(
+                    name.span(),
+                    format!(
+                        "`command.{name}.{method}` walks a list, and `{name}` of `{}` is `{}`, \
+                         which `value_objects!` declares as no list: a fact walks a field of the \
+                         command whose value is a list, `Lines(List<Line>, at most 8);`",
+                        command.name,
+                        name_of(other)
+                    ),
+                );
+                self.found.push(found);
+                return;
+            }
+            None => return,
+        };
+        if shown(held) != shown(&typed.ty) {
+            let span = quote::ToTokens::to_token_stream(&typed.ty)
+                .into_iter()
+                .next()
+                .map_or(element.ident.span(), |t| t.span());
+            let found = at(
+                span,
+                format!(
+                    "the closure of `command.{name}.{method}` binds a `{}`, and the elements of \
+                     `{}` are `{}`: write `|{}: {}|`",
+                    shown(&typed.ty),
+                    shown(ty),
+                    shown(held),
+                    element.ident,
+                    shown(held)
+                ),
+            );
+            self.found.push(found);
+            return;
+        }
+        let fields: Option<Vec<&Ident>> = match self.values.of(held) {
+            Known::Value(value) => match self.values.get(value) {
+                Some(Value::Record { fields, .. }) => {
+                    Some(fields.iter().map(|(_, f, _)| f).collect())
+                }
+                Some(_) => Some(Vec::new()),
+                None => None,
+            },
+            Known::Holder(_) | Known::Integer(_) | Known::Unknown => None,
+        };
+        let Some(fields) = fields else {
+            return;
+        };
+        let mut wrong = None;
+        element_fields(
+            &quote::ToTokens::to_token_stream(&closure.body),
+            &element.ident,
+            &mut |field| {
+                if wrong.is_none() && !fields.contains(&field) {
+                    wrong = Some(field.clone());
+                }
+            },
+        );
+        if let Some(field) = wrong {
+            let has = if fields.is_empty() {
+                format!("a `{}` has no fields", shown(held))
+            } else {
+                format!(
+                    "its fields are {}",
+                    fields
+                        .iter()
+                        .map(|f| format!("`{f}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            let found = at(
+                field.span(),
+                format!(
+                    "the closure of `command.{name}.{method}` reads `{}.{field}`, and `{}` has no \
+                     field `{field}`: {has}",
+                    element.ident,
+                    shown(held)
+                ),
+            );
+            self.found.push(found);
         }
     }
 

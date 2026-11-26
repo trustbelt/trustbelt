@@ -1281,6 +1281,18 @@ impl<'a> Writer<'a> {
                         format!("one aggregate of `{table}`, by the key `{key}`")
                     }
                     Read::Walk { table } => format!("every aggregate of `{table}`"),
+                    Read::EachByKey { list, table, key } => format!(
+                        "for each element of `{list}`, one aggregate of `{table}`, by the key `{key}`"
+                    ),
+                    Read::ByHand { formula, tables } => format!(
+                        "{}, through the formula written by hand `{formula}`, which the store \
+                         answers as a question of its own",
+                        tables
+                            .iter()
+                            .map(|t| format!("`{t}`"))
+                            .collect::<Vec<_>>()
+                            .join(" and ")
+                    ),
                     Read::Alone { aggregate } => format!("the aggregate alone `{aggregate}`"),
                 })
                 .collect();

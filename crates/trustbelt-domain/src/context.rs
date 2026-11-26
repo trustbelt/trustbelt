@@ -2,9 +2,9 @@
 
 #[cfg(verus_only)]
 use crate::aggregate::Aggregate;
-use crate::decider::Decider;
 #[cfg(verus_only)]
 use crate::decider::{AggregateEventOf, Changes, Creates, lemma_handled, rejected_by};
+use crate::decider::{Decider, NoFieldFromFacts};
 use crate::policy::Deferral;
 #[cfg(verus_only)]
 use crate::policy::Then;
@@ -1791,6 +1791,23 @@ pub trait Meets<D: Decider>: BoundedContext {
                 Some(aggregate) => (self.step(Routed::External(Self::routed(key, command))) is Err)
                     == rejected_by::<D>(&aggregate, &command),
             },
+    ;
+}
+
+/// An external command whose row in `bounded_context!` says `facts: none`: it claims nothing of
+/// the context, so its facts are true in every context. `bounded_context!` writes it for each such
+/// command and Verus proves it from the block's `truthful`, so that an application shows such a
+/// command truthful in one line (`context.facts_are_true(key, command)`), and needs no formula the
+/// block writes.
+#[diagnostic::on_unimplemented(
+    message = "`{D}` is no external command of `{Self}` whose row says `facts: none`",
+    note = "`bounded_context!` writes `NoFact` for each `external` command whose row says `facts: none`; a command whose row states a fact is read with `work::ReadsFacts`, which gives it with its facts true"
+)]
+pub trait NoFact<D: NoFieldFromFacts>: Meets<D> {
+    /// The command, sent with any key, is truthful in this context.
+    proof fn facts_are_true(self, key: Self::Key, command: D)
+        ensures
+            self.truthful(&Self::routed(key, command)),
     ;
 }
 

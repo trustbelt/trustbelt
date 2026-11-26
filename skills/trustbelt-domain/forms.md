@@ -598,7 +598,7 @@ Nothing is by default: a field left out is refused with its name, what it decide
       shown by an_accountant_enters_capital_paid_in;
   ```
 
-- A fact: what an external command says of other aggregates, a condition over the command, its key and the tables, which the unit of work checks before any decision, with a doc comment on the row that says what it is. It reads one aggregate by its key (`members.get(..)`) or every aggregate (`members.any(..)`), and an aggregate alone by its name (`book`); a `match` names every state. A command that says nothing of other aggregates writes `facts: none`, and its row has no doc comment. `facts` is always written, because nothing else decides it. A field of the command that the fact holds true is declared `from facts` in `command!`: then the fact reads it, and `facts: none` is refused. A fact a command should carry and does not, where no field says so, is found by Verus only where an invariant of the context states the rule, as one the command does not keep, so a rule over a table is stated as an invariant as well. From `example/grammar/domain/src/lib.rs`:
+- A fact: what an external command says of other aggregates, a condition over the command, its key and the tables, which the unit of work checks before any decision, with a doc comment on the row that says what it is. It reads one aggregate by its key (`members.get(..)`), every aggregate (`members.any(..)`), or one aggregate by its key for each element of a list the command carries (`command.members.all(..)`), and an aggregate alone by its name (`book`); where none of these says it, it asks a question written by hand (`spec_joined(members, command)`); a `match` names every state. A command that says nothing of other aggregates writes `facts: none`, and its row has no doc comment. `facts` is always written, because nothing else decides it. A field of the command that the fact holds true is declared `from facts` in `command!`: then the fact reads it, and `facts: none` is refused. A fact a command should carry and does not, where no field says so, is found by Verus only where an invariant of the context states the rule, as one the command does not keep, so a rule over a table is stated as an invariant as well. From `example/grammar/domain/src/lib.rs`:
 
   ```rust
   /// Whether the member asking joined, as the command says: the fact reads one member by
@@ -621,6 +621,30 @@ Nothing is by default: a field left out is refused with its name, what it decide
           == (book.cash.debit.can_add(command.amount) && book.receivable.credit.can_add(command.amount)),
       proved by lemma_repaying_keeps_the_invariants,
       shown by a_repayment_posts_to_the_book_in_the_same_command;
+  ```
+
+- A fact that reads a table by key for each element of a list the command carries: the frame's `all` or `any` of a field of the command, `command.members.all(|member: MemberId| ..)`, its element's type written, whose closure reads a table by key alone, no walk of a whole table and no other list that reads one. The store answers it as a question of the context's port, as a walk of a whole table, and may read every element's aggregate in one query (`accredit_all_members(command)`). A command whose event issues a command for each element (`now each`) carries this fact so that none of those commands is rejected. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  /// Whether each member of the group joined, as the command says: the fact reads each by
+  /// their key.
+  external Accredit on course, sent by Staff,
+      facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member) {
+          Some(Joined) | Some(Rewarded) => true,
+          Some(NotJoined) | None => false,
+      }),
+      proved by lemma_accrediting_keeps_the_invariants,
+      shown by a_group_trained_elsewhere_is_accredited;
+  ```
+
+- A fact that asks the store a question written by hand, where no other form says what the fact needs: a call of a helper formula, `spec_joined(members, command)`, given each table it reads, each aggregate alone, `command` and the key, each by its name. Beside it in `verus!` the author writes the formula, a `spec fn` with a doc comment over each table as a `Map` (the document prints it), and its code over each table held in memory, `fn joined(members: &Table<MemberId, Member>, command: Enrol) -> (out: bool) ensures out == spec_joined(members@, command)`. The block makes it a question of the context's port whose `ensures` is the formula over what the store shows, which the port that holds the context in memory answers with the code, proved; a store answers it with the query of its choice. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  /// Whether the member put on the course joined, as the command says: the fact asks the
+  /// store a question written by hand, the helper `spec_joined` and its code `joined`.
+  external Enrol on course, sent by Staff,
+      facts: (command.standing == Membership::Member) == spec_joined(members, command),
+      shown by a_member_is_put_on_the_course;
   ```
 
 - A fact determines each field `from facts`: on every way through it, under `&&`, in each arm of a `match` and each branch of an `if`, it says once what each field equals, and the working set reads it so before the command is sent (`work::ReadsFacts`, which the block writes for each command that states a fact, through the questions `checks` asks). `command.f == <value>` reads the value; `(command.f == Case) == <condition>` reads `Case` where the condition holds and the other variant where it does not, on a choice of two variants that carry nothing alone. Where what a field equals depends on a state, the `match` stands on the side of the value, with a value in every arm. `true` as an arm, an arm that says nothing of a field another says, and `(command.f == Case) == ..` on a choice of three variants determine nothing, and a field said twice may be said two values: each is refused. From `example/lender/domain/src/application/context.rs`:

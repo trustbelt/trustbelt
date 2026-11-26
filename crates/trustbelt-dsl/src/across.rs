@@ -2599,6 +2599,22 @@ fn fact_matches<'a>(expr: &Expr, context: &Context<'a>, out: &mut Vec<FactMatch<
                     arms.push((states, arm.body.to_token_stream()));
                 }
                 out.push((table, arms, false, call.method.span()));
+            } else if table_of(&call.receiver).is_none() {
+                // A walk of a list: what its closure reads of a table by key.
+                for argument in &call.args {
+                    if let Expr::Closure(closure) = argument {
+                        fact_matches(&closure.body, context, out);
+                    }
+                }
+            }
+        }
+        Expr::If(branch) => {
+            fact_matches(&branch.cond, context, out);
+            if let Some(tail) = block_tail(&branch.then_branch) {
+                fact_matches(tail, context, out);
+            }
+            if let Some((_, otherwise)) = &branch.else_branch {
+                fact_matches(otherwise, context, out);
             }
         }
         Expr::Match(matched) => {

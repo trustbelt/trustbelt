@@ -236,9 +236,15 @@ is their fold by `lemma_sum_is_fold`, each a lemma of the list's value. From the
 
 `lemma_fanned_keeps` asks each step to be carried out, which gives the second part of the
 statement: nothing after the first step rejects the command. Where nothing in the context makes a
-command of the fan certain (an element names an aggregate that may not be stored), a fact would
-have to say so of each element, and none can yet ([BACKLOG.md](../BACKLOG.md)); the first part,
-the context the chain leaves if it is carried out, is then proved with
+command of the fan certain (an element names an aggregate that may not be stored), a fact of the
+command says so of each element of the list it carries, and the decision rejects the command where
+it is false: the tool hire's `Accredit` says each member of the group joined (`command.members.all(
+|member: MemberId| match members.get(member) { .. })`). The proof reads the fact one element at a
+time with `lemma_all_is_every`, from the closure the block writes in `truthful`, and gives each
+step from it (`lemma_accrediting_keeps_the_invariants`). What a fact says of each element holds of
+the context before the command, so the steps of the elements before one must keep it (an account
+open stays open; two lines with room each alone in one account do not both fit). Without such a
+fact, the first part, the context the chain leaves if it is carried out, is proved with
 `lemma_fanned_keeps_where_carried`, and the second does not verify.
 
 **A proof by hand in a large context.** `lender.step(routed)` is read with every arm of `step`,

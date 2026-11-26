@@ -95,19 +95,15 @@ checked that a cheap agent can write them alone.
    decision that reads an account's balance through a fact: 650 verified, no lemma the frame
    lacks. Where it stopped:
    - an entry of several lines posts to each of its accounts with `now each lines, |line: Line|
-     Post(line.account) { .. }`, a command at once for each element of a list the event carries
-     (built: the frame's fold `fanned` and its lemmas, the block, the scenario of a fan at the first
-     event, the tool hire's safety course). A probe with a chart of accounts listed in a table, an
-     entry of up to 8 lines written by one external command and each line posted by the fan proves
-     that the debits of all accounts equal their credits after it (197 verified, with
-     `lemma_fanned_keeps_where_carried`, `lemma_sum_is_fold` and `lemma_sum_along_changed`). Left:
-     the second part of `command_keeps_sound`, that no posting rejects the entry, does not verify,
-     since nothing says that each line's account is open and has room: a fact that reads a table
-     for each element of a list (`command.lines.all(|line: Line| match accounts.get(line.account)
-     { .. })`) is refused ("this part of the fact names the table `accounts`; a fact reads a table
-     in one of two ways .."). A fact over each element of a list, against a table, is the form that
-     would close it (the maintainers decide); without it an entry posts only to accounts an
-     invariant holds open, or its accounts are fields of the command, each read by key;
+     Post(line.account) { .. }`, and its fact says of each line, against the chart, that its
+     account is open (`command.lines.all(|line: Line| match accounts.get(line.account) { .. })`,
+     built: a question of the port, `example/grammar`'s `Accredit`). A probe of the ledger proves
+     both clauses of `command_keeps_sound` so (183 verified). Left: room. A fact speaks of the
+     context before the command, so "each line's account has room for the line" does not give that
+     two lines to one account both fit, and the second clause fails; what the business means (the
+     lines to each account, added up, fit) is a sum over the lines of one account inside the
+     closure, a nested walk of the list that no form takes yet, or a question written by hand
+     (`spec_fits(accounts, command)`) whose proof by hand of the fan carries the sum per account;
    - two entries under one payment in one unit of work prove by hand and have no scenario: the
      walk of `scenario!` takes no row of two commands that each lead on (the Medium item below);
    - nothing writes the ledger once for two bounded contexts, and nothing will: a part taken
@@ -150,6 +146,11 @@ Limits of what a domain can say:
   line of sixteen commands, each on a table of its own, failed in `<Context>Working::written`,
   which `bounded_context!` writes, on the solver's limit, whatever the scenario's walk. Not
   looked into.
+- **A context that asks nothing of the outside does not verify.** `requests: none` writes `pub
+  enum Request {}`, and Verus refuses an enum without a variant ("datatype must have at least one
+  non-recursive variant"), as it does for a context without internal commands, which the block
+  gives a unit `Internal` instead. No example writes `requests: none`, so no gate met it; found by
+  the probe of a ledger.
 - **A row with `now each` issues nothing else, and the commands it issues lead to nothing at
   once.** An event that issues a command for each element of a list and sends a request too (an
   order placed that reserves each line and asks for the payment) is not written, and a state its
@@ -363,7 +364,13 @@ The store, for whoever writes or runs one:
   fields a reading of the facts (`work::ReadsFacts`) gives back as they came, from the fields it
   declares without `from facts`; the rule `unstated`, which holds what the frame assumes of the
   names a block writes, does not read it, since what a block becomes no longer marks which fields
-  come `from facts`. A `sent_alike` that left a field out would let a reading change it.
+  come `from facts`. A `sent_alike` that left a field out would let a reading change it. And an
+  application that reads facts builds the command whole first, with a value for each field `from
+  facts` that the reading then replaces, once as code and once as formula: no constructor from the
+  sender's fields alone exists, since a field `from facts` has no default. Options: an associated
+  type of the sender's fields that `read_facts` takes instead of the command (a change of
+  `work::ReadsFacts` and of what `command!` writes), or a formula `sent_with(self, <the sender's
+  fields>)` beside `sent_alike`, which saves the formula and not the placeholder.
 - **The imports under `#[cfg(verus_only)]`** (the maintainers decide). `trustbelt fmt` writes
   them, and the rule `hidden` holds them, in some 1,900 lines of the tool (`imports.rs`,
   `erased.rs`, `by_hand.rs`); without them a proof by hand names each item by its path.

@@ -485,12 +485,14 @@ generated from the blocks (below).
 for each element of a list its event carries, in the list's order, in the same unit of work: after
 `now each`, the field of the event that holds the list, which the row names, and a closure that
 names the type of each element, as a list's `all` does, and gives the command, its key read from
-the element. From the tool hire, whose course held certifies each member on it:
+the element. From the tool hire, whose course held certifies each member on it, and whose
+accreditation certifies each member of the group the command carries:
 
 ```rust
         Course {
             Enrol::Enrolled             => nothing;
             Hold::Given { attendees }   => now each attendees, |attendee: MemberId| Certify(attendee);
+            Accredit::Accredited { members } => now each members, |member: MemberId| Certify(member);
         }
 ```
 
@@ -511,15 +513,20 @@ commands over the elements (`context::fanned`, `lemma_each_command_follows`): ea
 context the one before it left. Every command of the fan is carried out in the unit of work, so
 nothing in it may reject the command (`Sound::command_keeps_sound`): the first link checks what an
 element needs, or an invariant of the context holds it, as the tool hire's
-`everyone_on_the_course_is_a_member` holds that each member on the course joined. A fact cannot
-say it of each element against a table yet: `command.lines.all(|line: Line| ..)` that reads a
-table inside is refused ([BACKLOG.md](../BACKLOG.md)). A command that issues a fan is proved by
-hand ([Writing a proof](proofs.md)). It is not a mass operation: a command for each aggregate of a
+`everyone_on_the_course_is_a_member` holds that each member on the course joined, or a fact of
+the command says it of each element of a list it carries, as the tool hire's `Accredit` says that
+each member of the group joined (`command.members.all(|member: MemberId| match members.get(member)
+{ .. })`, below). Such a fact reads each element against the context before the command: where
+the commands of the elements before it change what it reads (two lines that post to one account,
+each with room alone), the fact does not say that the later one fits, and the proof fails; say
+then what the whole list needs. A command that issues a fan is proved by hand ([Writing a
+proof](proofs.md)). It is not a mass operation: a command for each aggregate of a
 table (a schedule over every loan) is still sent from outside, one command for each.
 
 **A fact** of an external command is a condition over the command's key and the command, checked
 by the unit of work against what the store shows before any decision, and again on every repeat; it
-reads one aggregate by its key or every aggregate, and an aggregate alone by its name, as an
+reads a table in one of three ways: one aggregate by its key, every aggregate, or one aggregate by
+its key for each element of a list the command carries; and an aggregate alone by its name, as an
 invariant does (the lender's `Repay`: `book.cash.debit.can_add(command.amount)`). A condition over a
 whole table is written as it means, `members.any(|member| ..)`, which the proofs read; nothing of a
 query or an index is written in a domain. The unit of work asks it of the store as a question of
@@ -528,6 +535,48 @@ it) and answers the condition (`join_any_member(command)`); the store promises t
 equals the condition over the context it shows, and may answer it from an index of its own without
 reading a member. Its `ensures` is the condition as written; the reference store answers it by
 walking every aggregate, proved, and the conformance run holds any other store to it.
+
+A condition on each element of a list the command carries is the frame's `all` or `any` of a
+field of the command, the element's type written, whose closure reads a table by key, as the tool
+hire's `Accredit`:
+
+```rust
+        external Accredit on course, sent by Staff,
+            facts: (command.standing == Membership::Member) == command.members.all(|member: MemberId| match members.get(member) {
+                Some(Joined) | Some(Rewarded) => true,
+                Some(NotJoined) | None => false,
+            }),
+```
+
+It is a question of the port too (`accredit_all_members(command)`), which a store may answer with
+one query over every element's key; the reference store walks the list with the frame's `all`,
+reading the table for each element, proved. Inside the closure a table is read by key alone: a
+walk of a whole table, another list that reads one, a list held by an aggregate and `sum`,
+`without` or `replacing` are refused at the word, each with this form.
+
+**A question written by hand.** Where none of these says what a fact needs, it calls a helper
+formula written by hand, given each table it reads, each aggregate alone, `command` and the key, each
+by its name, as the tool hire's `Enrol`: `facts: (command.standing == Membership::Member) ==
+spec_joined(members, command)`. Beside it in `verus!` stand the formula, a `spec fn` whose name
+begins with `spec_`, with a doc comment, over each table as a `Map` (the document prints it), and
+its code of the same name without `spec_` over each table held in memory, whose one `ensures` is
+the formula over what the table holds:
+
+```rust
+pub open spec fn spec_joined(members: Map<MemberId, Member>, command: Enrol) -> bool {
+    is_member(members, command.attendee)
+}
+
+pub fn joined(members: &Table<MemberId, Member>, command: Enrol) -> (out: bool)
+    ensures
+        out == spec_joined(members@, command),
+{ .. }
+```
+
+The block opens neither: the fact is a question of the port (`enrol_joined(command)`) whose
+`ensures` is the formula over what the store shows, the port that holds the context in memory
+answers it by calling the code, proved against it, and `checks` and the reading of a field `from
+facts` call the port as for any question. It stands inside no walk.
 
 **An invariant of the context** is its name, its formula and, after the word `refuses`, a context
 it refuses, its tables in braces as a state's refused value is, with no `;` between them. A
@@ -564,7 +613,7 @@ or a `forall` binds. A binding that would hide `command` or the key is refused. 
 |---|---|
 | the block | the context's struct (a `Map` for each table, in specifications only), the enums `External`, `Internal`, `ExternalKind`, `DomainEvent`, `Request`, `Actor`, `Rejection`, `Awaited`, and `BoundedContext`, `Chained` and `Sound` for it |
 | `sent by` | `permitted` (a formula) and `permits` (its code) |
-| `facts` | `truthful`, and `checks` through the context's port, each fact in a function of its own whose one `ensures` says it gives `truthful` of the context the store showed; a question of the port for each walk of a whole table the fact makes; `ReadsFacts` of the working set for each command with a fact, its reading through the same reads and questions |
+| `facts` | `truthful`, and `checks` through the context's port, each fact in a function of its own whose one `ensures` says it gives `truthful` of the context the store showed; a question of the port for each walk of a whole table the fact makes, each walk of a list that reads a table, and each question written by hand; `NoFact` for each external command of `facts: none`; `ReadsFacts` of the working set for each command with a fact, its reading through the same reads and questions |
 | `waiting` | `awaited` (and `awaiting`, its code) and `asked_for` |
 | `commands` | `step`, an arm for each command, each the frame's one step on a table (`context::stepped_in`); `Meets` for each external command, the aggregate it decides on; for each external command without `proved by`, the lemma of its one step; `example_is_carried` from each `shown by` |
 | `policies` | the reaction, as formula and as code, and the weight of each command, so that a cycle of reactions is refused at the block |
@@ -763,6 +812,7 @@ store, what the store must do.
 | `context::Sound` | `bounded_context!` | a context is sound exactly where it is steady and `keeps` each invariant of `Invariant`; the `unsound_example` of each invariant is steady and does not `keep` it, or (`NoInvariant`) every steady context is sound; the initial bounded context is sound; `command_keeps_sound`: every external command, carried out whole, leaves a sound context sound, and nothing after its own step rejects it; `example_is_carried` for each kind of external command, in a context its example's history reaches from the initial one |
 | `context::Commands` | `bounded_context!`, for `External` | that the context it names has these external commands: a bound the compiler checks |
 | `context::Meets` | `bounded_context!`, for each external command, with the key of its table, or `()` on an aggregate alone | `step` rejects the command where `meets` gives no aggregate, and otherwise exactly where the decision on the aggregate it gives rejects it (`step_decides_on_what_it_meets`) |
+| `context::NoFact` | `bounded_context!`, for each external command whose row says `facts: none` | the command, sent with any key, is `truthful` in every context (`facts_are_true`), so that an application shows it in one line |
 | `table::Happens` | `bounded_context!`, for each table | `made` equals `of` |
 | `work::Working` | `bounded_context!` (the working set) | `apply`, `react`, `permits`, `answering`, `checks` and `awaiting` equal `step`, `reaction`, `permitted`, `answers`, `truthful` (of `opened_on`, the context the store showed) and `awaited`, and none changes `opened_on`; `checks` and `awaiting` leave the view as it was; `same_command` and `same_actor` are equality; `kept_aside` copies the writes and `back_to` returns to them |
 | `work::ReadsFacts` | `bounded_context!`, for the working set, for each external command whose row states a fact | `read_facts` gives the command `sent_alike` the one given, with its fact true of `opened_on`, and changes neither the view nor `opened_on` |
@@ -836,7 +886,10 @@ the key and the command whole, whatever those fields hold, and gets the command 
 them read as the fact says and every other field as it came, true of that context, which Verus
 proves. It then sends that command through `execute`, which checks it again; where another writer
 changed the context in between, the command is turned away as untrue, and the application reads
-again. A command whose every field is the sender's has nothing to read and is sent as it is.
+again. A command whose every field is the sender's has nothing to read and is sent as it is; its
+row says `facts: none`, and the frame states that it is truthful in every context
+(`context::NoFact::facts_are_true`, which the block writes and Verus proves), so an application's
+proof shows it in one line and reads nothing the block writes.
 
 ## The store
 
@@ -845,7 +898,7 @@ store may serve many writers at once; the contract says what it promises and the
 how ([Writing a store](writing-a-store.md) states it). A domain reaches a store through the port of
 its context alone, named methods that take parameters, which the block writes and the adapter
 implements: a read and a write for each table, and a question for each walk of a whole table a
-fact makes, whose answer the store promises equals the fact's condition over the context it shows. `store::execute` carries out a command an
+fact makes, each walk of a list that reads a table and each question written by hand, whose answer the store promises equals the fact's condition over the context it shows. `store::execute` carries out a command an
 actor sent, and `store::answer` the answer to a request of the outbox. `answer` refuses a place
 that holds no request (`NoRequest`) and a command that does not answer the request there
 (`NotAnAnswer`, by what the request's row of `requests` names after `answered by`), changing
