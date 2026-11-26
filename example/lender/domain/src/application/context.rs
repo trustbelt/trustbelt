@@ -51,27 +51,29 @@ bounded_context! {
         /// Whether the applicant has a loan open, and whether the book has room for the loan's
         /// entry, as the command says: the fact reads the application by its key and, for its
         /// applicant, walks every loan, so wherever the application has an applicant, the first is
-        /// checked; where it holds an offer, the second is checked against the book, for the
-        /// principal offered, on the two sides the loan's entry posts to.
+        /// checked, and where nobody applied there is no loan of theirs; where it holds an offer,
+        /// the second is checked against the book, for the principal offered, on the two sides the
+        /// loan's entry posts to, and where it holds none the chain posts nothing, which the book
+        /// has room for.
         external AcceptOffer(id) on applications, sent by Borrower(command.by),
-            facts: match applications.get(id) {
-                Some(Offered(application)) =>
-                    ((command.open_loans == OpenLoans::HasOne) == loans.any(|loan| match loan {
-                        Outstanding(open) => open.borrower == application.applicant,
-                        NotOpened | Closed => false,
-                    }))
-                    && ((command.room == BookRoom::HasRoom)
-                        == (book.receivable.debit.can_add(application.terms.principal)
-                            && book.cash.credit.can_add(application.terms.principal))),
+            facts: ((command.open_loans == OpenLoans::HasOne) == match applications.get(id) {
                 Some(AwaitingKyc(application)) | Some(Scoring(application)) | Some(AwaitingDecision(application))
-                | Some(Accepted(application)) | Some(Declined(application)) | Some(Expired(application)) =>
-                    (command.open_loans == OpenLoans::HasOne) == loans.any(|loan| match loan {
+                | Some(Offered(application)) | Some(Accepted(application)) | Some(Declined(application))
+                | Some(Expired(application)) =>
+                    loans.any(|loan| match loan {
                         Outstanding(open) => open.borrower == application.applicant,
                         NotOpened | Closed => false,
                     }),
                 // Nobody applied: there is no applicant to ask about, and the command is rejected.
-                Some(NotApplied) | None => true,
-            },
+                Some(NotApplied) | None => false,
+            })
+                && ((command.room == BookRoom::HasRoom) == match applications.get(id) {
+                    Some(Offered(application)) =>
+                        book.receivable.debit.can_add(application.terms.principal)
+                            && book.cash.credit.can_add(application.terms.principal),
+                    Some(NotApplied) | Some(AwaitingKyc) | Some(Scoring) | Some(AwaitingDecision)
+                    | Some(Accepted) | Some(Declined) | Some(Expired) | None => true,
+                }),
             proved by lemma_accepting_an_offer_keeps_the_invariants,
             shown by accepting_an_offer_opens_the_loan_and_posts_it_in_the_same_unit_of_work;
         external Expire(id) on applications, sent by System, facts: none,

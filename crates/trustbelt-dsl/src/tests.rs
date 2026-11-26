@@ -2643,6 +2643,118 @@ fn context_refuses_a_fact_that_reads_a_table_otherwise_and_a_command_put_off_wit
     );
 }
 
+/// The working set reads each field a fact says what it equals, through the questions `checks`
+/// asks: a case of a choice of two, or the other where the condition is false; a value, as the
+/// fact gives it; in each arm of a read by key. A fact that says nothing of a field on some way
+/// through it, says one twice, or says something no reading takes, is refused at the place.
+#[test]
+fn context_reads_each_field_a_fact_determines_and_refuses_one_it_leaves_free() {
+    let out = becomes(crate::expand_bounded_context, HIRE);
+    holds_in(
+        &out,
+        "impl<R: HirePort> ::trustbelt_domain::work::ReadsFacts<Join> for HireWorking<R> {",
+        &[
+            "fn read_facts(&mut self, given: &MemberId, command: Join) -> (read: Join) {",
+            "let mut reading = command; reading.card_use = if self.port.join_any_member(command) { CardUse::Taken } else { ::trustbelt_domain::decider::ChoiceOfTwo::other(CardUse::Taken) }; reading",
+        ],
+    );
+    holds_in(
+        &out,
+        "impl<R: HirePort> ::trustbelt_domain::work::ReadsFacts<Ask> for HireWorking<R> {",
+        &[
+            "reading.membership = if (match (self.port.member(command.member)) { Some(Member::Joined { .. }) => { true } Some(Member::NotJoined { .. }) | None => { false } }) { Membership::Member } else { ::trustbelt_domain::decider::ChoiceOfTwo::other(Membership::Member) };",
+        ],
+    );
+    assert!(
+        !out.contains("ReadsFacts<Collect>"),
+        "a command of `facts: none` has nothing to read: {out}"
+    );
+    let ask =
+        "facts: (command.membership == Membership::Member) == match members.get(command.member) {
+                Some(Joined) => true,
+                Some(NotJoined) | None => false,
+            },";
+    let valued = becomes(
+        crate::expand_bounded_context,
+        &HIRE.replace(
+            ask,
+            "facts: match members.get(command.member) {
+                Some(Joined) => command.membership == Membership::Member,
+                Some(NotJoined) | None => command.membership == Membership::NotMember,
+            },",
+        ),
+    );
+    holds_in(
+        &valued,
+        "impl<R: HirePort> ::trustbelt_domain::work::ReadsFacts<Ask> for HireWorking<R> {",
+        &[
+            "match (self.port.member(command.member)) { Some(Member::Joined { .. }) => { reading.membership = Membership::Member; } Some(Member::NotJoined { .. }) | None => { reading.membership = Membership::NotMember; } }",
+        ],
+    );
+    for (written, told) in [
+        (
+            "facts: match members.get(command.member) {
+                Some(Joined) => (command.membership == Membership::Member) == true,
+                Some(NotJoined) | None => true,
+            },",
+            "`true` here says nothing of `command.membership`",
+        ),
+        (
+            "facts: match members.get(command.member) {
+                Some(Joined) => (command.membership == Membership::Member) == true,
+                Some(NotJoined) | None => (command.card == Card::NONE) == true,
+            },",
+            "this arm says nothing of `command.card`, which the fact says in another",
+        ),
+        (
+            "facts: ((command.membership == Membership::Member) == members.any(|member| match member { Joined(joined) => joined.card == command.card, NotJoined => false }))
+                && (command.membership == Membership::NotMember),",
+            "the fact says what `command.membership` equals twice on one way through it",
+        ),
+        (
+            "facts: command.membership == Membership::Member || members.any(|member| match member { Joined(joined) => joined.card == command.card, NotJoined => false }),",
+            "the unit of work reads each field `from facts` from what the fact says it equals, and this part says no field",
+        ),
+    ] {
+        says(
+            &refused(crate::expand_bounded_context, &HIRE.replace(ask, written)),
+            &[told],
+        );
+    }
+}
+
+/// A choice of two variants that carry nothing gives the other of each, which a fact that says
+/// when a field is one of them reads where the condition is false; a choice of three, or one whose
+/// variant carries something, does not.
+#[test]
+fn a_choice_of_two_gives_the_other_variant() {
+    let out = becomes(
+        crate::expand_value_objects,
+        "
+        /// Whether a card is held.
+        CardUse { Free, Taken }
+        /// What the provider said.
+        Kyc { Verified, Unreadable, Mismatch }
+        /// A score, or none.
+        Bureau { Scored { score: Score }, NoRecord }
+        /// A score.
+        Score(u16);
+",
+    );
+    holds(
+        &out,
+        &[
+            "impl ::trustbelt_domain::decider::ChoiceOfTwo for CardUse { fn other(self) -> (other: Self) { match self { CardUse::Free => CardUse::Taken, CardUse::Taken => CardUse::Free, } } }",
+        ],
+    );
+    for name in ["Kyc", "Bureau", "Score"] {
+        assert!(
+            !out.contains(&format!("ChoiceOfTwo for {name}")),
+            "{name}: {out}"
+        );
+    }
+}
+
 #[test]
 fn scenario_states_its_facts_true_at_the_line_of_when_and_counts_what_follows_in_its_walk() {
     let out = becomes(
@@ -5167,7 +5279,7 @@ const MARKED_CONTEXT: &str = r#"
     commands {
         /// Join.
         external Join(id) creates members, sent by Auditor,
-            facts: command.card.fact_before_walk() == members.any(|member| match member {
+            facts: (command.card_use == command.card.fact_before_walk()) == members.any(|member| match member {
                 Joined(joined) => joined.card.fact_of_walk(command.card),
                 NotJoined => command.card.fact_of_walk_otherwise(),
             }),
@@ -5176,7 +5288,7 @@ const MARKED_CONTEXT: &str = r#"
         internal Reward(id) on members;
         /// Ask.
         external Ask(id) creates bookings, sent by Customer(command.member.permit_of_ask()) | Staff,
-            facts: command.member.fact_before_key() == match members.get(command.member.key_of_fact()) {
+            facts: (command.membership == command.member.fact_before_key()) == match members.get(command.member.key_of_fact()) {
                 Some(Joined(joined)) => joined.card.fact_of_joined(),
                 Some(NotJoined) | None => command.card.fact_of_none(),
             },
@@ -5271,7 +5383,7 @@ const MARKED_MEMBERS: &str = r#"
     commands {
         /// Join.
         external Join(id) creates members, sent by Auditor,
-            facts: command.card.fact_before_walk() == members.any(|member| match member {
+            facts: (command.card_use == command.card.fact_before_walk()) == members.any(|member| match member {
                 Joined(joined) => joined.card.fact_of_walk(command.card),
                 NotJoined => command.card.fact_of_walk_otherwise(),
             }),
@@ -5293,7 +5405,7 @@ const MARKED_BOOKINGS: &str = r#"
     commands {
         /// Ask.
         external Ask(id) creates bookings, sent by Customer(command.member.permit_of_ask()) | Staff,
-            facts: command.member.fact_before_key() == match members.get(command.member.key_of_fact()) {
+            facts: (command.membership == command.member.fact_before_key()) == match members.get(command.member.key_of_fact()) {
                 Some(Joined(joined)) => joined.card.fact_of_joined(),
                 Some(NotJoined) | None => command.card.fact_of_none(),
             },
@@ -5368,8 +5480,8 @@ fn marked_context_holds(out: &str) {
         out,
         "open spec fn truthful(&self, routed: &External) -> bool",
         &[
-            "External::Join(_key, command) => (command.card.spec_fact_before_walk()) == ((exists |stored_key: MemberId| #[trigger] self.members.contains_key(stored_key) && (match self.members[stored_key] { Member::Joined(joined) => { joined.card.spec_fact_of_walk(command.card) } Member::NotJoined { .. } => { command.card.spec_fact_of_walk_otherwise() } }))),",
-            "External::Ask(_key, command) => (command.member.spec_fact_before_key()) == ((match (if self.members.contains_key(command.member.spec_key_of_fact()) { Some(self.members[command.member.spec_key_of_fact()]) } else { None }) { Some(Member::Joined(joined)) => { joined.card.spec_fact_of_joined() } Some(Member::NotJoined { .. }) | None => { command.card.spec_fact_of_none() } })),",
+            "External::Join(_key, command) => (((command.card_use) == (command.card.spec_fact_before_walk()))) == ((exists |stored_key: MemberId| #[trigger] self.members.contains_key(stored_key) && (match self.members[stored_key] { Member::Joined(joined) => { joined.card.spec_fact_of_walk(command.card) } Member::NotJoined { .. } => { command.card.spec_fact_of_walk_otherwise() } }))),",
+            "External::Ask(_key, command) => (((command.membership) == (command.member.spec_fact_before_key()))) == ((match (if self.members.contains_key(command.member.spec_key_of_fact()) { Some(self.members[command.member.spec_key_of_fact()]) } else { None }) { Some(Member::Joined(joined)) => { joined.card.spec_fact_of_joined() } Some(Member::NotJoined { .. }) | None => { command.card.spec_fact_of_none() } })),",
             "External::Collect(_, _) => true,",
             "External::Settle(_, _) => true,",
         ],
@@ -5387,7 +5499,9 @@ fn marked_context_holds(out: &str) {
     holds_in(
         out,
         "fn checks_join(&mut self, _key: MemberId, command: Join) -> (truthful: bool)",
-        &["(command.card.fact_before_walk()) == (self.port.join_any_member(command))"],
+        &[
+            "(((command.card_use) == (command.card.fact_before_walk()))) == (self.port.join_any_member(command))",
+        ],
     );
     holds_in(
         out,
@@ -5400,7 +5514,23 @@ fn marked_context_holds(out: &str) {
         out,
         "fn checks_ask(&mut self, _key: BookingId, command: Ask) -> (truthful: bool)",
         &[
-            "(command.member.fact_before_key()) == ((match (self.port.member(command.member.key_of_fact())) { Some(Member::Joined(joined)) => { joined.card.fact_of_joined() } Some(Member::NotJoined { .. }) | None => { command.card.fact_of_none() } }))",
+            "(((command.membership) == (command.member.fact_before_key()))) == ((match (self.port.member(command.member.key_of_fact())) { Some(Member::Joined(joined)) => { joined.card.fact_of_joined() } Some(Member::NotJoined { .. }) | None => { command.card.fact_of_none() } }))",
+        ],
+    );
+    // And as the reading of each command's fields `from facts`, through the same questions.
+    holds_in(
+        out,
+        "impl<R: HirePort> ::trustbelt_domain::work::ReadsFacts<Join> for HireWorking<R> {",
+        &[
+            "fn read_facts(&mut self, given: &MemberId, command: Join) -> (read: Join) {",
+            "let mut reading = command; reading.card_use = if self.port.join_any_member(command) { command.card.fact_before_walk() } else { ::trustbelt_domain::decider::ChoiceOfTwo::other(command.card.fact_before_walk()) }; reading",
+        ],
+    );
+    holds_in(
+        out,
+        "impl<R: HirePort> ::trustbelt_domain::work::ReadsFacts<Ask> for HireWorking<R> {",
+        &[
+            "reading.membership = if (match (self.port.member(command.member.key_of_fact())) { Some(Member::Joined(joined)) => { joined.card.fact_of_joined() } Some(Member::NotJoined { .. }) | None => { command.card.fact_of_none() } }) { command.member.fact_before_key() } else { ::trustbelt_domain::decider::ChoiceOfTwo::other(command.member.fact_before_key()) };",
         ],
     );
     // `waiting`: what the actor of each external command is told, from the state of the
@@ -7845,6 +7975,23 @@ fn a_field_from_facts_takes_the_marker_of_a_command_of_the_senders_fields_away()
     );
     assert!(!from_facts.contains("NoFieldFromFacts"), "{from_facts}");
     holds(&from_facts, &["pub struct Pack { pub stock: Stock }"]);
+    // It says instead which fields are the sender's, which a reading of its facts gives back as
+    // they came: none here, and the note beside the stock below.
+    holds(
+        &from_facts,
+        &[
+            "impl ::trustbelt_domain::decider::FieldsFromFacts for Pack { open spec fn sent_alike(self, other: Self) -> bool { true } }",
+        ],
+    );
+    holds(
+        &becomes(
+            crate::expand_command,
+            &pack.replace("stock: Stock }", "stock: Stock from facts, note: Note }"),
+        ),
+        &[
+            "impl ::trustbelt_domain::decider::FieldsFromFacts for Pack { open spec fn sent_alike(self, other: Self) -> bool { self.note == other.note } }",
+        ],
+    );
     says(
         &refused(
             crate::expand_command,

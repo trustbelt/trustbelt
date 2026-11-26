@@ -6012,6 +6012,57 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         }
     }
 
+    // How the working set reads the facts of each external command that states one: each field the
+    // fact says what it equals, read from the context through the questions `checks` asks, the
+    // rest of the command as it came. A fact that leaves a field free on some way through it is
+    // refused, since it determines nothing there.
+    let mut readings = Vec::new();
+    for routed in &externals {
+        let Some(fact) = &routed.facts else {
+            continue;
+        };
+        let command_name = &routed.name;
+        crate::fact::determined(fact).map_err(|(at, message)| syn::Error::new(at, message))?;
+        let questions = asked
+            .iter()
+            .find(|(asking, _)| asking == command_name)
+            .map(|(_, questions)| questions.as_slice())
+            .unwrap_or_default();
+        let reading = Ident::new("reading", Span::mixed_site());
+        let (code, alone) = crate::fact::reading(fact, &readable, questions, &reading)?;
+        let alone_reads = alone.iter().map(|alone| {
+            let read = &readable
+                .iter()
+                .find(|t| t.name == alone)
+                .expect("an aggregate alone of the context")
+                .read;
+            quote! { let #alone = self.port.#read(); }
+        });
+        let all = quote! { #fact };
+        let given = Ident::new("given", Span::mixed_site());
+        let (key_type, bound) = match routed.keyed() {
+            Some((key_name, key_type)) if uses(&all, key_name) => {
+                (quote! { #key_type }, quote! { let #key_name = *#given; })
+            }
+            Some((_, key_type)) => (quote! { #key_type }, quote! {}),
+            None => (quote! { () }, quote! {}),
+        };
+        readings.push(quote_spanned! {command_name.span()=>
+            impl<R: #port> ::trustbelt_domain::work::ReadsFacts<#command_name> for #working<R> {
+                /// The command, with each field `from facts` read from the context the store
+                /// showed when this unit of work was opened, as its fact says, and every other
+                /// field as it came.
+                fn read_facts(&mut self, #given: &#key_type, command: #command_name) -> (read: #command_name) {
+                    #bound
+                    #(#alone_reads)*
+                    let mut #reading = command;
+                    #code
+                    #reading
+                }
+            }
+        });
+    }
+
     // A command with a field `from facts` is held true by its row after `facts:`, and facts enter
     // only with an external command: a row of `facts: none`, an `internal` row and a row of
     // `policies` that issues a command each take a command whose every field is the sender's,
@@ -7121,6 +7172,8 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 }
 
             }
+
+            #(#readings)*
 
             #over
 

@@ -32,7 +32,8 @@
 //! declared, `card_use: CardUse from facts`: the row of the command in `bounded_context!` holds it
 //! true after `facts:`, and the block writes the frame's `NoFieldFromFacts` only for a command
 //! without such a field, which a row of `facts: none`, an `internal` row and a row of `policies`
-//! that issues the command each take.
+//! that issues the command each take; for one with such a field it writes `FieldsFromFacts`,
+//! which says which fields are the sender's, and a reading of the facts gives back as they came.
 //!
 //! A command that carries nothing is written by its name alone (`Pack changes Parcel;`). One that
 //! creates its aggregate says so, `PlaceOrder { .. } creates Order;`: the frame decides it only
@@ -86,7 +87,7 @@
 //! state has every field the row reads, at that field, and one that reads none is one arm of
 //! them all.
 
-use proc_macro2::{Delimiter, TokenStream};
+use proc_macro2::{Delimiter, Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::parse::{Parse, ParseStream};
 use syn::{Attribute, Expr, Ident, Token, Type};
@@ -1516,10 +1517,30 @@ pub fn expand(command: Command) -> syn::Result<TokenStream> {
     };
     // A command every field of which is the sender's: what a row of `facts: none`, an `internal`
     // row and a row of `policies` that issues it take.
+    // Or one with a field `from facts`: what the unit of work reads from the context, and every
+    // other field the sender's, which a reading gives back as it came.
     let senders = if command.from_facts.is_empty() {
         quote_spanned! {name.span()=> impl ::trustbelt_domain::decider::NoFieldFromFacts for #name {} }
     } else {
-        quote! {}
+        let other = Ident::new("other", Span::mixed_site());
+        let sent: Vec<TokenStream> = command
+            .fields
+            .iter()
+            .filter(|(_, field, _)| !command.from_facts.contains(field))
+            .map(|(_, field, _)| quote! { self.#field == #other.#field })
+            .collect();
+        let alike = if sent.is_empty() {
+            quote! { true }
+        } else {
+            quote! { #(#sent)&&* }
+        };
+        quote_spanned! {name.span()=>
+            impl ::trustbelt_domain::decider::FieldsFromFacts for #name {
+                open spec fn sent_alike(self, #other: Self) -> bool {
+                    #alike
+                }
+            }
+        }
     };
     let traits = crate::names::spec_traits();
     Ok(quote! {

@@ -845,6 +845,25 @@ pub fn expand(value_objects: ValueObjects) -> syn::Result<TokenStream> {
                 name,
                 variants,
             } => {
+                // A choice of two variants that carry nothing: each is the other's other, which a
+                // fact that says when a field is one of them reads where it is not.
+                let two = match variants.as_slice() {
+                    [(_, first, none), (_, second, nothing)]
+                        if none.is_empty() && nothing.is_empty() =>
+                    {
+                        quote_spanned! {name.span()=>
+                            impl ::trustbelt_domain::decider::ChoiceOfTwo for #name {
+                                fn other(self) -> (other: Self) {
+                                    match self {
+                                        #name::#first => #name::#second,
+                                        #name::#second => #name::#first,
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => quote! {},
+                };
                 let variants = variants.iter().map(|(docs, variant, fields)| {
                     if fields.is_empty() {
                         quote! { #(#docs)* #variant }
@@ -857,6 +876,8 @@ pub fn expand(value_objects: ValueObjects) -> syn::Result<TokenStream> {
                     #(#docs)*
                     #[derive(Clone, Copy, Debug, PartialEq, Eq, ::vstd::prelude::StructuralEq)]
                     pub enum #name { #(#variants),* }
+
+                    #two
                 }
             }
             Value::Record { docs, name, fields } => {

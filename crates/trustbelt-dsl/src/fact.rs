@@ -1,5 +1,7 @@
 //! A fact an external command carries about other aggregates, written once and written out as
-//! `truthful` (a formula about the context) and as `checks` (code over the unit of work's tables).
+//! `truthful` (a formula about the context), as `checks` (code over the unit of work's tables), and
+//! as the reading of each field `from facts` it says what it equals (`work::ReadsFacts`), which
+//! only a fact that determines its fields has.
 //!
 //! A fact is a condition over the command's key and the command, in which a table is read in one
 //! of two ways, nothing else:
@@ -174,6 +176,376 @@ pub fn through_port(
     let read = std::cell::RefCell::new(Vec::new());
     let code = written_in(expr, tables, How::Port(questions, &read))?;
     Ok((code, read.into_inner()))
+}
+
+/// What one equality of a fact says of a field of its command: what it equals, `command.f ==
+/// <value>`, or when it is one case, `(command.f == Case) == <condition>`, which on a choice of two
+/// says the other where the condition is false.
+enum Said<'e> {
+    Value {
+        field: &'e Ident,
+        value: &'e Expr,
+    },
+    Case {
+        field: &'e Ident,
+        case: &'e Expr,
+        condition: &'e Expr,
+    },
+}
+
+impl Said<'_> {
+    fn field(&self) -> &Ident {
+        match self {
+            Said::Value { field, .. } | Said::Case { field, .. } => field,
+        }
+    }
+}
+
+/// `expr` without the parentheses around it, and a block of one expression as that expression.
+fn bare(mut expr: &Expr) -> &Expr {
+    loop {
+        match expr {
+            Expr::Paren(paren) => expr = &paren.expr,
+            Expr::Group(group) => expr = &group.expr,
+            Expr::Block(braced) => match braced.block.stmts.as_slice() {
+                [syn::Stmt::Expr(tail, None)] => expr = tail,
+                _ => return expr,
+            },
+            _ => return expr,
+        }
+    }
+}
+
+/// The field of the command `expr` is, `command.f` alone.
+fn command_field(expr: &Expr) -> Option<&Ident> {
+    let Expr::Field(field) = bare(expr) else {
+        return None;
+    };
+    let Expr::Path(base) = bare(&field.base) else {
+        return None;
+    };
+    match &field.member {
+        syn::Member::Named(name) if base.path.is_ident("command") => Some(name),
+        _ => None,
+    }
+}
+
+/// What an equality says of a field of the command, where its left side is that field or that
+/// field compared with a case.
+fn said(binary: &syn::ExprBinary) -> Option<Said<'_>> {
+    if !matches!(binary.op, syn::BinOp::Eq(_)) {
+        return None;
+    }
+    if let Some(field) = command_field(&binary.left) {
+        return Some(Said::Value {
+            field,
+            value: &binary.right,
+        });
+    }
+    match bare(&binary.left) {
+        Expr::Binary(compared) if matches!(compared.op, syn::BinOp::Eq(_)) => {
+            command_field(&compared.left).map(|field| Said::Case {
+                field,
+                case: &compared.right,
+                condition: &binary.right,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The `match` of a fact on what a table holds under a key: its table and its key.
+fn read_by_key<'a, 'e>(
+    matched: &'e syn::ExprMatch,
+    tables: &'a [Readable<'a>],
+) -> Option<(&'a Readable<'a>, &'e Expr)> {
+    match matched.expr.as_ref() {
+        Expr::MethodCall(call) => table_named(&call.receiver, tables)
+            .filter(|_| call.method == "get" && call.args.len() == 1)
+            .map(|table| (table, &call.args[0])),
+        _ => None,
+    }
+}
+
+/// The forms of a fact the unit of work reads, for the messages.
+pub(crate) const READ_FORMS: &str = "an equality that says what the field equals, `command.f == \
+     <value>` or, on a choice of two, `(command.f == Case) == <condition>`, alone or under `&&`, \
+     parentheses, an arm of a `match` or a branch of `if`, as in `(command.card_use == \
+     CardUse::Taken) == members.any(..)`";
+
+/// Where a pattern starts.
+fn first_pattern(pat: &Pat) -> proc_macro2::Span {
+    pat.to_token_stream()
+        .into_iter()
+        .next()
+        .map_or_else(proc_macro2::Span::call_site, |t| t.span())
+}
+
+/// The fields `command.f` that each way through a fact says what they equal, in the order said;
+/// or where it says nothing of one of them, says one twice, or says something the unit of work
+/// cannot read. A fact determines its fields only where every way through it, under `&&`, each arm
+/// of a `match` and each branch of an `if`, says what each equals, once: so that the unit of work
+/// reads one value of each, which makes the fact true. `true` as an arm says nothing, and leaves
+/// every field free in the states of the arm.
+pub(crate) fn determined(expr: &Expr) -> Result<Vec<Ident>, (proc_macro2::Span, String)> {
+    let first_span = |expr: &Expr| {
+        expr.to_token_stream()
+            .into_iter()
+            .next()
+            .map_or_else(proc_macro2::Span::call_site, |t| t.span())
+    };
+    let fields = |names: &[Ident]| {
+        let shown: Vec<String> = names.iter().map(|f| format!("`command.{f}`")).collect();
+        match shown.as_slice() {
+            [] => "the fields `from facts`".to_string(),
+            [one] => one.clone(),
+            [init @ .., last] => format!("{} and {last}", init.join(", ")),
+        }
+    };
+    // Each way through the fact: the fields every arm or branch says, and none says more.
+    // Each arm or branch with where it starts.
+    let ways = |bodies: Vec<(proc_macro2::Span, &Expr)>| -> Result<Vec<Ident>, (proc_macro2::Span, String)> {
+        let mut each = Vec::new();
+        for (_, body) in &bodies {
+            each.push(determined(body));
+        }
+        let mut all: Vec<Ident> = Vec::new();
+        for said in each.iter().flatten() {
+            for field in said {
+                if !all.contains(field) {
+                    all.push(field.clone());
+                }
+            }
+        }
+        // An arm that says nothing, or what the unit of work cannot read, first; then an arm
+        // that leaves out a field another says.
+        for ((_, body), said) in bodies.iter().zip(&each) {
+            if let Err(found) = said {
+                    let silent = matches!(bare(body), Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(holds), .. }) if holds.value);
+                    if silent {
+                        return Err((
+                            first_span(body),
+                            format!(
+                                "`true` here says nothing of {}, which the unit of work reads from \
+                                 the context: on every way through the fact, in each arm of a \
+                                 `match`, it says what each field `from facts` equals, so that one \
+                                 value of each is true and is read; where the command is rejected \
+                                 in these states whatever the field holds, say still what it \
+                                 equals there, with the `match` on the side of the value, as in \
+                                 `(command.open_loans == OpenLoans::HasOne) == match \
+                                 applications.get(id) {{ Some(Offered(application)) => \
+                                 loans.any(..), Some(NotApplied) | None => false }}`",
+                                fields(&all)
+                            ),
+                        ));
+                    }
+                    return Err(found.clone());
+            }
+        }
+        for ((starts, _), said) in bodies.iter().zip(&each) {
+            if let Ok(said) = said {
+                    let missing: Vec<Ident> =
+                        all.iter().filter(|f| !said.contains(f)).cloned().collect();
+                    if !missing.is_empty() {
+                        return Err((
+                            *starts,
+                            format!(
+                                "this arm says nothing of {}, which the fact says in another: on \
+                                 every way through the fact, in each arm of a `match` and each \
+                                 branch of an `if`, it says what each field `from facts` equals, \
+                                 so that one value of each is true and the unit of work reads it; \
+                                 say what it equals here too, or with the `match` on the side of \
+                                 the value, as in `(command.room == BookRoom::HasRoom) == match \
+                                 applications.get(id) {{ Some(Offered(application)) => \
+                                 book.cash.credit.can_add(application.terms.principal), \
+                                 Some(NotApplied) | None => true }}`",
+                                fields(&missing)
+                            ),
+                        ));
+                    }
+            }
+        }
+        Ok(all)
+    };
+    match bare(expr) {
+        Expr::Binary(binary) if matches!(binary.op, syn::BinOp::And(_)) => {
+            let mut left = determined(&binary.left)?;
+            for field in determined(&binary.right)? {
+                if left.contains(&field) {
+                    return Err((
+                        field.span(),
+                        format!(
+                            "the fact says what `command.{field}` equals twice on one way through \
+                             it: where the two say different values none is true, and the unit \
+                             of work cannot read one; say it once, {READ_FORMS}"
+                        ),
+                    ));
+                }
+                left.push(field);
+            }
+            Ok(left)
+        }
+        Expr::Binary(binary) if let Some(said) = said(binary) => Ok(vec![said.field().clone()]),
+        Expr::Match(matched) => ways(
+            matched
+                .arms
+                .iter()
+                .map(|arm| (first_pattern(&arm.pat), arm.body.as_ref()))
+                .collect(),
+        ),
+        Expr::If(branch) => {
+            let then = Expr::Block(syn::ExprBlock {
+                attrs: Vec::new(),
+                label: None,
+                block: branch.then_branch.clone(),
+            });
+            match &branch.else_branch {
+                Some((_, otherwise)) => ways(vec![
+                    (first_span(&then), &then),
+                    (first_span(otherwise), otherwise.as_ref()),
+                ]),
+                None => Err((
+                    first_span(expr),
+                    format!("an `if` in a fact has an `else`: {READ_FORMS}"),
+                )),
+            }
+        }
+        other => Err((
+            first_span(other),
+            format!(
+                "the unit of work reads each field `from facts` from what the fact says it \
+                 equals, and this part says no field: {READ_FORMS}"
+            ),
+        )),
+    }
+}
+
+/// Each field a fact says is one case where a condition holds, `(command.f == Case) ==
+/// <condition>`, with the case, on every way through it: what the unit of work reads as the other
+/// variant where the condition is false, which a choice of two alone has.
+pub(crate) fn cases<'e>(expr: &'e Expr) -> Vec<(&'e Ident, &'e Expr)> {
+    let mut out = Vec::new();
+    let mut each = |expr: &'e Expr| out.extend(cases(expr));
+    match bare(expr) {
+        Expr::Binary(binary) if matches!(binary.op, syn::BinOp::And(_)) => {
+            each(&binary.left);
+            each(&binary.right);
+        }
+        Expr::Binary(binary) => {
+            if let Some(Said::Case { field, case, .. }) = said(binary) {
+                return vec![(field, case)];
+            }
+        }
+        Expr::Match(matched) => {
+            for arm in &matched.arms {
+                each(&arm.body);
+            }
+        }
+        Expr::If(branch) => {
+            if let [syn::Stmt::Expr(tail, None)] = branch.then_branch.stmts.as_slice() {
+                each(tail);
+            }
+            if let Some((_, otherwise)) = &branch.else_branch {
+                each(otherwise);
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// The reading of a fact through the context's port: code that sets each field of `reading`, the
+/// command as it came, to what the fact says it equals, asking each question the fact asks of a
+/// whole table by its name (`questions` gives them), with the aggregates alone it reads, each to
+/// be read through the port first, into a local of its name. The fact is one `determined` holds.
+pub fn reading(
+    expr: &Expr,
+    tables: &[Readable<'_>],
+    questions: &[Question],
+    reading: &Ident,
+) -> syn::Result<(TokenStream, Vec<Ident>)> {
+    let read = std::cell::RefCell::new(Vec::new());
+    let code = read_in(expr, tables, How::Port(questions, &read), reading)?;
+    Ok((code, read.into_inner()))
+}
+
+/// The code that reads the fields one part of a fact says.
+fn read_in(
+    expr: &Expr,
+    tables: &[Readable<'_>],
+    how: How<'_>,
+    reading: &Ident,
+) -> syn::Result<TokenStream> {
+    let unread = |expr: &Expr| {
+        syn::Error::new_spanned(
+            expr,
+            format!(
+                "the unit of work reads each field `from facts` from what the fact says it equals: {READ_FORMS}"
+            ),
+        )
+    };
+    match bare(expr) {
+        Expr::Binary(binary) if matches!(binary.op, syn::BinOp::And(_)) => {
+            let left = read_in(&binary.left, tables, how, reading)?;
+            let right = read_in(&binary.right, tables, how, reading)?;
+            Ok(quote! { #left #right })
+        }
+        Expr::Binary(binary) => match said(binary) {
+            Some(Said::Value { field, value }) => {
+                let value = written_in(value, tables, how)?;
+                Ok(quote! { #reading.#field = #value; })
+            }
+            Some(Said::Case {
+                field,
+                case,
+                condition,
+            }) => {
+                let at = syn::spanned::Spanned::span(case);
+                let condition = written_in(condition, tables, how)?;
+                let case = written_in(case, tables, how)?;
+                let other = quote_spanned! {at=>
+                    ::trustbelt_domain::decider::ChoiceOfTwo::other(#case)
+                };
+                Ok(quote! { #reading.#field = if #condition { #case } else { #other }; })
+            }
+            None => Err(unread(expr)),
+        },
+        Expr::Match(matched) => {
+            let Some((table, key)) = read_by_key(matched, tables) else {
+                return Err(syn::Error::new_spanned(
+                    &matched.expr,
+                    format!("a `match` in a fact reads one aggregate by its key; {FORMS}"),
+                ));
+            };
+            let mut arms = Vec::new();
+            for arm in &matched.arms {
+                let body = read_in(&arm.body, tables, how, reading)?;
+                arms.extend(arm_written(
+                    arm,
+                    table.aggregate,
+                    &body,
+                    &arm.body.to_token_stream(),
+                )?);
+            }
+            let key = twin(&alone_read(&key.to_token_stream(), tables, how), how.mode());
+            let method = &table.read;
+            let name = table.name;
+            Ok(quote_spanned! {name.span()=> match (self.port.#method(#key)) { #(#arms)* } })
+        }
+        Expr::If(branch) => {
+            let condition = written_in(&branch.cond, tables, how)?;
+            let then = match branch.then_branch.stmts.as_slice() {
+                [syn::Stmt::Expr(tail, None)] => read_in(tail, tables, how, reading)?,
+                _ => return Err(unread(expr)),
+            };
+            let Some((_, otherwise)) = &branch.else_branch else {
+                return Err(unread(expr));
+            };
+            let otherwise = read_in(otherwise, tables, how, reading)?;
+            Ok(quote! { if #condition { #then } else { #otherwise } })
+        }
+        other => Err(unread(other)),
+    }
 }
 
 /// The fact as `how` writes it.

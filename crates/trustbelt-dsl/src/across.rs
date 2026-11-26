@@ -101,6 +101,8 @@ struct Crate<'a> {
     aggregates: Vec<(usize, Aggregate)>,
     commands: Vec<(usize, Command)>,
     scenarios: Vec<(usize, Scenario)>,
+    /// The values the crate's `value_objects!` declare.
+    values: Vec<crate::value_objects::Value>,
 }
 
 impl Crate<'_> {
@@ -139,12 +141,14 @@ pub fn across(blocks: &[Block]) -> Vec<Crossed> {
         aggregates: Vec::new(),
         commands: Vec::new(),
         scenarios: Vec::new(),
+        values: Vec::new(),
     };
     let mut declaring: Option<(usize, Box<Declaring>)> = None;
     let mut parts: Vec<(usize, Box<Part>)> = Vec::new();
     for (at, block) in blocks.iter().enumerate() {
         let parsed = match crate::read::block(&block.macro_name, &block.tokens) {
-            Parsed::ValueObjects(_) | Parsed::Other => Ok(()),
+            Parsed::ValueObjects(values) => values.map(|v| read.values.extend(v.items)),
+            Parsed::Other => Ok(()),
             Parsed::Aggregate(aggregate) => aggregate.map(|a| read.aggregates.push((at, *a))),
             Parsed::Command(command) => command.map(|c| read.commands.push((at, *c))),
             Parsed::Scenario(scenario) => scenario.map(|s| read.scenarios.push((at, *s))),
@@ -2161,6 +2165,14 @@ fn fields_from_facts(read: &Crate<'_>, context: &Context<'_>, found: &mut Findin
                     } else {
                         let mut said = Vec::new();
                         fact_says(fact, from_facts, false, &mut said);
+                        if said.is_empty() {
+                            // Each field said in a form the unit of work reads: so that one value
+                            // of each is true, which it reads.
+                            match crate::fact::determined(fact) {
+                                Err(refused) => said.push(refused),
+                                Ok(_) => cases_of_two(read, name, fact, &mut said),
+                            }
+                        }
                         for (at, message) in said {
                             found.at(block, at, format!("{declared}; {message}"));
                         }
@@ -2464,6 +2476,87 @@ fn fact_says_nothing(expr: &Expr, from_facts: &[Ident], arm: bool, said: &mut Ve
                  {FACT_CURE}"
             ),
         )),
+    }
+}
+
+/// Each field a fact says is one case where a condition holds, `(command.f == Case) ==
+/// <condition>`, whose type is not a choice of two variants that carry nothing: where the
+/// condition is false, the fact leaves the field any of the other values, or none, so it does not
+/// say what the field is, and the unit of work cannot read it. Told at the field, with its type's
+/// variants, and the forms that say what it equals in every case. A type of another crate is
+/// judged by the compiler, at the case (`decider::ChoiceOfTwo`).
+fn cases_of_two(read: &Crate<'_>, name: &Ident, fact: &Expr, said: &mut Vec<(Span, String)>) {
+    let Some(command) = read.command(name) else {
+        return;
+    };
+    for (field, case) in crate::fact::cases(fact) {
+        let Some((_, _, ty)) = command.fields.iter().find(|(_, f, _)| f == field) else {
+            continue;
+        };
+        let syn::Type::Path(path) = ty else {
+            continue;
+        };
+        let Some(type_name) = path.path.segments.last().map(|s| &s.ident) else {
+            continue;
+        };
+        let Some(value) = read.values.iter().find(|v| match v {
+            crate::value_objects::Value::Number(number) => number.name == *type_name,
+            crate::value_objects::Value::Choice { name, .. }
+            | crate::value_objects::Value::Record { name, .. }
+            | crate::value_objects::Value::Text { name, .. }
+            | crate::value_objects::Value::List { name, .. } => name == type_name,
+        }) else {
+            continue;
+        };
+        let case = case.to_token_stream().to_string().replace(' ', "");
+        let why = match value {
+            crate::value_objects::Value::Choice { variants, .. } => {
+                let names: Vec<&Ident> = variants.iter().map(|(_, v, _)| v).collect();
+                let carrying: Vec<&Ident> = variants
+                    .iter()
+                    .filter(|(_, _, fields)| !fields.is_empty())
+                    .map(|(_, v, _)| v)
+                    .collect();
+                match (names.len(), carrying.as_slice()) {
+                    (2, []) => continue,
+                    (1, _) => format!(
+                        "`{type_name}` has one variant, {}: where the condition is false no value \
+                         makes the fact true",
+                        listed(&names)
+                    ),
+                    (2, carrying) => format!(
+                        "`{type_name}` has two variants, {}, and {} carries values: where the \
+                         condition is false the fact does not say which",
+                        listed(&names),
+                        listed(carrying)
+                    ),
+                    (count, _) => format!(
+                        "`{type_name}` has {count} variants, {}: where the condition is false the \
+                         field may be any of the others",
+                        listed(&names)
+                    ),
+                }
+            }
+            crate::value_objects::Value::Number(_)
+            | crate::value_objects::Value::Record { .. }
+            | crate::value_objects::Value::Text { .. }
+            | crate::value_objects::Value::List { .. } => format!(
+                "`{type_name}` is not a choice, and where the condition is false the field may be \
+                 any other value"
+            ),
+        };
+        said.push((
+            field.span(),
+            format!(
+                "`(command.{field} == {case}) == <condition>` says when `command.{field}` is \
+                 `{case}`, and {why}, so the fact does not say what the field is and the unit of \
+                 work cannot read it: say what it equals in every case, a value in each arm, \
+                 `command.{field} == match t.get(k) {{ Some(State) => {case}, .. }}` or \
+                 `command.{field} == if <condition> {{ {case} }} else {{ .. }}`; `(command.f == \
+                 Case) == <condition>` is for a choice of two variants that carry nothing, as \
+                 `CardUse {{ Free, Taken }}`"
+            ),
+        ));
     }
 }
 
