@@ -30,9 +30,10 @@ key, and holds where the aggregate under it is in a state of that arm (the lende
 `accept_offer_any_loan(id)`: does the applicant of this application have a loan outstanding, a join
 in SQL). Its name is the command's and the table's, numbered where one fact walks the same table
 again (a second walk of `loans` would be `accept_offer_any_loan_2`). The same reads and questions
-serve the reading of a command's facts (`work::ReadsFacts`), which an application asks of a unit
-of work over your port before it sends the command: it writes nothing, and the unit of work is
-thrown away, not committed. A method is named after the aggregate its table holds, which the
+serve the reading of a command's facts (`work::ReadsFacts`), which the application layer's `send`
+asks of the unit of work your `open` handed out, before it carries the command out on that same
+unit of work; the reading writes nothing. Without that layer, a caller of `execute` reads them
+on a unit of work of its own over your port, which is thrown away, not committed. A method is named after the aggregate its table holds, which the
 block knows without guessing a plural (`orders` holds `Order`: `order`, `put_order`); where two
 tables hold the same aggregate, after the table (`drafts_at`, `put_drafts`).
 
@@ -77,7 +78,9 @@ end, and what was delivered stays delivered. Others' commands are not your calle
 frame counts the writes a program makes through the store (`writes`), and `commit` and `reject` add
 one when they succeed and `deliver` adds one.
 That other writers keep the bounded context sound is the one thing the frame assumes and you cannot
-check alone: it holds when every writer goes through `execute` and `answer`. Do not let anything
+check alone: it holds when every writer goes through `execute` and `answer`, or through the
+application layer's `send` and `send_answer`, which keep it sound too ([The application
+layer](application.md)). Do not let anything
 else write to the same tables.
 
 `commit` and `reject` take the working set, so a store that compares what was read with what is
@@ -92,7 +95,8 @@ store that gave another request at a place would let the wrong command through u
 identifier, which is why `request` never changes a request already in the outbox.
 
 Every unit of work your `open` hands out ends in exactly one call: `commit`, `reject`, or
-`abandon` when the attempt writes nothing (the command's facts turned out untrue). The frame states
+`abandon` when the attempt writes nothing (the command's facts turned out untrue, or, through
+`send`, the command its facts completed is one its sender may not send). The frame states
 it (`busy`): `open` is called only when no unit of work is open, and `commit`, `reject` and
 `abandon` only when one is, and each ends it whatever it answers. A transaction or a lock your
 `open` began ends there. When `open` finds that the command already has a reply it hands out no

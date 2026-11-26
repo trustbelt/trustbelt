@@ -9,6 +9,15 @@ This crate shows them in a bounded context with several aggregates, a process wi
 loop, facts that cross aggregates, a book of accounts kept as an aggregate alone, and commands
 that are carried out as a chain in one unit of work.
 
+## The crates
+
+| Crate | Package | What it is |
+|---|---|---|
+| `domain` | `lender-domain` | the domain layer, in the blocks, proved; this page is about it |
+| `application` | `lender-application` | the application layer, written by hand in `verus!` and proved: a named method for each thing the world may ask of the lender (`Lending`), the world and each system outside as a trait with a reference in memory, what answers each request, and one read ([docs/application.md](../../docs/application.md)) |
+| `controller` | `lender-controller` | a plain crate: the application driven in memory, as an adapter drives it, a message in plain data in and an answer in plain data out, every outcome matched by name; its tests show the layer end to end, a loan from registering to a repayment and every way a message is refused |
+| `conformance` | `lender-conformance` | a plain crate: the lender's model for the conformance run against the reference store, and the tests of `execute` over a store that misbehaves on purpose |
+
 ## What it models
 
 - **A person** registers once, with the SHA-256 digest of their PAN (the lender never stores the
@@ -16,8 +25,9 @@ that are carried out as a chain in one unit of work.
 - **An application** is a process. The borrower asks for an amount, the KYC provider checks the
   documents, and the credit bureau scores the applicant. Then the score settles it (offer or
   decline), or an underwriter decides. The applicant accepts the offer before its due day, and only
-  while they have no other open loan. Every waiting state has a due day, and an application past
-  it expires.
+  while they have no other open loan. Every waiting state has a due day, and `Expire` sent
+  after it expires the application; the clock is asked to wake it on the day itself, where `Expire`
+  changes nothing ([BACKLOG.md](../../BACKLOG.md)).
   - Unreadable KYC documents may be sent again, at most three times in all; unreadable on the
     last attempt, the application is declined and the applicant told. This is the bounded loop:
     the steps left count the attempts left.
@@ -148,7 +158,7 @@ where the first error points. Where the document prints the text a change makes,
 - **The offer is what was asked.** There is no counter-offer, and `Terms` holds only the principal.
 - **Policy data comes in the command.** The maximum amount, the score thresholds and the waiting
   times are values the command carries; the domain does not check that they are the lender's
-  current policy.
+  current policy. The application reads them of the world (`LenderWorld`), never of the sender.
 - **An applicant is not checked against registered people.** No invariant says that an
   application's applicant is a registered person; `Apply` carries no fact about it.
 - **Paying out is a request only.** Opening a loan credits cash at once and writes `PayOut` to the

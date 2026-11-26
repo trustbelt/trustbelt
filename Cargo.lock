@@ -751,11 +751,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
+name = "lender-application"
+version = "0.1.0"
+dependencies = [
+ "lender-domain",
+ "trustbelt-domain",
+ "vstd",
+]
+
+[[package]]
 name = "lender-conformance"
 version = "0.1.0"
 dependencies = [
  "lender-domain",
  "proptest",
+ "trustbelt-conformance",
+ "trustbelt-domain",
+]
+
+[[package]]
+name = "lender-controller"
+version = "0.1.0"
+dependencies = [
+ "lender-application",
+ "lender-domain",
  "trustbelt-conformance",
  "trustbelt-domain",
 ]

@@ -13,8 +13,11 @@
 //! command carried out against it, and `memory` the reference store. `text` and `list` are the two
 //! kinds of value a domain holds that are not numbers, choices or records: a text it stores and
 //! compares and never looks into, and a list with a closed set of operations proved here.
+//! `application` is what every application layer above a domain shares: a command sent by what
+//! its sender said, the answer to a request the same way, and one step of delivering the outbox.
 
 pub mod aggregate;
+pub mod application;
 pub mod context;
 pub mod decider;
 pub mod list;

@@ -81,12 +81,14 @@ What else binds a domain crate is a rule of the tool: `trustbelt rules` lists th
 
 | Path | What it is |
 |---|---|
-| `crates/trustbelt-domain` | the frame: the blocks' traits with their proof obligations, the command carried out as a chain, the store's contract and the in-memory reference store |
+| `crates/trustbelt-domain` | the frame: the blocks' traits with their proof obligations, the command carried out as a chain, the store's contract and the in-memory reference store, and what every application layer shares (`application`: a command sent by what its sender said, the answer to a request, one step of delivery) |
 | `crates/trustbelt-macros`, `crates/trustbelt-dsl` | the five blocks, parsed and expanded by `trustbelt-dsl`, which the tool shares; not proved |
 | `crates/trustbelt` | the command-line tool |
 | `crates/trustbelt-conformance` | the conformance run of a store against the reference ([docs/conformance.md](docs/conformance.md)) |
 | `example/shop` | read it first: one of everything |
 | `example/lender`, `example/pair` | a crate of several files with facts across aggregates; two bounded contexts that share values |
+| `example/lender/application` | the one application crate (`layer = "application"`): the lender's application layer, written by hand in `verus!` and proved ([docs/application.md](docs/application.md)) |
+| `example/lender/controller` | a plain crate: the lender's application driven in memory as an adapter drives it, every outcome named, with the tests of the layer end to end |
 | `example/grammar` | the forms `trustbelt explain` quotes that no other example writes |
 | `example/*/conformance` | plain crates: a domain's model for the conformance run, and the tests a domain crate cannot hold |
 | `skills/trustbelt-domain` | the skill an agent follows to write a domain |
