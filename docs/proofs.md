@@ -365,7 +365,7 @@ Each message of these obligations says first what the failure means where the bl
 (an arrow that can break the invariant, a way it does not go along), and then how the lemma is
 written and named. Where the obligation is false, no lemma helps: Verus fails at the lemma or at
 the assertion after it. Fix the block. A value of example data, an `initial` and a `refuses`
-take no lemma yet, nor transitivity of `may become` ([BACKLOG.md](../BACKLOG.md)).
+take no lemma, nor does transitivity of `may become`: `proved by` is not built there.
 
 **What may stand in `verus!`.** The rule `blocks` lets three things stand there: a `proof fn`, a
 `spec fn` (a helper formula), and an executable `fn` that is the code of a formula (its one

@@ -132,12 +132,14 @@ table says instead, tell your person which limit the business met, and go on.
 
 | The business needs | The limit | Write instead |
 |---|---|---|
-| a map, a set | no block has one | a table of the context (`orders: Order by OrderId`); a list of the block and `has` |
-| a long list or text | a list holds at most 32 elements; a text at most 255 bytes, compared and stored, never read into | several lists or aggregates; a key of the long text, which lives outside the domain |
-| one element of a list, by its place | a list has no places | `without`, `replacing`, `all`, `any`; or the element as an aggregate of its own, read by key |
+| a map, a set | no block has one | a table of the context (`orders: Order by OrderId`); a list of records read with `first`; a list of the block, and `has` before `with` |
+| a long list or text | a list holds at most 32 elements; a text at most 255 bytes, compared and stored, never read into | a table of aggregates keyed by the owner and a number (`instalments: Instalment by InstalmentKey`); a key of the long text, which lives outside the domain |
+| one element of a list, by its place | a list has no places | by a condition: `first` reads one, `without` takes one off, `replacing` puts another in its place; or the element as an aggregate of its own, read by key |
+| a list kept in order, or without repeats | no operation says it | `has` before `with` for no repeats; for an order, a table keyed by the owner and a number |
 | the time, a clock | none in a domain | a value the command carries (`Day(u32);`) |
 | a context that asks nothing outside | `requests: none` does not verify | one request that no row sends |
-| a fact over each element of a list, against a table | a fact reads a table for the command, not for each element | the first link rejects in its `decide`, or an invariant of the context holds the aggregates the elements name |
+| a fact that the elements of a list fit one aggregate together (two lines to one account) | a fact over each element speaks of the context before the command, each element alone | a question written by hand that adds the elements up (`trustbelt explain bounded_context`), and a proof by hand that carries the sum |
+| an `each` inside an `each` in a row of `policies` | refused at the inner `each` | the event carries the inner elements in a list of their own |
 | a scenario of a chain of any shape | `scenario!` walks a chain whose command carried out at once stands first in its row | write that command first in its row ([failures.md](failures.md), `rejected:` and `events:`) |
 | a very large context | a hundred commands pass every gate; some hundreds meet the solver's limit | two contexts that share a crate of values |
 

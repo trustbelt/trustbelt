@@ -23,10 +23,13 @@ Changed:
 
 Added:
 
-- **A command for each element of a list.** A row of `policies` issues a command at once for each
-  element of a list its event carries: `now each <list>, |<element>: <Type>| <Command>(..) { .. }`
-  (`trustbelt explain bounded_context`). A command that leads to one is proved by hand with
-  `lemma_each_command_follows` and `lemma_fanned_keeps` ([proofs.md](proofs.md)).
+- **A row of `policies` is composed of fixed things and `each`.** `each <list>, |<element>:
+  <Type>| now <Command>(..)` issues a command at once for each element of a list the row's event
+  carries; the closure may give `attempt`, `outside` or `later` as well, and an `each` stands
+  beside fixed things in any order: `each attendees, |attendee: MemberId| now Certify(attendee),
+  outside PrintCertificates(attendees)` (`trustbelt explain bounded_context`). A command whose row
+  has an `each` is proved by hand with `lemma_carried_joined`, `lemma_linked_each` and
+  `lemma_linked_each_keeps` ([proofs.md](proofs.md)).
 - **The guides come with the tool.** `trustbelt skill` prints this skill and `trustbelt skill
   --write` writes its directory; `trustbelt explain proofs`, `failures` and `changes` print its
   pages.

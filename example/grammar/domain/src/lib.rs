@@ -39,9 +39,10 @@
 
 #[cfg(verus_only)]
 use trustbelt_domain::context::{
-    BoundedContext, Carried, Routed, begun, carried, lemma_carried_is_steady, lemma_carried_joined,
-    lemma_carried_reacts, lemma_created_in, lemma_handled_alone, lemma_handled_in, lemma_link,
-    lemma_linked_each, lemma_linked_each_keeps, lemma_quiet_command, link, linked, linked_at,
+    BoundedContext, Carried, Routed, begun, carried, each_now, lemma_carried_is_steady,
+    lemma_carried_joined, lemma_carried_reacts, lemma_created_in, lemma_each_command_follows,
+    lemma_fanned_keeps, lemma_handled_alone, lemma_handled_in, lemma_link, lemma_linked_each,
+    lemma_linked_each_keeps, lemma_quiet_command, link, linked, linked_at,
 };
 #[cfg(verus_only)]
 use trustbelt_domain::policy::Then;

@@ -75,7 +75,7 @@ Examples (`examples`):
 | In state | Decided in this order | Event or error | Goes to | Policy |
 |---|---|---|---|---|
 | Open or Held | if `command.standing == Membership::NotMember` | rejected: **Not a member** | stays |  |
-|  | otherwise | **Accredited**: The group is accredited; the event carries its members for its policy. It carries `members: Attendees`, given `command.members`. | from Open: Open, with `attendees: course.attendees`; from Held: Held, with `attendees: course.attendees` | reading `{ members }`: at once, for each of `members`: `\|member: MemberId\| Certify(member)` |
+|  | otherwise | **Accredited**: The group is accredited; the event carries its members for its policy. It carries `members: Attendees`, given `command.members`. | from Open: Open, with `attendees: course.attendees`; from Held: Held, with `attendees: course.attendees` | reading `{ members }`: for each of `members`, `\|member: MemberId\|`, at once: `Certify(member)` |
 
 Examples (`examples`):
 

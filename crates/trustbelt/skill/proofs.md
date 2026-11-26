@@ -126,7 +126,9 @@ anything says it is carried out.
 | `lemma_quiet_command` | a command whose event issues nothing at once: the last of a chain | the command is its one step | its event issues nothing at once |
 | `lemma_one_command_follows` | a command whose event issues exactly one command at once, by `now`, written first in its row | the whole command is its step, then the chain of the one it issues, with what the rest of the row sends out and puts off: the context it ends in is the context after the one it issues, and a rejection of that one rejects the command | that command first in the row of its event, and nothing after it issued at once (`leads_with`) |
 | `lemma_carried_reacts`, then `lemma_link` | a command whose event issues several things at once, an attempt, or one command at once not written first in its row | the chain is the step, then the links the event's row issues; `lemma_link` takes one link: a command at once joined with all it leads to, an attempt that is rejected leaving no trace, a request sent, a command put off; `linked_at` is the chain after it | nothing; `lemma_link` the place among the things issued |
-| `lemma_each_command_follows`, then `lemma_fanned_keeps` | a command whose event issues a command at once for each element of a list it carries (`now each`) | the whole command is its step, then `fanned`: the fold of the steps of those commands over the elements, in order, each leaving the context the next meets, and adding its event to what happened and what the policy of its event sends out and puts off; `lemma_fanned_keeps` carries what holds after the first `at` elements to all of them, with none rejected (`lemma_fanned_keeps_where_carried` where one may be) | the reaction is `each_now(elements, each)`: the elements (`lines.spec_elements()`) and the command of each, a closure; each of those commands weighs nothing, which the block makes true |
+| `lemma_carried_joined`, then `reveal_with_fuel(linked, ..)` or `lemma_link` for a fixed stretch | a command whose row has an `each`: fixed things and things for each element of a list, in stretches | the whole command is its step, then the links of the first stretch, then those of the second on the chain the first leaves; cut a row of more stretches again with `lemma_linked_joined` | the reaction is the stretches joined (`first + second`), which Verus sees from the block's formula with `=~=` |
+| `lemma_linked_each`, then `lemma_linked_each_keeps` | a stretch for each element of a list: `elements.map_values(item)`, the elements (`lines.spec_elements()`) and what is issued for each, a closure | the stretch is `linked_each`, the fold of the links over the elements, a command at once with its whole chain, whatever it leads to; `lemma_linked_each_keeps` carries what holds of the chain after the first `at` elements to all of them, with none rejected (`lemma_linked_each_keeps_where_carried` where one may be) | nothing; the keeps lemma, what holds before the first element, and that the link of the element at `at` keeps it |
+| `lemma_each_command_follows`, then `lemma_fanned_keeps` | a row that issues a command at once for each element of a list and nothing else, whose commands lead to nothing at once | the whole command is its step, then `fanned`, the fold of the steps of those commands; `lemma_fanned_keeps` over the context alone | the reaction is `each_now(elements, each)`, each command of weight 0 |
 
 Leave the invariants to the lemma's own `ensures`, as the examples do: where a step breaks one,
 Verus says so there, and `trustbelt verify --explain` names it (`paid_orders_are_packed(done.context)
@@ -193,17 +195,20 @@ ends in, of which the proof's last lines show the invariant. From the tool hire:
     ..
 ```
 
-**A command whose event issues a command for each element of a list.** The tool hire's course
-held certifies each member on it (`Hold::Given { attendees } => now each attendees, |attendee:
-MemberId| Certify(attendee);`). The proof names the elements and the command of each, and asserts
-that the reaction is the frame's `each_now` of them, which Verus sees from the block's
-`spec_each` with `=~=`; the chain is then the fold of the certifications. What holds after the
-first `at` of them is a closure of the context and `at`, here the condition between the steps
-(`certified_so_far`, a helper formula) and each member before `at` rewarded; a lemma of one more
-element gives the step of the element at `at` (`lemma_one_more_certified`, from
-`lemma_handled_in`), and `lemma_fanned_keeps` carries it to the last. The elements of a list are
-read from what `all` says of it, and given back to `all`, by `lemma_all_is_every`; a sum over them
-is their fold by `lemma_sum_is_fold`, each a lemma of the list's value. From the tool hire:
+**A row with `each`.** The tool hire's course held certifies each member on it and has their
+certificates printed (`Hold::Given { attendees } => each attendees, |attendee: MemberId| now
+Certify(attendee), outside PrintCertificates(attendees);`). The proof names the elements and what
+is issued for each, a closure, and asserts that the reaction is its two stretches joined, which
+Verus sees from the block's `spec_each` with `=~=`. `lemma_carried_joined` cuts the chain there,
+`lemma_linked_each` makes the first stretch the fold over the elements, and `reveal_with_fuel(linked,
+2)` reads the request, the second stretch. What holds after the first `at` elements is a closure
+of the chain and `at`, here the condition between the steps (`certified_so_far`, a helper
+formula) and each member before `at` rewarded; for the element at `at`, a lemma of one more element
+gives its step (`lemma_one_more_certified`, from `lemma_handled_in`) and `lemma_quiet_command` its
+whole chain, its event leading to nothing at once; `lemma_linked_each_keeps` carries it to the
+last. The elements of a list are read from what `all` says of it, and given back to `all`, by
+`lemma_all_is_every`; a sum over them is their fold by `lemma_sum_is_fold`, each a lemma of the
+list's value. From the tool hire:
 
 ```rust
     let routed = Routed::<External, Internal>::External(External::Hold(command));
@@ -212,29 +217,44 @@ is their fold by `lemma_sum_is_fold`, each a lemma of the list's value. From the
     if let Course::Open(open) = hire.course {
         let attendees = open.attendees;
         let elements = attendees.spec_elements();
-        let certify = |attendee: MemberId| Internal::Certify(attendee, Certify);
+        let certify = |attendee: MemberId| Then::Now(Internal::Certify(attendee, Certify));
         let first = hire.step(routed)->Ok_0;
-        assert(Hire::reaction(first.1->Some_0) =~= each_now::<Hire, MemberId>(elements, certify));
-        lemma_each_command_follows::<Hire, MemberId>(hire, routed, elements, certify);
+        let certified = elements.map_values(certify);
+        let printed = seq![Then::Outside(Request::PrintCertificates(attendees))];
+        assert(Hire::reaction(first.1->Some_0) =~= certified + printed);
+        lemma_carried_joined::<Hire>(hire, routed, certified, printed);
+        lemma_linked_each::<Hire, MemberId>(begun(first), elements, certify);
         // Everyone on the course is a member: so is each element, and each is certified.
         attendees.lemma_all_is_every(|attendee: MemberId| is_member(hire.members, attendee));
-        let holds = |context: Hire, at: int|
-            certified_so_far(hire, first.0.course, context) && forall|i: int|
-                0 <= i < at ==> #[trigger] is_rewarded(context.members, elements[i]);
-        assert forall|context: Hire, at: int|
-            0 <= at < elements.len() && #[trigger] holds(context, at) implies (context.step(
-            Routed::Internal(certify(elements[at])),
-        ) matches Ok(done) && holds(done.0, at + 1)) by {
-            lemma_one_more_certified(hire, first.0.course, elements, context, at);
+        let holds = |chain: Carried<Hire>, at: int|
+            certified_so_far(hire, first.0.course, chain.context) && forall|i: int|
+                0 <= i < at ==> #[trigger] is_rewarded(chain.context.members, elements[i]);
+        assert forall|chain: Carried<Hire>, at: int|
+            0 <= at < elements.len() && #[trigger] holds(chain, at) implies (link(
+            chain,
+            certify(elements[at]),
+        ) matches Ok(next) && holds(next, at + 1)) by {
+            let one = Routed::<External, Internal>::Internal(
+                Internal::Certify(elements[at], Certify),
+            );
+            lemma_one_more_certified(hire, first.0.course, elements, chain.context, at);
+            lemma_quiet_command::<Hire>(chain.context, one);
         }
-        lemma_fanned_keeps::<Hire, MemberId>(begun(first), elements, certify, holds);
+        lemma_linked_each_keeps::<Hire, MemberId>(begun(first), elements, certify, holds);
+        reveal_with_fuel(linked, 2);
         let last = carried(hire, routed)->Ok_0.context;
         // Each member on the course is rewarded, and the bookings still belong to members.
         attendees.lemma_all_is_every(|attendee: MemberId| is_rewarded(last.members, attendee));
     ..
 ```
 
-`lemma_fanned_keeps` asks each step to be carried out, which gives the second part of the
+Where a command issued for each element leads on at once, its link is its whole chain, and the
+lemma of one more element walks it as any chain is walked (`lemma_one_command_follows`, or
+`lemma_carried_reacts` and `lemma_link`): `holds` speaks of the chain, so it follows the context,
+what happened and what is sent out alike. A row of more stretches is cut again with
+`lemma_linked_joined`, on the chain the stretch before leaves.
+
+`lemma_linked_each_keeps` asks each link to be carried out, which gives the second part of the
 statement: nothing after the first step rejects the command. Where nothing in the context makes a
 command of the fan certain (an element names an aggregate that may not be stored), a fact of the
 command says so of each element of the list it carries, and the decision rejects the command where
@@ -245,7 +265,7 @@ step from it (`lemma_accrediting_keeps_the_invariants`). What a fact says of eac
 the context before the command, so the steps of the elements before one must keep it (an account
 open stays open; two lines with room each alone in one account do not both fit). Without such a
 fact, the first part, the context the chain leaves if it is carried out, is proved with
-`lemma_fanned_keeps_where_carried`, and the second does not verify.
+`lemma_linked_each_keeps_where_carried`, and the second does not verify.
 
 **A proof by hand in a large context.** `lender.step(routed)` is read with every arm of `step`,
 one for each command of the context, and so a proof by hand grows with the context: in a context
@@ -268,13 +288,92 @@ declared `pub`, since the declaring block that calls it stands in another file. 
 only that proof uses stands beside it; what several share stands in a file of its own (the
 lender's `invariants.rs`).
 
+**An argument for a proof a block writes.** Every other proof is written by a block, from what
+Verus finds alone: that what an arrow builds keeps the invariant of its state (`command!`), that
+every event goes along a way of `may become` and lowers `steps left` (`aggregate!`), and that the
+code of an operation stays inside its integer (`value_objects!`). Where Verus does not find the
+argument (a product of two numbers, a quotient, a helper that calls itself), a lemma by hand may
+give it, named after `proved by` beside what it helps. The block still states the obligation and
+asserts it at the author's line, after it calls the lemma, so a lemma can never prove less than
+the frame asks: it only gives Verus a fact. Without `proved by`, nothing is called.
+
+| Where `proved by` stands | The lemma's parameters | The block calls it |
+|---|---|---|
+| after an arrow of `command!`: `Narrowed { width: Metres }: Rented(bay) => Rented { .. }, proved by lemma_a_narrower_bay_covers_less,` | `(before: Bay, after: Bay)`: the aggregate before the event and after it | in the proof that the event lands, where the decision gave the event from the arrow's state, before the assertion of the invariant |
+| after a command of `handles`: `handles: Rent, Narrow, proved by lemma_a_narrower_bay_covers_less, Vacate,` | `(before: Bay, after: Bay)` | in the proof that each event of that command goes along a way of `may become`, for every value of the state, before the assertion |
+| after a row of `steps left`: `Rented(bay) => bay.width.area(bay.depth) + 1, proved by lemma_a_narrower_bay_covers_less,` | `(before: Bay, after: Bay)` | in the proof that each event lowers the steps left, for the event of every command from the row's states, before the assertion |
+| after what an operation gives, no comma: `fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within { .. }` | `self` and each parameter as the operation reads them, a number as the `int` it holds: `(rate: int, length: int)` | first in the operation's code, before the assertions at its operators |
+
+The lemma's `ensures` is what Verus needs, in the words of the domain: an operation of a value as
+a formula (`bay.width.spec_area(bay.depth)`), a state by its aggregate's path (`Bay::Rented(bay)`),
+the number a value holds as `.0`, which a proof may read. A lemma after an arrow may require what
+the decision makes true where it gives the event (Verus proves the call there); a lemma of
+`handles` or `steps left` is called for every event it is about, so it requires nothing and states
+what it gives as implications. One lemma may serve several places. A lemma of an arrow and of the
+steps left, from the grammar example:
+
+```rust
+/// A bay made no wider, as deep as before, covers no more; made narrower, at least a metre deep,
+/// it covers less: the argument of the arrow of `Narrow`, of the way it goes along, and of the
+/// steps left of a rented bay.
+proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)
+    ensures
+        before matches Bay::Rented(was) ==> (after matches Bay::Rented(now) ==> (now.depth
+            == was.depth && now.width <= was.width ==> now.width.spec_area(now.depth)
+            <= was.width.spec_area(was.depth)) && (now.depth == was.depth && now.width < was.width
+            && was.depth.spec_at_least_one() ==> now.width.spec_area(now.depth)
+            < was.width.spec_area(was.depth))),
+{
+    if let (Bay::Rented(was), Bay::Rented(now)) = (before, after) {
+        let (narrower, wide, deep) = (now.width.0 as int, was.width.0 as int, was.depth.0 as int);
+        if narrower <= wide {
+            lemma_product_within(narrower, deep, wide, deep);
+        }
+        if narrower < wide && deep >= 1 {
+            assert(narrower * deep < wide * deep) by (nonlinear_arith)
+                requires
+                    narrower < wide,
+                    deep >= 1,
+            ;
+        }
+    }
+}
+```
+
+And of an operation, which counts in its integer:
+
+```rust
+proof fn lemma_a_rate_times_a_length_stays_within(rate: int, length: int)
+    ensures
+        0 <= rate && 1 <= length && rate <= Money::LIMIT.0 as int / length ==> rate * length
+            <= Money::LIMIT.0 as int,
+{
+    let most = Money::LIMIT.0 as int;
+    if 0 <= rate && 1 <= length && rate <= most / length {
+        assert(rate * length <= most) by (nonlinear_arith)
+            requires
+                0 <= rate,
+                1 <= length,
+                rate <= most / length,
+                0 <= most,
+        ;
+    }
+}
+```
+
+Each message of these obligations says first what the failure means where the block is wrong
+(an arrow that can break the invariant, a way it does not go along), and then how the lemma is
+written and named. Where the obligation is false, no lemma helps: Verus fails at the lemma or at
+the assertion after it. Fix the block. A value of example data, an `initial` and a `refuses`
+take no lemma, nor does transitivity of `may become`: `proved by` is not built there.
+
 **What may stand in `verus!`.** The rule `blocks` lets three things stand there: a `proof fn`, a
 `spec fn` (a helper formula), and an executable `fn` that is the code of a formula (its one
 `ensures` is `out == spec_f(a, ..)`). A number written by hand outside a proof is refused there
 too (the rule `literals`), so a helper that calls itself over a list ends at the empty list, which
 is no number: `ids =~= Seq::<LoanId>::empty()`, not `ids.len() == 0`; a sum along a listed table
 calls the frame's `sum_along` instead (below). The rule
-`named` holds that each proof a row names after `proved by` exists, and that each `proof fn` is named by a block or used by a proof a block names (a
+`named` holds that each proof a block names after `proved by` exists, and that each `proof fn` is named by a block or used by a proof a block names (a
 `broadcast use` outside any function counts as used by everything in its file). It holds a `spec
 fn` to one of two roles: a formula a block calls, directly, through another `spec fn` or through
 the code of a formula, is a statement, which the document prints and which needs a doc comment
