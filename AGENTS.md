@@ -8,6 +8,31 @@ Read before you change anything: [docs/index.md](docs/index.md), the sections of
 [docs/domain.md](docs/domain.md) you will touch, and [BACKLOG.md](BACKLOG.md). When Verus refuses
 a domain, [docs/failures.md](docs/failures.md) says what each obligation means and what to do.
 
+## Who it is built for: an author who cannot change it
+
+TrustBelt is a framework, and for whoever builds an application with it a finished product, as
+Rails is for a web developer. The author of a domain, a person or an agent, installs a release.
+They cannot change the frame, its macros or the tool, and they do not see this repository: not
+`BACKLOG.md`, not `docs/`, not `example/`. With a release alone they must be able to build any
+application, of any complexity. Hold every design, form, proof, message and document to that
+author, before anything else:
+
+- **A wall is a defect.** Where no block has a form for what a business needs, there is a way
+  through that Verus still proves, written by the author in their own crate (a helper formula, a
+  proof by hand, code proved equal to a formula), never a wait for the next release. A new form
+  only makes shorter what could already be written.
+- **A limit that remains is told at the author's line**, with its number and what to write
+  instead, never met as a bare failure of the solver or of the compiler.
+- **What an author reads stands alone**: a message, `trustbelt explain`, the skill, a document a
+  release ships. It never names `BACKLOG.md`, never says to change the frame or to wait for it,
+  and never sends the reader to a file only this repository has.
+- **What is said to you here is not said to them.** "The frame is missing a lemma: say so" and
+  "a person decides" below are for whoever works in this repository. To an author the same case
+  is: write it by hand, and go on.
+
+Before you add or change a form, ask what an author does on the day they need the case next to
+it, the one you did not think of.
+
 ## The three principles
 
 1. **A rule of the business is a statement in a block, and Verus proves the code keeps it.** A
