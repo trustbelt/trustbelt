@@ -1969,7 +1969,6 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                         /// The chain of the scenario, walked depth first as far as its ending
                         /// counts and a few links more, leaves nothing to carry out, unless it is
                         /// rejected.
-                        #[verifier::spinoff_prover]
                         pub proof fn #walk_ends_def()
                             requires
                                 #depth_first,
@@ -2087,7 +2086,6 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                     out.extend(quote_spanned! {key.span()=>
                         /// One part of the ending of the scenario, where the policy of its first
                         /// event issues things that are walked one at a time.
-                        #[verifier::spinoff_prover]
                         pub proof fn #apart_def()
                             requires
                                 #star_fits,
@@ -2114,7 +2112,6 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                             /// One part of the ending of the scenario, where its chain is neither a
                             /// line nor the things its first event issues, none of which leads
                             /// on: walked depth first.
-                            #[verifier::spinoff_prover]
                             pub proof fn #deep_def()
                                 requires
                                     #depth_first,
@@ -2139,7 +2136,6 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                     let line_walk = crate::names::of_scenario_at(name, &line_def.to_string(), at);
                     out.extend(quote_spanned! {key.span()=>
                         /// One part of the ending of the scenario, where its chain is a line.
-                        #[verifier::spinoff_prover]
                         pub proof fn #line_def()
                             requires
                                 #line_fits,
@@ -2167,7 +2163,6 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                 };
                 out.extend(quote_spanned! {key.span()=>
                     /// One part of the ending of the scenario.
-                    #[verifier::spinoff_prover]
                     pub proof fn #part()
                         ensures
                             #goal,
