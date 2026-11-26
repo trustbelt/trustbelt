@@ -26,8 +26,8 @@ pub mod shop;
 
 use std::collections::BTreeMap;
 use trustbelt_application::store::{
-    CommandId, Conflict, ContextOf, Opened, Outgoing, OutgoingOf, Place, Receipt, ReceiptOf,
-    ReplyOf, Sent, Store, Values,
+    CommandId, Conflict, ContextOf, DecidedOf, Opened, Outgoing, OutgoingOf, Place, Receipt,
+    ReceiptOf, Sent, Store, Values,
 };
 use trustbelt_conformance::port::{Entries, Inspect};
 use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Over, Work};
@@ -120,7 +120,7 @@ where
         actor: &ActorOf<W>,
         routed: &ExternalOf<W>,
         _working: W,
-        reply: &ReplyOf<W>,
+        decided: &DecidedOf<W>,
     ) -> Result<(), Conflict> {
         if self.kept(id).is_some() {
             return Err(Conflict);
@@ -130,7 +130,7 @@ where
             Receipt {
                 actor: *actor,
                 routed: *routed,
-                reply: *reply,
+                decided: *decided,
             },
         ));
         Ok(())
@@ -143,7 +143,7 @@ where
         routed: &ExternalOf<W>,
         working: W,
         work: Work<ContextOf<W>>,
-        reply: &ReplyOf<W>,
+        decided: &DecidedOf<W>,
     ) -> Result<(), Conflict> {
         if self.kept(id).is_some() {
             return Err(Conflict);
@@ -164,7 +164,7 @@ where
             Receipt {
                 actor: *actor,
                 routed: *routed,
-                reply: *reply,
+                decided: *decided,
             },
         ));
         Ok(())

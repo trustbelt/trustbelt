@@ -14,9 +14,8 @@ use lender_domain::value_objects::{
     ApplicationId, Day, Days, DigestHalf, Paise, PanDigest, PersonId,
 };
 use trustbelt_application::application::send;
-use trustbelt_application::store::Place;
 use trustbelt_application::store::{CommandId, Unavailable, execute};
-use trustbelt_domain::reply::Reply;
+use trustbelt_application::store::{Decided, Place};
 
 #[test]
 fn an_application_sent_again_on_another_day_gets_the_reply_it_got_and_nothing_is_written_twice() {
@@ -110,7 +109,7 @@ fn a_second_person_registering_the_same_pan_is_rejected() {
     // The application read the fact itself: the PAN is taken.
     let kept = lender.store().replies.get(&CommandId::Sent(5));
     assert_eq!(
-        kept.map(|kept| (kept.routed, kept.reply)),
+        kept.map(|kept| (kept.routed, kept.decided)),
         Some((
             External::Register(
                 PersonId(OTHER),
@@ -122,7 +121,7 @@ fn a_second_person_registering_the_same_pan_is_rejected() {
                     taken: PanUse::Taken,
                 }
             ),
-            Reply::Rejected(Rejection::Register(
+            Decided::Rejected(Rejection::Register(
                 lender_domain::person::RegisterError::PanTaken
             ))
         ))

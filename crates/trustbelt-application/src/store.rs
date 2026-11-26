@@ -34,14 +34,50 @@ pub type ContextOf<W> = <W as Working>::Context;
 /// What an actor still waits for, in the bounded context of a working set.
 pub type WaitingOf<W> = <ContextOf<W> as BoundedContext>::Waiting;
 
-/// What the actor of a command of a working set's context is told.
-pub type ReplyOf<W> = Reply<RejectionOf<W>, WaitingOf<W>>;
+/// What the domain decided of a command of a working set's context.
+pub type DecidedOf<W> = Decided<RejectionOf<W>, WaitingOf<W>>;
 
-/// What carrying a command out gives: the domain's reply, or why it was not carried out.
-pub type Outcome<W> = Result<ReplyOf<W>, Unavailable>;
+/// What carrying a command out gives: what the domain decided, or why the domain was not asked.
+pub type Outcome<W> = Result<DecidedOf<W>, Unavailable>;
 
 /// What a store keeps of each command it replied to, in a working set's context.
 pub type ReceiptOf<W> = Receipt<ActorOf<W>, ExternalOf<W>, RejectionOf<W>, WaitingOf<W>>;
+
+/// What the domain decided of a command it was given: one of three outcomes, each named.
+///
+/// - `Rejected`: the frame's `carry` gave `Err(rejection)`, passed on as it is: the command's own
+///   error by its name with what it carries, or the frame's refusal (`NotFound`, `AlreadyExists`,
+///   `ChainRejected`). Nothing changed.
+/// - `Nothing`: `carry` gave `Ok(work)` with `work.happened` empty. The frame's
+///   `lemma_nothing_happened` says that is exactly where the command's own step decided nothing,
+///   and that the context is then as it was, nothing sent out and nothing put off.
+/// - `Happened`: at least one event.
+///
+/// The last two carry what the actor still waits for in the context the chain left, as the
+/// domain's `reply_to` says it; `reply` gives the domain's `Reply` back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decided<Rejection, Waiting> {
+    /// The command was rejected, and why. Nothing changed.
+    Rejected(Rejection),
+    /// The command was carried out and nothing happened: its own step decided nothing.
+    Nothing { awaited: Option<Waiting> },
+    /// The command was carried out and something happened.
+    Happened { awaited: Option<Waiting> },
+}
+
+impl<Rejection: Copy, Waiting: Copy> Decided<Rejection, Waiting> {
+    /// The domain's reply: the rejection, or what the actor still waits for (`Waiting`), or
+    /// `Done`. It does not tell `Nothing` from `Happened`.
+    pub fn reply(&self) -> Reply<Rejection, Waiting> {
+        match *self {
+            Decided::Rejected(rejection) => Reply::Rejected(rejection),
+            Decided::Nothing { awaited } | Decided::Happened { awaited } => match awaited {
+                Some(waiting) => Reply::Waiting(waiting),
+                None => Reply::Done,
+            },
+        }
+    }
+}
 
 /// What stands at a place of the outbox, in a working set's context.
 pub type OutgoingOf<W> = Outgoing<RequestOf<W>, ExternalOf<W>>;
@@ -114,14 +150,14 @@ pub struct Tries {
     pub count: u8,
 }
 
-/// What a store keeps of a command it replied to: who sent it, the command it brought, and the
-/// reply. A command sent again under the same identifier gets the same reply only from the same
-/// actor with the same command.
+/// What a store keeps of a command it replied to: who sent it, the command it brought, and what
+/// the domain decided of it. A command sent again under the same identifier gets the same outcome
+/// only from the same actor with the same command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Receipt<Actor, External, Rejection, Waiting> {
     pub actor: Actor,
     pub routed: External,
-    pub reply: Reply<Rejection, Waiting>,
+    pub decided: Decided<Rejection, Waiting>,
 }
 
 /// What `open` read: the reply already kept under the identifier, or a unit of work.
@@ -168,21 +204,21 @@ pub trait Store {
     /// Ends an attempt that writes nothing. Nothing changes.
     fn abandon(&mut self, working: Self::Working);
 
-    /// Keeps the reply of a command the domain rejected, with its actor and its command. Nothing
-    /// else changes.
+    /// Keeps the outcome of a command the domain rejected (`Decided::Rejected`), with its actor and
+    /// its command. Nothing else changes.
     fn reject(
         &mut self,
         id: CommandId,
         actor: &ActorOf<Self::Working>,
         routed: &ExternalOf<Self::Working>,
         working: Self::Working,
-        reply: &ReplyOf<Self::Working>,
+        decided: &DecidedOf<Self::Working>,
     ) -> Result<(), Conflict>;
 
     /// Writes a command at once or not at all: the aggregates it left (`Over::written` of the
     /// working set puts them through the port), what happened, its requests and the commands it
-    /// put off, each at a new place of the outbox, not delivered, and its reply with its actor and
-    /// its command.
+    /// put off, each at a new place of the outbox, not delivered, and its outcome (`Nothing` or
+    /// `Happened`) with its actor and its command.
     fn commit(
         &mut self,
         id: CommandId,
@@ -190,7 +226,7 @@ pub trait Store {
         routed: &ExternalOf<Self::Working>,
         working: Self::Working,
         work: Work<ContextOf<Self::Working>>,
-        reply: &ReplyOf<Self::Working>,
+        decided: &DecidedOf<Self::Working>,
     ) -> Result<(), Conflict>;
 
     /// What stands at this place of the outbox; none where the store gave no such place.
@@ -285,7 +321,7 @@ fn carry_out<S: Store>(
                 return if S::Working::same_actor(&kept.actor, actor)
                     && S::Working::same_command(&kept.routed, routed)
                 {
-                    Ok(kept.reply)
+                    Ok(kept.decided)
                 } else {
                     Err(Unavailable::IdentifierTaken)
                 };
@@ -299,20 +335,20 @@ fn carry_out<S: Store>(
         // `checks` just found the facts true of what the unit of work was opened on: what
         // `attempt` asks of the command.
         match attempt(store, id, actor, routed, working) {
-            Ok(reply) => return Ok(reply),
+            Ok(decided) => return Ok(decided),
             Err(Conflict) if left == 0 => return Err(Unavailable::Conflict),
             Err(Conflict) => left -= 1,
         }
     }
 }
 
-/// Carries a command out on a unit of work and writes what came of it: the chain and its reply
+/// Carries a command out on a unit of work and writes what came of it: the chain and its outcome
 /// (`commit`), or the rejection (`reject`).
 ///
 /// Under an answer's identifier only an answer that changed something is kept: one the domain
-/// rejected, or decided as nothing (its own step gave no event), is told to its sender and not
-/// kept, and the unit of work is abandoned, so the request stays open for a later answer. A clock
-/// that wakes a process before its day so spends nothing.
+/// rejected, or decided as nothing (`Decided::Nothing`), is told to its sender and not kept, and
+/// the unit of work is abandoned, so the request stays open for a later answer. A clock that wakes
+/// a process before its day so spends nothing.
 ///
 /// The caller keeps what the frame's `carry` requires, which Verus proves of the domain but not
 /// of this call: the context the unit of work sees is steady, which holds of a store every writer
@@ -324,31 +360,33 @@ pub fn attempt<S: Store>(
     actor: &ActorOf<S::Working>,
     routed: &ExternalOf<S::Working>,
     mut working: S::Working,
-) -> Result<ReplyOf<S::Working>, Conflict> {
+) -> Result<DecidedOf<S::Working>, Conflict> {
     let answer = matches!(id, CommandId::Answer(_));
     match carry(&mut working, &Routed::External(*routed)) {
         Ok(work) => {
-            let reply = match working.awaiting(routed) {
-                Some(waiting) => Reply::Waiting(waiting),
-                None => Reply::Done,
+            let awaited = working.awaiting(routed);
+            let decided = if work.happened.is_empty() {
+                Decided::Nothing { awaited }
+            } else {
+                Decided::Happened { awaited }
             };
             if answer && work.happened.is_empty() {
                 store.abandon(working);
-                return Ok(reply);
+                return Ok(decided);
             }
             store
-                .commit(id, actor, routed, working, work, &reply)
-                .map(|()| reply)
+                .commit(id, actor, routed, working, work, &decided)
+                .map(|()| decided)
         }
         Err(rejection) => {
-            let reply = Reply::Rejected(rejection);
+            let decided = Decided::Rejected(rejection);
             if answer {
                 store.abandon(working);
-                return Ok(reply);
+                return Ok(decided);
             }
             store
-                .reject(id, actor, routed, working, &reply)
-                .map(|()| reply)
+                .reject(id, actor, routed, working, &decided)
+                .map(|()| decided)
         }
     }
 }

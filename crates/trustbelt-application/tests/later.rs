@@ -8,10 +8,9 @@ use grammar_domain::{
 use trustbelt_application::application::{Asked, Delivery, Outside, Said, deliver_at};
 use trustbelt_application::memory::Memory;
 use trustbelt_application::store::{
-    CommandId, Outgoing, Place, Sent, Store as _, Tries, Unavailable, execute,
+    CommandId, Decided, Outgoing, Place, Sent, Store as _, Tries, Unavailable, execute,
 };
 use trustbelt_domain::policy::Deferral;
-use trustbelt_domain::reply::Reply;
 
 type Store = Memory<HireWorking<HireInMemory>>;
 
@@ -51,7 +50,7 @@ impl Outside<HireWorking<HireInMemory>> for Shop {
 fn sent(store: &mut Store, number: u128, actor: Actor, routed: External) {
     let outcome = execute(store, CommandId::Sent(number), &actor, &routed, TRIES);
     assert!(
-        matches!(outcome, Ok(Reply::Done | Reply::Waiting(_))),
+        matches!(outcome, Ok(Decided::Happened { .. })),
         "{routed:?} came to {outcome:?}"
     );
 }
@@ -133,7 +132,7 @@ fn a_settlement_put_off_is_sent_by_delivery() {
         delivered,
         Delivery::Sent {
             place: later,
-            outcome: Ok(Reply::Done)
+            outcome: Ok(Decided::Happened { awaited: None })
         }
     );
     assert_eq!(
@@ -146,7 +145,7 @@ fn a_settlement_put_off_is_sent_by_delivery() {
         again,
         Delivery::Sent {
             place: later,
-            outcome: Ok(Reply::Done)
+            outcome: Ok(Decided::Happened { awaited: None })
         }
     );
     assert_eq!(

@@ -12,14 +12,13 @@ use lender_domain::facts::{Kyc, PanUse};
 use lender_domain::person::Register;
 use lender_domain::value_objects::{ApplicationId, Day, Notice, PersonId};
 use trustbelt_application::memory::Memory;
-use trustbelt_application::store::{CommandId, Outgoing, Place, Store as _, Unavailable};
+use trustbelt_application::store::{CommandId, Decided, Outgoing, Place, Store as _, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port::{self, Inspect};
-use trustbelt_domain::reply::Reply;
 
 type Store = Memory<LenderWorking<LenderInMemory>>;
 
-type Outcome = Result<Reply<Rejection, Awaited>, Unavailable>;
+type Outcome = Result<Decided<Rejection, Awaited>, Unavailable>;
 
 /// The place of the request to the KYC provider that applying sends out: it tells the applicant
 /// first, then asks the provider.
@@ -92,7 +91,7 @@ fn a_reused_identifier_with_another_command_is_a_failure_of_its_own() {
     let id = SENT;
     assert_eq!(
         send(&mut store, id, Actor::System, register(1, 5)),
-        Ok(Reply::Done)
+        Ok(Decided::Happened { awaited: None })
     );
     assert_eq!(
         send(&mut store, id, Actor::System, register(2, 6)),
@@ -117,7 +116,7 @@ fn the_same_command_from_another_actor_is_not_given_the_first_reply() {
     let id = SENT;
     assert_eq!(
         send(&mut store, id, Actor::System, register(1, 5)),
-        Ok(Reply::Done)
+        Ok(Decided::Happened { awaited: None })
     );
     // Each command has one actor with the permit, so another actor is turned away before the
     // identifier is read.
@@ -134,7 +133,7 @@ fn the_same_identifier_from_another_actor_with_the_permit_is_taken() {
     let id = SENT;
     assert_eq!(
         send(&mut store, id, Actor::System, register(1, 5)),
-        Ok(Reply::Done)
+        Ok(Decided::Happened { awaited: None })
     );
     assert_eq!(
         send(&mut store, id, Actor::Borrower(PersonId(1)), applying(1, 1)),
@@ -149,11 +148,11 @@ fn identifiers_that_differ_only_in_their_first_64_bits_are_two_commands() {
     let mut store = reference();
     assert_eq!(
         send(&mut store, SENT, Actor::System, register(1, 5)),
-        Ok(Reply::Done)
+        Ok(Decided::Happened { awaited: None })
     );
     assert_eq!(
         send(&mut store, SENT_ELSEWHERE, Actor::System, register(2, 6)),
-        Ok(Reply::Done)
+        Ok(Decided::Happened { awaited: None })
     );
     assert_eq!(journal(&store), 2, "both commands happened");
     assert_eq!(
@@ -172,11 +171,11 @@ fn a_sent_identifier_with_the_number_of_a_place_is_not_the_answer_there() {
     let sent = CommandId::Sent(u128::from(ASK_KYC.0));
     assert_eq!(
         send(&mut store, sent, Actor::System, register(1, 5)),
-        Ok(Reply::Done)
+        Ok(Decided::Happened { awaited: None })
     );
     let real = answer(&mut store, ASK_KYC, kyc(Kyc::Verified));
     assert!(
-        matches!(real, Ok(Reply::Waiting(_))),
+        matches!(real, Ok(Decided::Happened { awaited: Some(_) })),
         "the answer has an identifier of its own: {real:?}"
     );
 }
@@ -209,12 +208,12 @@ fn an_actor_cannot_take_the_identifier_of_an_answer() {
         Err(Unavailable::ReservedForAnswers)
     );
     assert_eq!(
-        port::replied(&mut store, taken).map(|kept| kept.reply),
+        port::replied(&mut store, taken).map(|kept| kept.decided),
         None
     );
     let real = answer(&mut store, ASK_KYC, kyc(Kyc::Verified));
     assert!(
-        matches!(real, Ok(Reply::Waiting(_))),
+        matches!(real, Ok(Decided::Happened { awaited: Some(_) })),
         "the real answer is still carried out, and the bureau is awaited: {real:?}"
     );
 }
@@ -234,7 +233,10 @@ fn an_actor_cannot_send_an_answer_identifier_for_a_request_not_sent_yet() {
 fn an_answer_is_carried_out_through_answer_and_a_second_delivery_gets_the_first_reply() {
     let mut store = applied();
     let first = answer(&mut store, ASK_KYC, kyc(Kyc::Verified));
-    assert!(matches!(first, Ok(Reply::Waiting(_))), "{first:?}");
+    assert!(
+        matches!(first, Ok(Decided::Happened { awaited: Some(_) })),
+        "{first:?}"
+    );
     let happened = journal(&store);
     let sent = port::sent(&store);
     let again = answer(&mut store, ASK_KYC, kyc(Kyc::Verified));
@@ -277,12 +279,15 @@ fn a_command_that_does_not_answer_the_request_at_a_place_is_refused() {
     );
     assert_eq!(journal(&store), happened, "nothing happened");
     assert_eq!(
-        port::replied(&mut store, CommandId::Answer(Place(0))).map(|kept| kept.reply),
+        port::replied(&mut store, CommandId::Answer(Place(0))).map(|kept| kept.decided),
         None,
         "and nothing was kept under the answer's identifier"
     );
     let real = answer(&mut store, ASK_KYC, kyc(Kyc::Verified));
-    assert!(matches!(real, Ok(Reply::Waiting(_))), "{real:?}");
+    assert!(
+        matches!(real, Ok(Decided::Happened { awaited: Some(_) })),
+        "{real:?}"
+    );
 }
 
 #[test]
@@ -294,7 +299,7 @@ fn an_answer_to_a_place_that_holds_no_request_is_refused() {
         Err(Unavailable::NoRequest)
     );
     assert_eq!(
-        port::replied(&mut store, CommandId::Answer(past)).map(|kept| kept.reply),
+        port::replied(&mut store, CommandId::Answer(past)).map(|kept| kept.decided),
         None
     );
 }

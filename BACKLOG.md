@@ -201,6 +201,12 @@ Limits of what a domain can say:
   a chain of another shape (the second of two entries under one payment, rejected) fails at the
   scenario's name, and no `proved by` stands in for it, since `ended()` states a chain carried
   out. Wanted: `proved by` for a rejected scenario, ensuring `carried(..) == Err(..)`.
+- **A scenario's `reply:` says `Done` where nothing happened.** A scenario whose command's own
+  step decides nothing ends with no event, and its `reply:` is `Done`, as `reply::Reply` has no
+  case for it; the plain side tells the two apart (`trustbelt_application::store::Decided`), the
+  domain does not. A reader of the document sees "done" for a command that changed nothing. Wanted:
+  a reply of the domain that says nothing happened, which `scenario!` proves from
+  `lemma_nothing_happened`, and a `reply:` that names it.
 - **A proof by hand of a command grows with its context.** Adding the vouchers and the day book to
   `example/grammar` (two tables, four commands) doubled the cost of
   `lemma_collecting_keeps_the_invariants` (7.1M to 13.4M of the solver's 30M), which reads every

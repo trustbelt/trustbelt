@@ -13,10 +13,9 @@ use lender_domain::loan::aggregate::Loan;
 use lender_domain::person::{Person, Register};
 use lender_domain::value_objects::{ApplicationId, Day, LoanId, PersonId, Score};
 use trustbelt_application::memory::Memory;
-use trustbelt_application::store::{CommandId, Unavailable};
+use trustbelt_application::store::{CommandId, Decided, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port;
-use trustbelt_domain::reply::Reply;
 use trustbelt_domain::work::Whole;
 use trustbelt_domain::work::{Over, ReadsFacts};
 
@@ -24,7 +23,7 @@ type Working = LenderWorking<LenderInMemory>;
 
 type Store = Memory<Working>;
 
-type Outcome = Result<Reply<Rejection, Awaited>, Unavailable>;
+type Outcome = Result<Decided<Rejection, Awaited>, Unavailable>;
 
 /// A unit of work over what the store holds now, which an application opens to read the facts
 /// of a command it is about to send, and throws away.
@@ -75,7 +74,7 @@ fn a_registration_whose_fact_is_read_is_carried_out_where_the_callers_guess_is_u
         Actor::System,
         External::Register(PersonId(1), read),
     );
-    assert_eq!(answer, Ok(Reply::Done));
+    assert_eq!(answer, Ok(Decided::Happened { awaited: None }));
     assert!(matches!(
         store.held.people.get(&PersonId(1)),
         Some(Person::Registered(_))
@@ -93,7 +92,7 @@ fn a_second_registration_of_one_pan_whose_fact_is_read_is_rejected_by_its_decisi
             Actor::System,
             External::Register(PersonId(1), first)
         ),
-        Ok(Reply::Done)
+        Ok(Decided::Happened { awaited: None })
     );
     // The caller says the PAN is free; it is not, and the reading says so.
     let read = reading(&store).read_facts(&PersonId(2), register(5, PanUse::Free));
@@ -106,7 +105,7 @@ fn a_second_registration_of_one_pan_whose_fact_is_read_is_rejected_by_its_decisi
     );
     assert_eq!(
         answer,
-        Ok(Reply::Rejected(Rejection::Register(
+        Ok(Decided::Rejected(Rejection::Register(
             lender_domain::person::RegisterError::PanTaken
         ))),
         "a fact read true reaches the decision, which rejects a PAN taken"
@@ -176,7 +175,7 @@ fn an_accepted_offer_whose_facts_are_read_opens_its_loan() {
         borrower,
         External::AcceptOffer(application, read),
     );
-    assert_eq!(answer, Ok(Reply::Done));
+    assert_eq!(answer, Ok(Decided::Happened { awaited: None }));
     assert!(matches!(
         store.held.loans.get(&LoanId { application }),
         Some(Loan::Outstanding(_))

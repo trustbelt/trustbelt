@@ -14,10 +14,9 @@ use lender_domain::application::record_kyc::{RecordKyc, RecordKycEvent};
 use lender_domain::context::{Actor, DomainEvent, External};
 use lender_domain::facts::Kyc;
 use lender_domain::value_objects::{ApplicationId, Day, Days};
-use trustbelt_application::store::CommandId;
 use trustbelt_application::store::Place;
+use trustbelt_application::store::{CommandId, Decided};
 use trustbelt_conformance::port::{Between, Misbehaving, Under};
-use trustbelt_domain::reply::Reply;
 
 const ID: ApplicationId = ApplicationId(APPLICATION);
 
@@ -257,7 +256,10 @@ fn an_answer_given_at_once_that_disagrees_with_one_that_came_in_between_changes_
             told: Told::IdentifierReused,
         }
     );
-    assert_eq!(lending.store.calm(), Some(Ok(Reply::Done)));
+    assert_eq!(
+        lending.store.calm(),
+        Some(Ok(Decided::Happened { awaited: None }))
+    );
     let store = &lending.store.store;
     assert!(store.delivered(Place(1)));
     // Only the answer that came in between was written: the reply kept is its own, and the

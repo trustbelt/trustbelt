@@ -77,6 +77,13 @@ Removed:
 
 Changed, in `trustbelt-application`:
 
+- **What carrying a command out gives names three outcomes.** `execute`, `answer`, `send_later`,
+  `send` and `send_answer` give `Result<Decided, Unavailable>` where they gave a `Reply`:
+  `Decided::Rejected(rejection)`, the rejection as the domain gave it; `Decided::Nothing {
+  awaited }`, carried out and the command's own step decided nothing; `Decided::Happened {
+  awaited }`, at least one event. `decided.reply()` gives the domain's `Reply`. A store's
+  `reject` and `commit` take `&DecidedOf<..>`, and `Receipt` keeps it as `decided`.
+
 - **A place of the outbox is a key the store gives** (`Place`), unique and never given again, not
   a position: `CommandId::Answer(Place)`; a command put off has `CommandId::Later(Place)`. The
   outbox holds requests and commands put off alike (`Outgoing`); `Store::entry` reads one,

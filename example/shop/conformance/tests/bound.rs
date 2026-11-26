@@ -6,13 +6,12 @@ use shop_conformance::{ShopModel, address, reference};
 use shop_domain::{
     Actor, Awaited, BuyerId, External, ItemId, Line, Lines, Order, OrderId, PlaceOrder, Quantity,
 };
-use trustbelt_application::store::CommandId;
+use trustbelt_application::store::{CommandId, Decided};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port;
 use trustbelt_domain::aggregate::Aggregate;
 use trustbelt_domain::decider::Decider;
 use trustbelt_domain::list::List;
-use trustbelt_domain::reply::Reply;
 
 fn line(item: u64, quantity: u16) -> Line {
     Line {
@@ -49,7 +48,12 @@ fn an_order_of_eleven_lines_made_by_hand_is_read_as_its_first_ten() {
         &External::PlaceOrder(OrderId(1), placing(Lines(list))),
         ShopModel::TRIES,
     );
-    assert_eq!(answer, Ok(Reply::Waiting(Awaited::Payment(OrderId(1)))));
+    assert_eq!(
+        answer,
+        Ok(Decided::Happened {
+            awaited: Some(Awaited::Payment(OrderId(1)))
+        })
+    );
     let mut kept = Lines::EMPTY;
     for item in 1..=11 {
         kept = kept.with(line(item, 1));

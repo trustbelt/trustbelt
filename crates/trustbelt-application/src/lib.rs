@@ -11,7 +11,9 @@
 //!
 //! - `store`: a command, its identifier (`CommandId`), the outbox's places (`Place`, a key the
 //!   store gives) and entries (`Outgoing`: a request, or a command put off), one shape of a store
-//!   (`Store`), and the command carried out against it (`execute`, `answer`, `send_later`);
+//!   (`Store`), and the command carried out against it (`execute`, `answer`, `send_later`), which
+//!   gives what the domain decided (`Decided`: rejected and why, nothing happened, or something
+//!   happened) or why the domain was not asked (`Unavailable`);
 //! - `memory`: the reference store, everything in memory (`Memory`);
 //! - `application`: a command sent by what its sender said (`Said`, `send`, `send_answer`), and
 //!   delivery by place (`Outside`, `deliver_at`, `deliver_next`, `give_up`).
@@ -45,6 +47,11 @@
 //! // call: you keep both. Your store holds what the domain's chains left, and `checks` just found
 //! // the facts true.
 //! match carry(&mut working, &Routed::External(routed)) {
+//!     Ok(work) if work.happened.is_empty() => {
+//!         // Nothing happened: the command's own step decided nothing, and the context is as it
+//!         // was (the frame's `lemma_nothing_happened`). Tell the sender.
+//!         unreachable!("an order placed is an event");
+//!     }
 //!     Ok(work) => {
 //!         let awaited = working.awaiting(&routed);
 //!         let _port = working.written();
@@ -54,7 +61,8 @@
 //!         assert!(awaited.is_some());
 //!     }
 //!     Err(_rejection) => {
-//!         // Nothing changed: tell the sender, and keep the reply if a repeat must get it again.
+//!         // Rejected, and why: the command's own error, or the frame's refusal. Nothing changed:
+//!         // tell the sender, and keep the reply if a repeat must get it again.
 //!     }
 //! }
 //! ```

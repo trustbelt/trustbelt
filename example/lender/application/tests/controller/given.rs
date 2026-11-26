@@ -2,7 +2,7 @@
 //! messages they send most.
 
 use lender_application::controller::{
-    Answer, Controller, Message, Party, Role, Sender, Shown, Told,
+    Answer, Controller, Message, Party, Role, Sender, Shown, Told, Wait,
 };
 use lender_application::systems::Answering;
 use lender_application::world::WorldInMemory;
@@ -126,6 +126,18 @@ pub fn waiting(application: u64, on: Party, until: u32) -> Answer {
         application,
         on,
         until,
+    })
+}
+
+/// The answer to a command carried out that decided nothing, after which the application still
+/// waits.
+pub fn unchanged(application: u64, on: Party, until: u32) -> Answer {
+    Answer::Command(Told::Unchanged {
+        waiting: Some(Wait {
+            application,
+            on,
+            until,
+        }),
     })
 }
 

@@ -8,7 +8,7 @@
 
 use crate::given::{
     APPLICATION, KYC_DUE, PERSON, SYSTEM, WAKE_ON, applied, borrower, deliver_all, everything,
-    today, waiting,
+    today, unchanged,
 };
 use lender_application::controller::{Answer, Controller, Message, Party, Shown, Told};
 use lender_domain::application::aggregate::Application;
@@ -80,7 +80,7 @@ fn an_early_wake_changes_nothing_and_spends_no_place() {
     today(&mut lender, 105);
     let before = everything(&lender);
     let woken = lender.handle(SYSTEM, Message::Woken { place: WAKE_ON });
-    assert_eq!(woken, waiting(APPLICATION, Party::KycProvider, KYC_DUE));
+    assert_eq!(woken, unchanged(APPLICATION, Party::KycProvider, KYC_DUE));
     assert!(awaiting_kyc(&lender));
     assert_eq!(everything(&lender), before, "nothing was written");
     assert!(
@@ -97,7 +97,7 @@ fn after_an_early_wake_a_late_one_expires_the_application() {
     let mut lender = waking();
     today(&mut lender, 105);
     let early = lender.handle(SYSTEM, Message::Woken { place: WAKE_ON });
-    assert_eq!(early, waiting(APPLICATION, Party::KycProvider, KYC_DUE));
+    assert_eq!(early, unchanged(APPLICATION, Party::KycProvider, KYC_DUE));
     today(&mut lender, 108);
     let late = lender.handle(SYSTEM, Message::Woken { place: WAKE_ON });
     assert_eq!(late, Answer::Command(Told::Done));

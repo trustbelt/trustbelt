@@ -7,8 +7,8 @@
 //! Rust. Use it in tests and simulations, and as the model a real store is compared with.
 
 use crate::store::{
-    CommandId, Conflict, ContextOf, Opened, Outgoing, OutgoingOf, Place, Receipt, ReceiptOf,
-    ReplyOf, Sent, Store, Values,
+    CommandId, Conflict, ContextOf, DecidedOf, Opened, Outgoing, OutgoingOf, Place, Receipt,
+    ReceiptOf, Sent, Store, Values,
 };
 use std::collections::BTreeMap;
 use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Whole, Work};
@@ -85,7 +85,7 @@ impl<W: Whole + Values> Store for Memory<W> {
         actor: &ActorOf<W>,
         routed: &ExternalOf<W>,
         _working: W,
-        reply: &ReplyOf<W>,
+        decided: &DecidedOf<W>,
     ) -> Result<(), Conflict> {
         // One writer: nothing came between the attempt's `open` and this write.
         if self.replies.contains_key(&id) {
@@ -96,7 +96,7 @@ impl<W: Whole + Values> Store for Memory<W> {
             Receipt {
                 actor: *actor,
                 routed: *routed,
-                reply: *reply,
+                decided: *decided,
             },
         );
         Ok(())
@@ -109,7 +109,7 @@ impl<W: Whole + Values> Store for Memory<W> {
         routed: &ExternalOf<W>,
         working: W,
         work: Work<ContextOf<W>>,
-        reply: &ReplyOf<W>,
+        decided: &DecidedOf<W>,
     ) -> Result<(), Conflict> {
         if self.replies.contains_key(&id) {
             return Err(Conflict);
@@ -133,7 +133,7 @@ impl<W: Whole + Values> Store for Memory<W> {
             Receipt {
                 actor: *actor,
                 routed: *routed,
-                reply: *reply,
+                decided: *decided,
             },
         );
         Ok(())

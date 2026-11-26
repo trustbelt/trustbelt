@@ -1009,7 +1009,9 @@ of its own. The domain is consistent given that only its chains write the store'
 (`memory::Memory`, over the port that holds the whole context in memory, which the block writes and
 proves), and the conformance run compares a store with it ([Writing a store](writing-a-store.md),
 [conformance.md](conformance.md)). The actor is told a `reply::Reply`, which the domain decides:
-`Rejected`, `Done`, or `Waiting` with what `waiting` names.
+`Rejected`, `Done`, or `Waiting` with what `waiting` names. The skeleton gives it as
+`store::Decided`, which tells three outcomes apart: rejected and why, nothing happened (the
+command's own step decided nothing), or something happened.
 
 ## Several bounded contexts
 

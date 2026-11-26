@@ -10,10 +10,9 @@ use trustbelt_application::application::{
 };
 use trustbelt_application::memory::Memory;
 use trustbelt_application::store::{
-    CommandId, Outgoing, Place, Sent, Store, Tries, Unavailable, answer, execute,
+    CommandId, Decided, Outgoing, Place, Sent, Store, Tries, Unavailable, answer, execute,
 };
 use trustbelt_domain::policy::Deferral;
-use trustbelt_domain::reply::Reply;
 use trustbelt_domain::text::Text;
 
 type Shop = Memory<ShopWorking<ShopInMemory>>;
@@ -52,7 +51,12 @@ fn placed() -> Shop {
         &placing(&[(1, 2)]),
         TRIES,
     );
-    assert_eq!(reply, Ok(Reply::Waiting(Awaited::Payment(ORDER))));
+    assert_eq!(
+        reply,
+        Ok(Decided::Happened {
+            awaited: Some(Awaited::Payment(ORDER))
+        })
+    );
     store
 }
 
@@ -66,7 +70,12 @@ fn a_command_sent_again_gets_the_reply_it_got_and_writes_nothing() {
         &placing(&[(1, 2)]),
         TRIES,
     );
-    assert_eq!(again, Ok(Reply::Waiting(Awaited::Payment(ORDER))));
+    assert_eq!(
+        again,
+        Ok(Decided::Happened {
+            awaited: Some(Awaited::Payment(ORDER))
+        })
+    );
     assert_eq!(store.journal.len(), 1);
     assert_eq!(store.outbox.len(), 1);
     let other = execute(
@@ -153,7 +162,7 @@ fn an_answer_to_an_order_never_placed_is_not_kept() {
         ),
         TRIES,
     );
-    assert!(matches!(stray, Ok(Reply::Rejected(_))));
+    assert!(matches!(stray, Ok(Decided::Rejected(_))));
     assert_eq!(store.replied(CommandId::Answer(Place(0))), None);
     let paid = answer(
         &mut store,
@@ -162,7 +171,7 @@ fn an_answer_to_an_order_never_placed_is_not_kept() {
         &paying(Payment::Succeeded),
         TRIES,
     );
-    assert!(matches!(paid, Ok(Reply::Done | Reply::Waiting(_))));
+    assert!(matches!(paid, Ok(Decided::Happened { .. })));
     assert!(store.replied(CommandId::Answer(Place(0))).is_some());
 }
 

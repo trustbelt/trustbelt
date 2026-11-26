@@ -6,8 +6,8 @@
 use core::fmt::Debug;
 use trustbelt_application::memory::Memory;
 use trustbelt_application::store::{
-    CommandId, Conflict, ContextOf, Opened, Outcome as Outcomes, OutgoingOf, Place, ReceiptOf,
-    ReplyOf, Sent, Store, Tries, Values, answer, execute,
+    CommandId, Conflict, ContextOf, DecidedOf, Opened, Outcome as Outcomes, OutgoingOf, Place,
+    ReceiptOf, Sent, Store, Tries, Values, answer, execute,
 };
 use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Whole, Work, Working};
 
@@ -224,10 +224,10 @@ impl<S: Store> Store for Misbehaving<S> {
         actor: &ActorOf<S::Working>,
         routed: &ExternalOf<S::Working>,
         working: S::Working,
-        reply: &ReplyOf<S::Working>,
+        decided: &DecidedOf<S::Working>,
     ) -> Result<(), Conflict> {
         match self.fails(working) {
-            Some(working) => self.store.reject(id, actor, routed, working, reply),
+            Some(working) => self.store.reject(id, actor, routed, working, decided),
             None => Err(Conflict),
         }
     }
@@ -239,10 +239,10 @@ impl<S: Store> Store for Misbehaving<S> {
         routed: &ExternalOf<S::Working>,
         working: S::Working,
         work: Work<ContextOf<S::Working>>,
-        reply: &ReplyOf<S::Working>,
+        decided: &DecidedOf<S::Working>,
     ) -> Result<(), Conflict> {
         match self.fails(working) {
-            Some(working) => self.store.commit(id, actor, routed, working, work, reply),
+            Some(working) => self.store.commit(id, actor, routed, working, work, decided),
             None => Err(Conflict),
         }
     }
@@ -342,7 +342,7 @@ impl<S: Store> Store for Dropping<S> {
         actor: &ActorOf<S::Working>,
         routed: &ExternalOf<S::Working>,
         working: S::Working,
-        reply: &ReplyOf<S::Working>,
+        decided: &DecidedOf<S::Working>,
     ) -> Result<(), Conflict> {
         match (self.write, self.fault) {
             (Write::Reply, Fault::Armed) => {
@@ -352,7 +352,7 @@ impl<S: Store> Store for Dropping<S> {
             }
             (Write::Reply, Fault::Spent)
             | (Write::Aggregate | Write::Event | Write::Request, Fault::Armed | Fault::Spent) => {
-                self.store.reject(id, actor, routed, working, reply)
+                self.store.reject(id, actor, routed, working, decided)
             }
         }
     }
@@ -364,7 +364,7 @@ impl<S: Store> Store for Dropping<S> {
         routed: &ExternalOf<S::Working>,
         working: S::Working,
         work: Work<ContextOf<S::Working>>,
-        reply: &ReplyOf<S::Working>,
+        decided: &DecidedOf<S::Working>,
     ) -> Result<(), Conflict> {
         let mut work = work;
         let mut working = working;
@@ -390,7 +390,7 @@ impl<S: Store> Store for Dropping<S> {
             (Write::Aggregate | Write::Event | Write::Request | Write::Reply, Fault::Armed)
             | (Write::Aggregate | Write::Event | Write::Request | Write::Reply, Fault::Spent) => {}
         }
-        self.store.commit(id, actor, routed, working, work, reply)
+        self.store.commit(id, actor, routed, working, work, decided)
     }
 
     fn entry(&mut self, place: Place) -> Option<OutgoingOf<S::Working>> {
@@ -478,9 +478,9 @@ pub fn replied<S: Store>(store: &mut S, id: CommandId) -> Option<ReceiptOf<S::Wo
     store.replied(id)
 }
 
-/// The reply a store kept for a command, without its actor and command.
-pub fn reply<S: Store>(store: &mut S, id: CommandId) -> Option<ReplyOf<S::Working>> {
-    store.replied(id).map(|receipt| receipt.reply)
+/// What a store kept of what the domain decided of a command, without its actor and command.
+pub fn decided<S: Store>(store: &mut S, id: CommandId) -> Option<DecidedOf<S::Working>> {
+    store.replied(id).map(|receipt| receipt.decided)
 }
 
 /// Every entry of the outbox, with its place and whether it was delivered, its entry written with

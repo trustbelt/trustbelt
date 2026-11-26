@@ -20,8 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use trustbelt_application::memory::Memory;
-use trustbelt_application::store::{CommandId, Outgoing, Place, Sent, Store, Unavailable};
-use trustbelt_domain::reply::Reply;
+use trustbelt_application::store::{CommandId, Decided, Outgoing, Place, Sent, Store, Unavailable};
 use trustbelt_domain::work::Working;
 
 /// How a run is drawn: which seeds, how many sequences for each, and how long each is.
@@ -45,7 +44,7 @@ pub struct Failure {
 }
 
 /// The reply or failure of `execute` or `answer` for the domain `M`.
-pub type Answer<M> = Result<Reply<<M as Model>::Rejection, <M as Model>::Waiting>, Unavailable>;
+pub type Answer<M> = Result<Decided<<M as Model>::Rejection, <M as Model>::Waiting>, Unavailable>;
 
 /// The reference store of the domain `M`.
 pub type Reference<M> = Memory<<M as Model>::Working>;
@@ -54,9 +53,9 @@ pub type Reference<M> = Memory<<M as Model>::Working>;
 #[derive(Debug, PartialEq)]
 struct Did<R, W> {
     /// What `execute` or `answer` answered.
-    answer: Option<Result<Reply<R, W>, Unavailable>>,
+    answer: Option<Result<Decided<R, W>, Unavailable>>,
     /// What the command carried out in between was answered.
-    between: Option<Result<Reply<R, W>, Unavailable>>,
+    between: Option<Result<Decided<R, W>, Unavailable>>,
     /// How many writes were asked for.
     writes: u32,
     /// How many attempts were begun (`open`).
@@ -84,7 +83,7 @@ impl<R, W> Did<R, W> {
 }
 
 /// What a store kept of a command: its actor, its command and the reply.
-type Kept<C, E, R, W> = (C, E, Reply<R, W>);
+type Kept<C, E, R, W> = (C, E, Decided<R, W>);
 
 /// What a store holds after an operation, as a program reads it.
 #[derive(Debug, PartialEq)]
@@ -491,7 +490,7 @@ where
     S: Inspect<Whole = WholeOf<M>>,
     S::Working: Working<Context = M::Context>,
 {
-    port::replied(store, id).map(|receipt| (receipt.actor, receipt.routed, receipt.reply))
+    port::replied(store, id).map(|receipt| (receipt.actor, receipt.routed, receipt.decided))
 }
 
 /// Reads everything a program can read of a store; `there` gives the reference's place of each
@@ -688,7 +687,7 @@ fn oracle<M: Model>(
             | Unavailable::NoRequest
             | Unavailable::NotAnAnswer,
         )
-        | Ok(Reply::Rejected(_) | Reply::Done | Reply::Waiting(_)) => {}
+        | Ok(Decided::Rejected(_) | Decided::Nothing { .. } | Decided::Happened { .. }) => {}
     }
     expect(permitted, || {
         format!("an actor without the permit was answered {outcome:?}")
@@ -720,7 +719,7 @@ fn oracle<M: Model>(
 /// Counts what `execute` or `answer` failed with, and whether the command was attempted again.
 fn tally_failure<M: Model>(coverage: &mut Coverage, answer: &Answer<M>, attempts: u32) {
     match answer {
-        Ok(Reply::Rejected(_) | Reply::Done | Reply::Waiting(_)) => {}
+        Ok(Decided::Rejected(_) | Decided::Nothing { .. } | Decided::Happened { .. }) => {}
         Err(Unavailable::NotPermitted) => coverage.saw(TURNED_AWAY_NOT_PERMITTED),
         Err(Unavailable::Untrue) => {
             coverage.saw(TURNED_AWAY_UNTRUE);
@@ -744,8 +743,10 @@ fn tally_failure<M: Model>(coverage: &mut Coverage, answer: &Answer<M>, attempts
 /// the reference's, and each error of a command has its example, proved, in its `command!`.
 fn tally_reply<M: Model>(coverage: &mut Coverage, routed: &M::External, answer: &Answer<M>) {
     match answer {
-        Ok(Reply::Rejected(_)) => coverage.saw(REJECTED),
-        Ok(Reply::Done | Reply::Waiting(_)) => coverage.saw(&carried(M::kind(routed))),
+        Ok(Decided::Rejected(_)) => coverage.saw(REJECTED),
+        Ok(Decided::Nothing { .. } | Decided::Happened { .. }) => {
+            coverage.saw(&carried(M::kind(routed)))
+        }
         Err(_) => {}
     }
 }

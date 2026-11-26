@@ -47,6 +47,28 @@ piece, or write your own: nothing in the frame or the tool asks for it.
 | `deliver_next` | delivers one entry not delivered, which the store chooses; `Idle` when there is none |
 | `give_up` | marks an entry delivered though nothing answered it |
 
+What `send`, `send_answer` and the store's `execute`, `answer` and `send_later` give is
+`Result<Decided, Unavailable>`: `Err` where the domain was not asked (the table below), and
+otherwise what the domain decided, one of three outcomes, each by its name:
+
+| `Decided` | When | What is written |
+|---|---|---|
+| `Rejected(rejection)` | the frame's `carry` gave `Err(rejection)`: the command's own error by its name with what it carries, or the frame's `NotFound`, `AlreadyExists`, `ChainRejected` | the outcome alone; for an answer, nothing |
+| `Nothing { awaited }` | `carry` gave `Ok(work)` with `work.happened` empty: the command's own step decided nothing, and the context is as it was (the frame's `lemma_nothing_happened`) | the outcome alone; for an answer, nothing |
+| `Happened { awaited }` | at least one event | the whole chain and the outcome, in one write |
+
+`awaited` is what the sender still waits for in the context the chain left. `decided.reply()`
+gives the domain's `Reply` back, which does not tell `Nothing` from `Happened`.
+
+```rust
+match lending.accept_offer(id, actor, application, by) {
+    Ok(Decided::Rejected(rejection)) => tell_rejected(rejection),
+    Ok(Decided::Nothing { awaited }) => tell_unchanged(awaited),
+    Ok(Decided::Happened { awaited }) => tell_done(awaited),
+    Err(unavailable) => tell_unavailable(unavailable),
+}
+```
+
 What one step of delivery gives:
 
 | Outcome | When | What is written |
@@ -126,7 +148,7 @@ impl<S: Store<Working = LenderWorking<R>>, R: LenderPort> Lending<S> {
 
 A method takes the number the actor chose and sends it as `CommandId::Sent`, so no adapter can
 hand in an identifier kept for the outbox. A clock that wakes an application before its due day
-is told that nothing changed, and nothing is kept: the place stays open for the wake-up that acts.
+is told `Decided::Nothing`, and nothing is kept: the place stays open for the wake-up that acts.
 
 ## An adapter
 
@@ -137,8 +159,9 @@ with no wildcard arm, so that a new outcome fails the build there and not in fro
 
 | Outcome | What it means |
 |---|---|
-| `Reply::Done`, `Reply::Waiting(..)` | carried out; what the sender now waits for, if anything |
-| `Reply::Rejected(..)` | the domain decided not to; nothing changed, and the same message sent again is told the same |
+| `Decided::Happened { awaited }` | carried out, and something happened; what the sender now waits for, if anything |
+| `Decided::Nothing { awaited }` | carried out, and the domain decided nothing: nothing changed |
+| `Decided::Rejected(..)` | the domain decided not to, and why; nothing changed, and the same message sent again is told the same |
 | `Conflict` | others kept changing what it read; send the same message again, under the same identifier |
 | `NotPermitted` | this sender may not send it |
 | `IdentifierTaken` | the identifier names another message, or the same from another sender |
@@ -155,3 +178,6 @@ with no wildcard arm, so that a new outcome fails the build there and not in fro
   or behind a lock.
 - A reply kept is kept for ever: nothing forgets one.
 - A read of a list in pages, sums, reports: a read is written by hand over what is stored.
+- The words of a rejection: the domain gives each rejection by its name with what it carries
+  (`Rejection::Repay(RepayError::MoreThanOwed { owed })`), and what a person is told of each is
+  written by hand in the adapter.

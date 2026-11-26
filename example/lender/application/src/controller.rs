@@ -19,12 +19,13 @@
 //!
 //! | Outcome | The sender is told |
 //! |---|---|
-//! | `Reply::Done` | `Told::Done` |
-//! | `Reply::Waiting(Awaited::AwaitingKyc(application, due))` | `Told::Waiting { on: Party::KycProvider, .. }` |
-//! | `Reply::Waiting(Awaited::Scoring(application, due))` | `Told::Waiting { on: Party::CreditBureau, .. }` |
-//! | `Reply::Waiting(Awaited::AwaitingDecision(application, due))` | `Told::Waiting { on: Party::Underwriter, .. }` |
-//! | `Reply::Waiting(Awaited::Offered(application, due))` | `Told::Waiting { on: Party::Applicant, .. }` |
-//! | `Reply::Rejected(_)`, whatever the reason | `Told::Rejected` |
+//! | `Decided::Happened { awaited: None }` | `Told::Done` |
+//! | `Decided::Happened { awaited: Some(Awaited::AwaitingKyc(application, due)) }` | `Told::Waiting { on: Party::KycProvider, .. }` |
+//! | `Decided::Happened { awaited: Some(Awaited::Scoring(application, due)) }` | `Told::Waiting { on: Party::CreditBureau, .. }` |
+//! | `Decided::Happened { awaited: Some(Awaited::AwaitingDecision(application, due)) }` | `Told::Waiting { on: Party::Underwriter, .. }` |
+//! | `Decided::Happened { awaited: Some(Awaited::Offered(application, due)) }` | `Told::Waiting { on: Party::Applicant, .. }` |
+//! | `Decided::Nothing { awaited }` | `Told::Unchanged { waiting }`, `waiting` as above |
+//! | `Decided::Rejected(_)`, whatever the reason | `Told::Rejected` |
 //! | `Unavailable::Conflict` | `Told::TryAgain` |
 //! | `Unavailable::NotPermitted` | `Told::Forbidden` |
 //! | `Unavailable::Untrue` | `Told::FactsUntrue`, never through the application |
@@ -57,8 +58,7 @@ use lender_domain::value_objects::{
 };
 use trustbelt_application::application::Delivery;
 use trustbelt_application::memory::Memory;
-use trustbelt_application::store::{Outgoing, Place, Tries, Unavailable};
-use trustbelt_domain::reply::Reply;
+use trustbelt_application::store::{Decided, Outgoing, Place, Tries, Unavailable};
 
 /// The reference store, over the lender's context held whole in memory.
 pub type Store = Memory<LenderWorking<LenderInMemory>>;
@@ -74,9 +74,9 @@ pub type InMemory = Lending<
     PaymentsInMemory,
 >;
 
-/// What the application gives a command or an answer: the reply of the domain, or why it was not
-/// carried out.
-pub type Outcome = Result<Reply<Rejection, Awaited>, Unavailable>;
+/// What the application gives a command or an answer: what the domain decided, or why the domain
+/// was not asked.
+pub type Outcome = Result<Decided<Rejection, Awaited>, Unavailable>;
 
 /// How many times a command is carried out again after a conflict. The reference store has one
 /// writer and never answers a conflict, so the number matters only to a real store.
@@ -203,6 +203,14 @@ pub enum Party {
     Applicant,
 }
 
+/// Who an application waits for, and until the day `until`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wait {
+    pub application: u64,
+    pub on: Party,
+    pub until: u32,
+}
+
 /// What the sender of a command, or of an answer, is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Told {
@@ -214,8 +222,11 @@ pub enum Told {
         on: Party,
         until: u32,
     },
-    /// The lender decided not to; nothing changed. The domain gives no reason (one rejection for
-    /// the whole lender), and the same message sent again is told the same.
+    /// It was carried out and the lender decided nothing: nothing changed. What the application
+    /// still waits for, if anything.
+    Unchanged { waiting: Option<Wait> },
+    /// The lender decided not to; nothing changed, and the same message sent again is told the
+    /// same. The domain gives why (`Rejection`), which this adapter does not pass on.
     Rejected,
     /// Others kept changing what it read; nothing was written. The same message may be sent
     /// again, under the same identifier.
@@ -500,13 +511,29 @@ fn bureau(answer: BureauSays) -> Bureau {
     }
 }
 
-/// What the sender of a command, or of an answer, is told of its outcome: every reply of the
-/// domain and every failure of the application, by name.
+/// What the sender of a command, or of an answer, is told of its outcome: everything the
+/// domain decided and every failure of the application, by name.
 pub fn told(outcome: Outcome) -> Told {
     match outcome {
-        Ok(Reply::Done) => Told::Done,
-        Ok(Reply::Waiting(awaited)) => waiting(awaited),
-        Ok(Reply::Rejected(_)) => Told::Rejected,
+        Ok(Decided::Happened { awaited: None }) => Told::Done,
+        Ok(Decided::Happened {
+            awaited: Some(awaited),
+        }) => {
+            let Wait {
+                application,
+                on,
+                until,
+            } = waiting(awaited);
+            Told::Waiting {
+                application,
+                on,
+                until,
+            }
+        }
+        Ok(Decided::Nothing { awaited }) => Told::Unchanged {
+            waiting: awaited.map(waiting),
+        },
+        Ok(Decided::Rejected(_)) => Told::Rejected,
         Err(Unavailable::Conflict) => Told::TryAgain,
         Err(Unavailable::NotPermitted) => Told::Forbidden,
         Err(Unavailable::Untrue) => Told::FactsUntrue,
@@ -518,14 +545,14 @@ pub fn told(outcome: Outcome) -> Told {
 }
 
 /// Who an application waits for, and until when.
-fn waiting(awaited: Awaited) -> Told {
+fn waiting(awaited: Awaited) -> Wait {
     let (application, on, until) = match awaited {
         Awaited::AwaitingKyc(application, due) => (application, Party::KycProvider, due),
         Awaited::Scoring(application, due) => (application, Party::CreditBureau, due),
         Awaited::AwaitingDecision(application, due) => (application, Party::Underwriter, due),
         Awaited::Offered(application, due) => (application, Party::Applicant, due),
     };
-    Told::Waiting {
+    Wait {
         application: application.0,
         on,
         until: until.0,
@@ -533,7 +560,7 @@ fn waiting(awaited: Awaited) -> Told {
 }
 
 /// What one step of delivery did, as the adapter that runs it is told.
-pub fn delivered(delivery: Delivery<Reply<Rejection, Awaited>>) -> Answer {
+pub fn delivered(delivery: Delivery<Decided<Rejection, Awaited>>) -> Answer {
     match delivery {
         Delivery::Idle => Answer::NothingPending,
         Delivery::AlreadyAnswered { place } => Answer::AlreadyAnswered { place: place.0 },

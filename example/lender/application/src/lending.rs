@@ -24,7 +24,7 @@ use trustbelt_application::application::{
     Delivery, Said, deliver_at, deliver_next, give_up, send, send_answer,
 };
 use trustbelt_application::store::{
-    CommandId, Outcome, Outgoing, Place, ReplyOf, Store, Tries, Unavailable,
+    CommandId, DecidedOf, Outcome, Outgoing, Place, Store, Tries, Unavailable,
 };
 
 /// The lender's application: the store, the world and the systems outside, and how many times a
@@ -272,12 +272,12 @@ impl<
     /// One step of delivering the outbox: one entry not delivered, delivered (`deliver_next`).
     /// When and how often it is called is the adapter's business: a loop, a timer, or a worker
     /// that waits for new entries.
-    pub fn deliver(&mut self) -> Delivery<ReplyOf<S::Working>> {
+    pub fn deliver(&mut self) -> Delivery<DecidedOf<S::Working>> {
         deliver_next(&mut self.store, &mut self.outside, self.tries)
     }
 
     /// Delivers the entry at `place`, delivered before or not (`deliver_at`).
-    pub fn deliver_at(&mut self, place: Place) -> Delivery<ReplyOf<S::Working>> {
+    pub fn deliver_at(&mut self, place: Place) -> Delivery<DecidedOf<S::Working>> {
         deliver_at(&mut self.store, &mut self.outside, place, self.tries)
     }
 

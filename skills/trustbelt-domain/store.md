@@ -71,7 +71,7 @@ store, and `execute`, `answer` and `send_later`, which carry a command out again
 
 ```rust
 use trustbelt_application::store::{
-    CommandId, Conflict, ContextOf, Opened, OutgoingOf, Place, ReceiptOf, ReplyOf, Store,
+    CommandId, Conflict, ContextOf, DecidedOf, Opened, OutgoingOf, Place, ReceiptOf, Store,
 };
 use trustbelt_domain::work::{ActorOf, ExternalOf, Work};
 
@@ -92,14 +92,14 @@ impl Store for Database {
 
     fn reject(&mut self, id: CommandId, actor: &ActorOf<Self::Working>,
               routed: &ExternalOf<Self::Working>, working: Self::Working,
-              reply: &ReplyOf<Self::Working>) -> Result<(), Conflict> {
+              decided: &DecidedOf<Self::Working>) -> Result<(), Conflict> {
         // INSERT INTO replies ..; COMMIT, or Err(Conflict) when the database refused it
     }
 
     fn commit(&mut self, id: CommandId, actor: &ActorOf<Self::Working>,
               routed: &ExternalOf<Self::Working>, working: Self::Working,
               work: Work<ContextOf<Self::Working>>,
-              reply: &ReplyOf<Self::Working>) -> Result<(), Conflict> {
+              decided: &DecidedOf<Self::Working>) -> Result<(), Conflict> {
         // working.written(); INSERT the journal, an entry of the outbox for each request and
         // each command put off, the reply; COMMIT, or Err(Conflict)
     }
@@ -118,7 +118,9 @@ impl Store for Database {
 }
 ```
 
-What `execute` does with it:
+`execute`, `answer` and `send_later` give `Result<Decided, Unavailable>`: what the domain
+decided, one of three outcomes by its name (`Decided::Rejected`, `Nothing`, `Happened`), or why the
+domain was not asked. What `execute` does with it:
 
 | Case | Answer | Written |
 |---|---|---|
@@ -127,8 +129,9 @@ What `execute` does with it:
 | a reply is kept under the identifier, same actor and command | the reply kept | nothing |
 | a reply is kept, another actor or command | `IdentifierTaken` | nothing |
 | a fact of the command is untrue | `Untrue` | nothing |
-| carried out | the reply | the chain and the reply (`commit`) |
-| rejected by the domain | `Rejected(..)` | the reply (`reject`) |
+| carried out, and something happened | `Happened { awaited }` | the chain and the reply (`commit`) |
+| carried out, and its own step decided nothing | `Nothing { awaited }` | the reply (`commit`, with no event) |
+| rejected by the domain | `Rejected(rejection)`, as `carry` gave it | the reply (`reject`) |
 | the write failed `tries` + 1 times | `Conflict` | nothing |
 
 `answer` carries out the answer to the request at a place: `NoRequest` where none stands there,

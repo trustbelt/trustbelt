@@ -7,10 +7,9 @@ use lender_domain::facts::PanUse;
 use lender_domain::person::{Person, Register, RegisteredPerson};
 use lender_domain::value_objects::PersonId;
 use trustbelt_application::memory::Memory;
-use trustbelt_application::store::{CommandId, Unavailable};
+use trustbelt_application::store::{CommandId, Decided, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port::{self, Between, Inspect, Misbehaving, Under};
-use trustbelt_domain::reply::Reply;
 
 type Store = Misbehaving<Memory<LenderWorking<LenderInMemory>>>;
 
@@ -28,7 +27,7 @@ fn send(
     store: &mut Store,
     number: u64,
     routed: External,
-) -> Result<Reply<Rejection, Awaited>, Unavailable> {
+) -> Result<Decided<Rejection, Awaited>, Unavailable> {
     port::send(
         store,
         CommandId::Sent(u128::from(number)),
@@ -87,7 +86,7 @@ fn after_a_conflict_the_command_is_carried_out_again() {
     store.conflicting(1);
     assert_eq!(
         send(&mut store, 1, register(1, 5, PanUse::Free)),
-        Ok(Reply::Done)
+        Ok(Decided::Happened { awaited: None })
     );
     assert_eq!(store.writes(), 2);
     assert!(
@@ -114,7 +113,7 @@ fn when_the_context_changed_so_that_the_facts_are_untrue_the_answer_is_untrue_an
     );
     assert_eq!(
         store.calm(),
-        Some(Ok(Reply::Done)),
+        Some(Ok(Decided::Happened { awaited: None })),
         "the other writer registered"
     );
     assert!(person(&store, 2).is_some());
@@ -128,7 +127,7 @@ fn when_the_context_changed_so_that_the_facts_are_untrue_the_answer_is_untrue_an
         "only the other writer's registration happened"
     );
     assert_eq!(
-        port::reply(&mut store, CommandId::Sent(1)),
+        port::decided(&mut store, CommandId::Sent(1)),
         None,
         "no reply was recorded"
     );
@@ -141,7 +140,7 @@ fn when_the_context_changed_the_repeat_decides_on_what_is_then_stored() {
     let answer = send(&mut store, 1, register(1, 5, PanUse::Free));
     assert_eq!(
         answer,
-        Ok(Reply::Rejected(Rejection::AlreadyExists)),
+        Ok(Decided::Rejected(Rejection::AlreadyExists)),
         "the person was registered in between, so the repeat is rejected"
     );
     assert_eq!(store.writes(), 2);
@@ -149,8 +148,8 @@ fn when_the_context_changed_the_repeat_decides_on_what_is_then_stored() {
         matches!(person(&store, 1), Some(Person::Registered(RegisteredPerson { pan: given })) if given == pan(6))
     );
     assert_eq!(
-        port::reply(&mut store, CommandId::Sent(1)),
-        Some(Reply::Rejected(Rejection::AlreadyExists))
+        port::decided(&mut store, CommandId::Sent(1)),
+        Some(Decided::Rejected(Rejection::AlreadyExists))
     );
 }
 
@@ -163,7 +162,7 @@ fn when_the_tries_run_out_the_answer_is_the_conflict_and_nothing_is_written() {
     assert_eq!(store.writes(), u32::from(LenderModel::TRIES.count) + 1);
     assert!(person(&store, 1).is_none());
     assert_eq!(journal(&store), 0);
-    assert_eq!(port::reply(&mut store, CommandId::Sent(1)), None);
+    assert_eq!(port::decided(&mut store, CommandId::Sent(1)), None);
 }
 
 #[test]
@@ -174,7 +173,7 @@ fn an_untrue_fact_at_the_first_try_is_turned_away_before_any_write() {
     assert_eq!(answer, Err(Unavailable::Untrue));
     assert_eq!(store.writes(), 0);
     assert!(person(&store, 1).is_none());
-    assert_eq!(port::reply(&mut store, CommandId::Sent(1)), None);
+    assert_eq!(port::decided(&mut store, CommandId::Sent(1)), None);
 }
 
 #[test]
@@ -208,12 +207,12 @@ fn a_reply_another_writer_stored_for_the_same_command_between_attempts_is_answer
     let answer = send(&mut store, 1, routed);
     assert_eq!(
         answer,
-        Ok(Reply::Done),
+        Ok(Decided::Happened { awaited: None }),
         "the repeat reads the reply the other writer stored, and is never `Conflict`"
     );
     assert_eq!(store.writes(), 1, "the repeat writes nothing");
     assert_eq!(store.attempts(), 2);
-    assert_eq!(store.calm(), Some(Ok(Reply::Done)));
+    assert_eq!(store.calm(), Some(Ok(Decided::Happened { awaited: None })));
     assert_eq!(journal(&store), 1, "registered once, by the other writer");
     all_ended(&store);
 }
@@ -229,7 +228,7 @@ fn a_reply_another_writer_stored_for_another_command_between_attempts_takes_the_
         "the repeat reads the other command's reply under the identifier, and is never `Conflict`"
     );
     assert_eq!(store.writes(), 1);
-    assert_eq!(store.calm(), Some(Ok(Reply::Done)));
+    assert_eq!(store.calm(), Some(Ok(Decided::Happened { awaited: None })));
     assert!(
         person(&store, 1).is_none(),
         "nothing of the command was written"

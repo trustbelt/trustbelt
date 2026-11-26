@@ -13,7 +13,7 @@
 //! worker that waits for new entries.
 
 use crate::store::{
-    CommandId, Conflict, Opened, Outcome, Outgoing, Place, ReplyOf, Store, Tries, Unavailable,
+    CommandId, Conflict, DecidedOf, Opened, Outcome, Outgoing, Place, Store, Tries, Unavailable,
     attempt, send_later,
 };
 use trustbelt_domain::policy::Deferral;
@@ -103,7 +103,7 @@ fn send_out<S: Store, C: Said<S::Working>>(
                 return if !S::Working::permits(actor, &routed) {
                     Err(Unavailable::NotPermitted)
                 } else if again {
-                    Ok(kept.reply)
+                    Ok(kept.decided)
                 } else {
                     Err(Unavailable::IdentifierTaken)
                 };
@@ -118,7 +118,7 @@ fn send_out<S: Store, C: Said<S::Working>>(
             return Err(Unavailable::NotPermitted);
         }
         match attempt(store, id, actor, &routed, working) {
-            Ok(reply) => return Ok(reply),
+            Ok(decided) => return Ok(decided),
             Err(Conflict) if left == 0 => return Err(Unavailable::Conflict),
             Err(Conflict) => left -= 1,
         }
@@ -158,7 +158,7 @@ pub trait Outside<W: Working> {
 
 /// What one step of delivery did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delivery<Reply> {
+pub enum Delivery<Decided> {
     /// Nothing was delivered: no entry is undelivered (`deliver_next`), or none stands at the
     /// place (`deliver_at`).
     Idle,
@@ -175,14 +175,14 @@ pub enum Delivery<Reply> {
     /// failure.
     Answered {
         place: Place,
-        outcome: Result<Reply, Unavailable>,
+        outcome: Result<Decided, Unavailable>,
     },
     /// The command put off at this place was sent, and this is what it gave. It was marked
     /// delivered where it was carried out (`Ok`) or its identifier was taken; it stays undelivered
     /// on any other failure.
     Sent {
         place: Place,
-        outcome: Result<Reply, Unavailable>,
+        outcome: Result<Decided, Unavailable>,
     },
 }
 
@@ -218,7 +218,7 @@ pub fn deliver_at<S: Store, O: Outside<S::Working>>(
     outside: &mut O,
     place: Place,
     tries: Tries,
-) -> Delivery<ReplyOf<S::Working>> {
+) -> Delivery<DecidedOf<S::Working>> {
     match store.entry(place) {
         None => Delivery::Idle,
         Some(Outgoing::Later(command, why)) => {
@@ -258,7 +258,7 @@ pub fn deliver_next<S: Store, O: Outside<S::Working>>(
     store: &mut S,
     outside: &mut O,
     tries: Tries,
-) -> Delivery<ReplyOf<S::Working>> {
+) -> Delivery<DecidedOf<S::Working>> {
     match store.undelivered() {
         Some(place) => deliver_at(store, outside, place, tries),
         None => Delivery::Idle,

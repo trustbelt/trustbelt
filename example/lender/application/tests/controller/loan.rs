@@ -27,9 +27,8 @@ use lender_domain::value_objects::{
     Terms, Total, Turnover,
 };
 use trustbelt_application::application::Said;
-use trustbelt_application::store::Place;
 use trustbelt_application::store::{CommandId, Opened, Store};
-use trustbelt_domain::reply::Reply;
+use trustbelt_application::store::{Decided, Place};
 
 const ID: ApplicationId = ApplicationId(APPLICATION);
 
@@ -122,10 +121,12 @@ fn a_loan_goes_from_registering_the_person_to_a_repayment_step_by_step() {
         .replies
         .get(&CommandId::Answer(Place(ASK_KYC)));
     assert_eq!(
-        answer.map(|kept| (kept.actor, kept.reply)),
+        answer.map(|kept| (kept.actor, kept.decided)),
         Some((
             Actor::System,
-            Reply::Waiting(lender_domain::context::Awaited::Scoring(ID, Day(103)))
+            Decided::Happened {
+                awaited: Some(lender_domain::context::Awaited::Scoring(ID, Day(103)))
+            }
         ))
     );
     assert_eq!(
@@ -428,8 +429,8 @@ fn repaying_more_than_is_owed_is_rejected_and_nothing_changes() {
             .store()
             .replies
             .get(&CommandId::Sent(REPAYING))
-            .map(|kept| kept.reply),
-        Some(Reply::Rejected(lender_domain::context::Rejection::Repay(
+            .map(|kept| kept.decided),
+        Some(Decided::Rejected(lender_domain::context::Rejection::Repay(
             lender_domain::loan::repay::RepayError::MoreThanOwed { owed: Paise(ASKED) }
         )))
     );
@@ -539,10 +540,10 @@ fn an_acceptance_is_completed_by_reading_its_facts_and_the_command_kept_says_the
             .store()
             .replies
             .get(&CommandId::Sent(6))
-            .map(|kept| (kept.routed, kept.reply)),
+            .map(|kept| (kept.routed, kept.decided)),
         Some((
             open,
-            Reply::Rejected(Rejection::AcceptOffer(
+            Decided::Rejected(Rejection::AcceptOffer(
                 lender_domain::application::accept_offer::AcceptOfferError::HasOpenLoan
             ))
         ))

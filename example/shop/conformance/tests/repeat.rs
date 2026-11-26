@@ -7,10 +7,9 @@ use shop_domain::{
     RecordPayment, Rejection, ShopInMemory, ShopWorking,
 };
 use trustbelt_application::memory::Memory;
-use trustbelt_application::store::{CommandId, Unavailable};
+use trustbelt_application::store::{CommandId, Decided, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port::{self, Between, Inspect, Misbehaving, Under};
-use trustbelt_domain::reply::Reply;
 
 type Store = Misbehaving<Memory<ShopWorking<ShopInMemory>>>;
 
@@ -34,7 +33,12 @@ fn placed() -> Memory<ShopWorking<ShopInMemory>> {
         ),
         ShopModel::TRIES,
     );
-    assert_eq!(answer, Ok(Reply::Waiting(Awaited::Payment(ORDER))));
+    assert_eq!(
+        answer,
+        Ok(Decided::Happened {
+            awaited: Some(Awaited::Payment(ORDER))
+        })
+    );
     store
 }
 
@@ -46,7 +50,7 @@ fn send(
     store: &mut Store,
     number: u128,
     routed: External,
-) -> Result<Reply<Rejection, Awaited>, Unavailable> {
+) -> Result<Decided<Rejection, Awaited>, Unavailable> {
     port::send(
         store,
         CommandId::Sent(number),
@@ -89,11 +93,18 @@ fn after_a_conflict_the_command_is_carried_out_again_on_what_is_then_stored() {
         tries: ShopModel::TRIES,
     });
     let answer = send(&mut store, 1, paying(Payment::Failed));
-    assert_eq!(answer, Ok(Reply::Waiting(Awaited::Payment(ORDER))));
+    assert_eq!(
+        answer,
+        Ok(Decided::Happened {
+            awaited: Some(Awaited::Payment(ORDER))
+        })
+    );
     assert_eq!(store.writes(), 2, "one failed write, then the repeat");
     assert_eq!(
         store.calm(),
-        Some(Ok(Reply::Waiting(Awaited::Payment(ORDER)))),
+        Some(Ok(Decided::Happened {
+            awaited: Some(Awaited::Payment(ORDER))
+        })),
         "the command in between was carried out"
     );
     let Order::Open(open) = *store.store.held.orders.get(&ORDER).unwrap() else {
@@ -111,8 +122,10 @@ fn after_a_conflict_the_command_is_carried_out_again_on_what_is_then_stored() {
     );
     assert_eq!(port::sent(&store), 3);
     assert_eq!(
-        port::reply(&mut store, CommandId::Sent(1)),
-        Some(Reply::Waiting(Awaited::Payment(ORDER)))
+        port::decided(&mut store, CommandId::Sent(1)),
+        Some(Decided::Happened {
+            awaited: Some(Awaited::Payment(ORDER))
+        })
     );
     all_ended(&store);
 }
@@ -122,7 +135,7 @@ fn a_conflict_within_the_tries_is_repeated_and_the_command_written_once() {
     let mut store = Misbehaving::new(placed());
     store.conflicting(ShopModel::TRIES.count);
     let answer = send(&mut store, 1, paying(Payment::Succeeded));
-    assert_eq!(answer, Ok(Reply::Done));
+    assert_eq!(answer, Ok(Decided::Happened { awaited: None }));
     assert_eq!(store.writes(), u32::from(ShopModel::TRIES.count) + 1);
     assert!(matches!(
         store.store.held.orders.get(&ORDER).unwrap(),
@@ -149,11 +162,11 @@ fn a_rejection_is_recorded_after_a_conflict_too() {
         },
     );
     let answer = send(&mut store, 1, unknown);
-    assert_eq!(answer, Ok(Reply::Rejected(Rejection::NotFound)));
+    assert_eq!(answer, Ok(Decided::Rejected(Rejection::NotFound)));
     assert_eq!(store.writes(), 2);
     assert_eq!(
-        port::reply(&mut store, CommandId::Sent(1)),
-        Some(Reply::Rejected(Rejection::NotFound))
+        port::decided(&mut store, CommandId::Sent(1)),
+        Some(Decided::Rejected(Rejection::NotFound))
     );
     all_ended(&store);
 }
@@ -165,7 +178,7 @@ fn when_the_tries_run_out_the_answer_is_the_conflict_and_nothing_is_written() {
     let answer = send(&mut store, 1, paying(Payment::Succeeded));
     assert_eq!(answer, Err(Unavailable::Conflict));
     assert_eq!(store.writes(), u32::from(ShopModel::TRIES.count) + 1);
-    assert_eq!(port::reply(&mut store, CommandId::Sent(1)), None);
+    assert_eq!(port::decided(&mut store, CommandId::Sent(1)), None);
     untouched(&mut store);
     all_ended(&store);
 }
@@ -181,7 +194,7 @@ fn when_the_tries_run_out_on_a_rejection_the_answer_is_the_conflict() {
         },
     );
     assert_eq!(send(&mut store, 1, unknown), Err(Unavailable::Conflict));
-    assert_eq!(port::reply(&mut store, CommandId::Sent(1)), None);
+    assert_eq!(port::decided(&mut store, CommandId::Sent(1)), None);
     untouched(&mut store);
     all_ended(&store);
 }
