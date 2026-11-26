@@ -89,6 +89,15 @@ pub(crate) const FIELDS: &[Field] = &[
 /// How a state with an invariant is written, with the value it refuses, for the messages.
 const STATE_EXAMPLE: &str = "Quoted { member: MemberId, price: Money, due: Day } invariant price <= Money::LIMIT refuses { member: MemberId(1), price: Money(2000000), due: Day(1) },";
 
+/// A command of `handles` with the lemma by hand the proof of its transitions calls, for the
+/// messages.
+const PROVED_HANDLES: &str =
+    "handles: Lay, Halve, proved by lemma_a_halved_carpet_covers_less, Cut,";
+
+/// A row of `steps left` with the lemma by hand the proof that each event lowers it calls, for
+/// the messages.
+const PROVED_STEPS: &str = "Laid(carpet) => carpet.width.area(carpet.length) + 1, proved by lemma_a_shorter_carpet_has_fewer_steps_left,";
+
 /// The same, for an aggregate of one state.
 const ONE_STATE_EXAMPLE: &str = "Till of one state { takings: Money } invariant takings <= Money::LIMIT refuses { takings: Money(2000000) },";
 
@@ -133,6 +142,10 @@ pub(crate) struct Aggregate {
     /// example data use the frame's lemmas that tell two texts apart.
     pub(crate) writes_text: bool,
     pub(crate) commands: Vec<Ident>,
+    /// For each command of `handles`, the lemma written by hand after it (`, proved by lemma_..`)
+    /// that gives Verus the argument it needs to see that each of its events goes along a way of
+    /// `may become`.
+    pub(crate) handles_proofs: Vec<Option<Ident>>,
     /// An aggregate of one state: a struct, whose state is written with the aggregate's name.
     pub(crate) one_state: bool,
     pub(crate) states: Vec<State>,
@@ -141,6 +154,9 @@ pub(crate) struct Aggregate {
     /// Each row of `steps left`: the states it names, and their measure. `None` with `terminal:
     /// none`, where it is not written.
     pub(crate) steps_left: Option<Vec<(Vec<StatePat>, Expr)>>,
+    /// For each row of `steps left`, the lemma written by hand after it (`, proved by lemma_..`)
+    /// that gives Verus the argument it needs to see that each event from its states lowers them.
+    pub(crate) steps_proofs: Vec<Option<Ident>>,
     /// The first word of `steps left` and of `may become` as written, where a state either leaves
     /// out is reported.
     pub(crate) steps_word: Ident,
@@ -226,6 +242,13 @@ impl Parse for Aggregate {
         block.key_colon(input, "handles")?;
         let handles = block.place("handles");
         let mut commands = vec![handles.name(input, "a command that changes the aggregate")?];
+        let handled = |command: &Ident| format!("the command `{command}` in `handles`");
+        let mut handles_proofs = vec![crate::fields::proved_by(
+            input,
+            &handles,
+            &handled(&commands[0]),
+            PROVED_HANDLES,
+        )?];
         while input.peek(Token![,]) {
             let ahead = input.fork();
             let _comma: Token![,] = ahead.parse()?;
@@ -233,7 +256,14 @@ impl Parse for Aggregate {
                 break;
             }
             let _comma: Token![,] = input.parse()?;
-            commands.push(handles.name(input, "a command after `,`")?);
+            let command = handles.name(input, "a command after `,`")?;
+            handles_proofs.push(crate::fields::proved_by(
+                input,
+                &handles,
+                &handled(&command),
+                PROVED_HANDLES,
+            )?);
+            commands.push(command);
         }
         end_of_entry(input, begin, Ends::Comma)?;
 
@@ -284,7 +314,7 @@ impl Parse for Aggregate {
         end_of_entry(input, begin, Ends::Comma)?;
 
         old_field(input, &name, terminal.is_some())?;
-        let (steps_word, steps_left) = if terminal.is_some() {
+        let (steps_word, steps_left, steps_proofs) = if terminal.is_some() {
             let steps_word = block.key(input, "steps left")?;
             let place = block.place("steps left");
             place.group(
@@ -299,15 +329,22 @@ impl Parse for Aggregate {
                 "Open(order) => order.attempts.count() + 1,",
             );
             let mut rows = Vec::new();
+            let mut proofs = Vec::new();
             while !arms.is_empty() {
                 let begin = arms.cursor();
                 let states = alternatives(&arms, &place)?;
                 let _arrow: Token![=>] = place.token(&arms, "`=>` after the states")?;
                 let value = place.expr(&arms)?;
+                proofs.push(crate::fields::proved_by(
+                    &arms,
+                    &place,
+                    "the steps left of the row",
+                    PROVED_STEPS,
+                )?);
                 rows.push((states, value));
                 end_of_entry(&arms, begin, Ends::Comma)?;
             }
-            (steps_word, Some(rows))
+            (steps_word, Some(rows), proofs)
         } else {
             if is_key(input, "steps left") {
                 return Err(crate::fields::here(
@@ -319,7 +356,7 @@ impl Parse for Aggregate {
                     ),
                 ));
             }
-            (name.clone(), None)
+            (name.clone(), None, Vec::new())
         };
 
         old_field(input, &name, terminal.is_some())?;
@@ -387,11 +424,13 @@ impl Parse for Aggregate {
             docs,
             name,
             commands,
+            handles_proofs,
             one_state,
             states,
             initial,
             terminal,
             steps_left,
+            steps_proofs,
             steps_word,
             may_become_word,
             transitions,
@@ -1517,8 +1556,12 @@ pub fn expand(aggregate: Aggregate) -> syn::Result<TokenStream> {
     });
     // That each event of a command goes along a way of `may become`, asserted at the command as
     // `handles` names it: the arrows are the command's, and this block does not see them.
-    let along_a_way = commands.iter().map(|command| {
+    let along_a_way = commands.iter().zip(&aggregate.handles_proofs).map(|(command, proved)| {
         let span = command.span();
+        let suggested = format!(
+            "lemma_{}_goes_along_a_way",
+            crate::fields::snake_case(command)
+        );
         let goes = crate::told::assert(
             span,
             &format!(
@@ -1527,7 +1570,11 @@ pub fn expand(aggregate: Aggregate) -> syn::Result<TokenStream> {
                  not only from one that keeps the state's invariant, is a way of `may become` \
                  whose condition holds, and an event leaves a state it has no arrow from as it \
                  was, which is the way from that state to itself; widen the condition of that \
-                 way, or write the arrow so that it meets it"
+                 way, or write the arrow so that it meets it. Where every arrow meets it, Verus \
+                 needs an argument it does not find alone (a product of two numbers, a helper \
+                 that calls itself): write a lemma by hand that gives it, `proof fn \
+                 {suggested}(before: {name}, after: {name})`, and name it after the command in \
+                 `handles`: `{command}, proved by {suggested},`"
             ),
             &quote_spanned! {span=>
                 <#name as ::trustbelt_domain::aggregate::Aggregate>::transition(
@@ -1536,7 +1583,14 @@ pub fn expand(aggregate: Aggregate) -> syn::Result<TokenStream> {
                 )
             },
         );
-        quote_spanned! {span=> #event::#command(_) => { #goes } }
+        // The lemma by hand, where the command names one: called with the aggregate before the
+        // event and after it, before the assertion it helps.
+        let argued = proved.as_ref().map(|lemma| {
+            quote_spanned! {lemma.span()=>
+                #lemma(self, <#name as ::trustbelt_domain::aggregate::Aggregate>::evolved(self, event));
+            }
+        });
+        quote_spanned! {span=> #event::#command(_) => { #argued #goes } }
     });
     let event_variants = commands.iter().zip(events.iter()).map(|(command, event)| {
         let doc = format!(" An event of `{command}`.");
@@ -1571,6 +1625,15 @@ pub fn expand(aggregate: Aggregate) -> syn::Result<TokenStream> {
                 }
                 for state in states {
                     rows.push((aggregate.resolved(state)?, value.clone()));
+                }
+            }
+            // The lemma by hand of the row that names each state, where the row names one.
+            let mut argued_at: Vec<(Ident, Ident)> = Vec::new();
+            for ((states, _), proved) in steps_left.iter().zip(&aggregate.steps_proofs) {
+                if let Some(lemma) = proved {
+                    for state in states {
+                        argued_at.push((state.name.clone(), lemma.clone()));
+                    }
                 }
             }
             let written = each_state(&aggregate, &rows, "steps left")?;
@@ -1663,13 +1726,33 @@ pub fn expand(aggregate: Aggregate) -> syn::Result<TokenStream> {
                                  `terminal`"
                             )
                         } else {
+                            let suggested = format!(
+                                "lemma_{}_has_fewer_steps_left",
+                                crate::fields::snake_case(state)
+                            );
                             format!(
                                 "an event of `{command}` from `{state}` does not lower `steps \
                                  left`: each event leaves `{name}` with fewer steps left, so that \
                                  the process ends; lower the steps left of the state the event \
-                                 leads to, or raise those of `{state}` here"
+                                 leads to, or raise those of `{state}` here. Where every event \
+                                 `decide` gives lowers them, Verus needs an argument it does not \
+                                 find alone (a product of two numbers, a helper that calls \
+                                 itself): write a lemma by hand that gives it, `proof fn \
+                                 {suggested}(before: {name}, after: {name})`, and name it after \
+                                 the row of `{state}`: `{state} => .., proved by {suggested},`"
                             )
                         };
+                        let argued = argued_at.iter().find(|(s, _)| s == state).map(|(_, lemma)| {
+                            quote_spanned! {lemma.span()=>
+                                #lemma(
+                                    aggregate,
+                                    <#name as ::trustbelt_domain::aggregate::Aggregate>::evolved(
+                                        aggregate,
+                                        <#command as ::trustbelt_domain::decider::Decider>::aggregate_event(event),
+                                    ),
+                                );
+                            }
+                        });
                         let falls = crate::told::assert(
                             *row,
                             &message,
@@ -1684,6 +1767,7 @@ pub fn expand(aggregate: Aggregate) -> syn::Result<TokenStream> {
                         );
                         quote_spanned! {*row=>
                             #pattern => {
+                                #argued
                                 #falls
                             }
                         }

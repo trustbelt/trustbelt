@@ -40,6 +40,31 @@ const LEFT_OUT: &[(&str, &str, &str)] = &[
          not by part",
     ),
     (
+        "aggregate",
+        "handles: proved",
+        "a lemma by hand gives Verus an argument for what the block asserts there; the statement \
+         it helps, a way of `may become`, is the block's, which the document prints",
+    ),
+    (
+        "aggregate",
+        "steps left: proved",
+        "a lemma by hand gives Verus an argument for what the block asserts there; the statement \
+         it helps, the steps left, is the block's, which the document prints",
+    ),
+    (
+        "command",
+        "events: proved",
+        "a lemma by hand gives Verus an argument for what the block asserts there; the statement \
+         it helps, the invariant of the state the arrow leads to, is the block's, which the \
+         document prints",
+    ),
+    (
+        "value_objects",
+        "head: proved",
+        "a lemma by hand gives Verus an argument that the operation's code stays inside its \
+         integer; the operation, which the document prints, is the statement",
+    ),
+    (
         "bounded_context",
         "parts",
         "where the parts stand is the layout of the files, not the business",
@@ -484,6 +509,16 @@ fn places(kind: &str, stream: &TokenStream) -> Vec<String> {
             last_top_word = false;
             continue;
         }
+        // `proved by <lemma>` outside `bounded_context!`: its three tokens, and then the words
+        // before it again.
+        if proved_at(kind, &trees, at) {
+            for _ in at..(at + 3).min(trees.len()) {
+                out.push(place(&field, "proved"));
+            }
+            at += 3;
+            last_top_word = false;
+            continue;
+        }
         match &trees[at] {
             TokenTree::Ident(ident) if top_field(kind, &ident.to_string()) => {
                 if last_top_word {
@@ -542,6 +577,14 @@ fn top_field(kind: &str, word: &str) -> bool {
     }
 }
 
+/// Whether `proved by <lemma>` of a block other than `bounded_context!` begins at `at`: a lemma
+/// by hand after an arrow, a command of `handles`, a row of `steps left` or an operation.
+fn proved_at(kind: &str, trees: &[TokenTree], at: usize) -> bool {
+    kind != "bounded_context"
+        && matches!(&trees[at], TokenTree::Ident(word) if word == "proved")
+        && matches!(trees.get(at + 1), Some(TokenTree::Ident(word)) if word == "by")
+}
+
 fn place(field: &str, word: &str) -> String {
     if word.is_empty() {
         field.to_string()
@@ -564,6 +607,13 @@ fn inner(
         if doc_at(&trees, at) {
             out.push(place(field, word));
             at += 2;
+            continue;
+        }
+        if proved_at(kind, &trees, at) {
+            for _ in at..(at + 3).min(trees.len()) {
+                out.push(place(field, "proved"));
+            }
+            at += 3;
             continue;
         }
         // The aggregate a group of rows of `policies` or `waiting` is of, and the name of its key:

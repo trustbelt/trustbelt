@@ -60,6 +60,15 @@ value_objects! {
   fn later_by(self, wait: Days) -> Day { if wait <= LAST - self { self + wait } else { LAST } }
   ```
 
+- An operation whose code Verus does not see stays inside its integer alone (a product, a quotient): `proved by` and a lemma written by hand after what it gives, with no comma before it. The code calls the lemma first, with `self` and each parameter as the operation reads them, a number as the `int` it holds (`proof fn lemma_a_rate_times_a_length_stays_within(rate: int, length: int)`); it ensures what Verus needs, and the block still asserts at the operator that the result stays inside. Without `proved by` the operation is written as before; a measure, a formula only, takes none. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  /// The price of `length` metres at this rate a metre, or the limit where it would pass it.
+  fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within {
+      if length >= 1 && self <= LIMIT / length { self * length } else { LIMIT }
+  }
+  ```
+
 - A choice whose cases carry values, each field a value of the block.
 
   ```rust
@@ -209,6 +218,18 @@ Nothing is by default: a field left out is refused with its name, what it decide
       NotJoined => itself | Joined | Rewarded,
       Joined(before) => Rewarded(after): after.card == before.card,
       Joined(before) | Rewarded(before) => itself(after): after.card == before.card,
+  }
+  ```
+
+- An argument written by hand for a proof the block writes, where Verus does not find it alone (a product of two numbers, a helper that calls itself): `, proved by` and a lemma after a command of `handles` (each of its events goes along a way of `may become`) or after a row of `steps left` (each event from its states lowers them). The block calls the lemma with the aggregate before the event and after it, `proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)`, which ensures what Verus needs, and then asserts the obligation as without it; the statement stays the block's. A row of `steps left` calls it for the event of every command from its states, so it states what it gives as implications and requires nothing. Without `proved by`, nothing is called. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  handles: Rent, Narrow, proved by lemma_a_narrower_bay_covers_less, Vacate,
+  initial: NotRented,
+  terminal: Vacated,
+  steps left {
+      NotRented => Metres::LONGEST.area(Metres::LONGEST) + 2, proved by lemma_a_rented_bay_fits_the_yard,
+      Rented(bay) => bay.width.area(bay.depth) + 1, proved by lemma_a_narrower_bay_covers_less,
   }
   ```
 
@@ -397,6 +418,12 @@ Nothing is by default: a field left out is refused with its name, what it decide
           if rack.tools.any(|held: Tool| held.id == command.tool) { Withdrawn { tools: rack.tools.without(|held: Tool| held.id == command.tool) } }
           else { nothing },
   }
+  ```
+
+- An argument written by hand for the proof that what an arrow builds keeps the invariant of its state, where Verus does not find it alone (a product of two numbers, a helper that calls itself): `, proved by` and a lemma after the arrow. The block calls the lemma with the aggregate before the event and after it, `proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)`, where the decision gave the event, and then asserts the invariant as without it; the lemma may require what the decision makes true there. A line from several states calls it for each arrow. Where an arrow can break the invariant, no lemma helps: fix the arrow or `decide`. From `example/grammar/domain/src/lib.rs`:
+
+  ```rust
+  Narrowed { width: Metres }: Rented(bay) => Rented { width: bay.width.shorter_of(width), depth: bay.depth }, proved by lemma_a_narrower_bay_covers_less,
   ```
 
 - An event from several states: one arrow from each, and an example for each, which starts from that state. From `example/grammar/domain/src/lib.rs`:

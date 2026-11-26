@@ -8350,3 +8350,212 @@ fn a_value_named_once_in_examples_is_put_in_place_before_anything_is_read() {
         );
     }
 }
+
+/// An arrow of `command!` that names a lemma by hand (`, proved by lemma_..`) calls it with the
+/// aggregate before the event and after it, before the assertion of the invariant, which stays
+/// the block's; a line from several states calls it for each arrow.
+#[test]
+fn an_arrow_calls_the_lemma_it_names_before_the_invariant_it_asserts() {
+    let out = becomes(
+        crate::expand_command,
+        &COMMAND.replace(
+            "Open(order) => Open { attempts: order.attempts.one_fewer() },",
+            "Open(order) => Open { attempts: order.attempts.one_fewer() }, proved by lemma_one_fewer_is_at_least_one,",
+        ),
+    );
+    holds(
+        &out,
+        &[
+            "if aggregate is Open { lemma_one_fewer_is_at_least_one(aggregate, <Order as ::trustbelt_domain::aggregate::Aggregate>::evolved(aggregate, Self::aggregate_event(event)),); assert(<Order as ::trustbelt_domain::aggregate::Aggregate>::consistent(",
+        ],
+    );
+    assert_eq!(
+        out.matches("lemma_one_fewer_is_at_least_one(").count(),
+        1,
+        "the lemma is called at its arrow alone"
+    );
+}
+
+/// `proved by` after an arrow is a clause after a comma, with `by`, naming a lemma: anything
+/// else is refused where it stands.
+#[test]
+fn an_arrow_refuses_proved_by_without_its_comma_its_by_or_a_lemma() {
+    let line = "Open(order) => Open { attempts: order.attempts.one_fewer() },";
+    for (written, message) in [
+        (
+            "Open(order) => Open { attempts: order.attempts.one_fewer() } proved by lemma_x,",
+            "`proved by` is a clause after a comma, as in a row of `commands`: write `, proved by lemma_..` after the arrow of `FailedWithAttemptsLeft`",
+        ),
+        (
+            "Open(order) => Open { attempts: order.attempts.one_fewer() }, proved lemma_x,",
+            "`by` after `proved`, then the lemma written by hand",
+        ),
+        (
+            "Open(order) => Open { attempts: order.attempts.one_fewer() }, proved by fewer,",
+            "`proved by` names a lemma written by hand, a `proof fn` whose name begins with `lemma_`, not `fewer`",
+        ),
+    ] {
+        says(
+            &refused(crate::expand_command, &COMMAND.replace(line, written)),
+            &[message],
+        );
+    }
+}
+
+/// A command of `handles` and a row of `steps left` that name a lemma by hand call it with the
+/// aggregate before the event and after it, before the assertion the block writes there.
+#[test]
+fn handles_and_steps_left_call_the_lemma_each_names_before_its_assertion() {
+    let out = becomes(
+        crate::expand_aggregate,
+        &AGGREGATE
+            .replace(
+                "handles: RecordPayment,",
+                "handles: RecordPayment, proved by lemma_paying_goes_along,",
+            )
+            .replace(
+                "Open(order) => order.attempts.count() + 1,",
+                "Open(order) => order.attempts.count() + 1, proved by lemma_fewer_attempts,",
+            ),
+    );
+    holds(
+        &out,
+        &[
+            "OrderEvent::RecordPayment(_) => { lemma_paying_goes_along(self, <Order as ::trustbelt_domain::aggregate::Aggregate>::evolved(self, event)); assert(<Order as ::trustbelt_domain::aggregate::Aggregate>::transition(&self,",
+            "lemma_fewer_attempts(aggregate, <Order as ::trustbelt_domain::aggregate::Aggregate>::evolved(aggregate, <RecordPayment as ::trustbelt_domain::decider::Decider>::aggregate_event(event),),); assert(<Order as ::trustbelt_domain::process::Process>::rank(",
+        ],
+    );
+    // Without a lemma, the block writes what it wrote before.
+    let plain = becomes(crate::expand_aggregate, AGGREGATE);
+    assert!(
+        !plain.contains("lemma_"),
+        "no lemma is called where none is named"
+    );
+}
+
+/// `proved by` in `handles` and in `steps left` is refused without its comma, and where it names
+/// no lemma.
+#[test]
+fn handles_and_steps_left_refuse_proved_by_without_its_comma_or_a_lemma() {
+    says(
+        &refused(
+            crate::expand_aggregate,
+            &AGGREGATE.replace(
+                "handles: RecordPayment,",
+                "handles: RecordPayment proved by lemma_x,",
+            ),
+        ),
+        &["write `, proved by lemma_..` after the command `RecordPayment` in `handles`"],
+    );
+    says(
+        &refused(
+            crate::expand_aggregate,
+            &AGGREGATE.replace(
+                "Open(order) => order.attempts.count() + 1,",
+                "Open(order) => order.attempts.count() + 1, proved by fewer,",
+            ),
+        ),
+        &["a `proof fn` whose name begins with `lemma_`, not `fewer`"],
+    );
+}
+
+/// An operation that names a lemma by hand calls it first in its code, with `self` and each
+/// number it reads as the `int` it holds; its formula is as before.
+#[test]
+fn an_operation_calls_the_lemma_it_names_first_in_its_code() {
+    let out = becomes(
+        crate::expand_value_objects,
+        &VALUE_OBJECTS.replace(
+            "fn one_fewer(self) -> Attempts {",
+            "fn one_fewer(self) -> Attempts proved by lemma_one_fewer_stays_within {",
+        ),
+    );
+    holds(
+        &out,
+        &[
+            "pub fn one_fewer(self) -> (out: Attempts) ensures out == self.spec_one_fewer(), { Attempts({ proof { lemma_one_fewer_stays_within(self.0 as int); } if self.0 > Attempts::NONE.0",
+        ],
+    );
+    let out = becomes(
+        crate::expand_value_objects,
+        &VALUE_OBJECTS.replace(
+            "fn up_to_three(self, other: Attempts) -> bool {",
+            "fn up_to_three(self, other: Attempts) -> bool proved by lemma_up_to_three {",
+        ),
+    );
+    holds(
+        &out,
+        &[
+            "{ { proof { lemma_up_to_three(self.0 as int, other.0 as int); } other.0 <= Attempts::THREE.0 - self.0 } }",
+        ],
+    );
+}
+
+/// `proved by` on an operation stands with no comma before it, names a lemma, and is refused on
+/// a measure, which has no code.
+#[test]
+fn an_operation_refuses_proved_by_after_a_comma_on_a_measure_or_without_a_lemma() {
+    for (written, message) in [
+        (
+            "fn one_fewer(self) -> Attempts, proved by lemma_x {",
+            "an operation stands in no list, so no comma comes before `proved by`",
+        ),
+        (
+            "fn one_fewer(self) -> Attempts proved by fewer {",
+            "a `proof fn` whose name begins with `lemma_`, not `fewer`",
+        ),
+        (
+            "fn one_fewer(self) -> Attempts proved lemma_x {",
+            "`by` after `proved`, then the lemma written by hand",
+        ),
+    ] {
+        says(
+            &refused(
+                crate::expand_value_objects,
+                &VALUE_OBJECTS.replace("fn one_fewer(self) -> Attempts {", written),
+            ),
+            &[message],
+        );
+    }
+    says(
+        &refused(
+            crate::expand_value_objects,
+            &VALUE_OBJECTS.replace(
+                "fn count(self) -> nat { self }",
+                "fn count(self) -> nat proved by lemma_x { self }",
+            ),
+        ),
+        &[
+            "`count` gives a measure, a formula only, which has no code and so nothing to prove: delete `proved by lemma_x`",
+        ],
+    );
+}
+
+/// Each obligation an author's line can fail for want of an argument says, after what the
+/// failure means where the block is wrong, that a lemma by hand may give it, how its statement
+/// reads and where it is named.
+#[test]
+fn each_obligation_that_can_want_an_argument_says_how_to_give_one() {
+    let command = told(crate::expand_command, COMMAND);
+    holds(
+        &command,
+        &[
+            "Where every command `decide` lets through keeps it, Verus needs an argument it does not find alone (a product of two numbers, a helper that calls itself): write a lemma by hand that gives it, `proof fn lemma_failed_with_attempts_left_keeps_the_invariant(before: Order, after: Order)`, and name it after the arrow: `FailedWithAttemptsLeft: .. => .., proved by lemma_failed_with_attempts_left_keeps_the_invariant,`",
+        ],
+    );
+    let aggregate = told(crate::expand_aggregate, AGGREGATE);
+    holds(
+        &aggregate,
+        &[
+            "Where every arrow meets it, Verus needs an argument it does not find alone (a product of two numbers, a helper that calls itself): write a lemma by hand that gives it, `proof fn lemma_record_payment_goes_along_a_way(before: Order, after: Order)`, and name it after the command in `handles`: `RecordPayment, proved by lemma_record_payment_goes_along_a_way,`",
+            "Where every event `decide` gives lowers them, Verus needs an argument it does not find alone (a product of two numbers, a helper that calls itself): write a lemma by hand that gives it, `proof fn lemma_open_has_fewer_steps_left(before: Order, after: Order)`, and name it after the row of `Open`: `Open => .., proved by lemma_open_has_fewer_steps_left,`",
+        ],
+    );
+    let values = told(crate::expand_value_objects, VALUE_OBJECTS);
+    holds(
+        &values,
+        &[
+            "Where the condition before it already keeps the result inside, Verus needs an argument it does not find alone (a product, a quotient): write a lemma by hand that gives it, `proof fn lemma_one_fewer_stays_within(..)`, which takes `self` and each parameter as the operation reads them, a number as the `int` it holds, and name it after what `one_fewer` gives: `fn one_fewer(..) -> .. proved by lemma_one_fewer_stays_within { .. }`",
+        ],
+    );
+}

@@ -262,13 +262,92 @@ declared `pub`, since the declaring block that calls it stands in another file. 
 only that proof uses stands beside it; what several share stands in a file of its own (the
 lender's `invariants.rs`).
 
+**An argument for a proof a block writes.** Every other proof is written by a block, from what
+Verus finds alone: that what an arrow builds keeps the invariant of its state (`command!`), that
+every event goes along a way of `may become` and lowers `steps left` (`aggregate!`), and that the
+code of an operation stays inside its integer (`value_objects!`). Where Verus does not find the
+argument (a product of two numbers, a quotient, a helper that calls itself), a lemma by hand may
+give it, named after `proved by` beside what it helps. The block still states the obligation and
+asserts it at the author's line, after it calls the lemma, so a lemma can never prove less than
+the frame asks: it only gives Verus a fact. Without `proved by`, nothing is called.
+
+| Where `proved by` stands | The lemma's parameters | The block calls it |
+|---|---|---|
+| after an arrow of `command!`: `Narrowed { width: Metres }: Rented(bay) => Rented { .. }, proved by lemma_a_narrower_bay_covers_less,` | `(before: Bay, after: Bay)`: the aggregate before the event and after it | in the proof that the event lands, where the decision gave the event from the arrow's state, before the assertion of the invariant |
+| after a command of `handles`: `handles: Rent, Narrow, proved by lemma_a_narrower_bay_covers_less, Vacate,` | `(before: Bay, after: Bay)` | in the proof that each event of that command goes along a way of `may become`, for every value of the state, before the assertion |
+| after a row of `steps left`: `Rented(bay) => bay.width.area(bay.depth) + 1, proved by lemma_a_narrower_bay_covers_less,` | `(before: Bay, after: Bay)` | in the proof that each event lowers the steps left, for the event of every command from the row's states, before the assertion |
+| after what an operation gives, no comma: `fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within { .. }` | `self` and each parameter as the operation reads them, a number as the `int` it holds: `(rate: int, length: int)` | first in the operation's code, before the assertions at its operators |
+
+The lemma's `ensures` is what Verus needs, in the words of the domain: an operation of a value as
+a formula (`bay.width.spec_area(bay.depth)`), a state by its aggregate's path (`Bay::Rented(bay)`),
+the number a value holds as `.0`, which a proof may read. A lemma after an arrow may require what
+the decision makes true where it gives the event (Verus proves the call there); a lemma of
+`handles` or `steps left` is called for every event it is about, so it requires nothing and states
+what it gives as implications. One lemma may serve several places. A lemma of an arrow and of the
+steps left, from the grammar example:
+
+```rust
+/// A bay made no wider, as deep as before, covers no more; made narrower, at least a metre deep,
+/// it covers less: the argument of the arrow of `Narrow`, of the way it goes along, and of the
+/// steps left of a rented bay.
+proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)
+    ensures
+        before matches Bay::Rented(was) ==> (after matches Bay::Rented(now) ==> (now.depth
+            == was.depth && now.width <= was.width ==> now.width.spec_area(now.depth)
+            <= was.width.spec_area(was.depth)) && (now.depth == was.depth && now.width < was.width
+            && was.depth.spec_at_least_one() ==> now.width.spec_area(now.depth)
+            < was.width.spec_area(was.depth))),
+{
+    if let (Bay::Rented(was), Bay::Rented(now)) = (before, after) {
+        let (narrower, wide, deep) = (now.width.0 as int, was.width.0 as int, was.depth.0 as int);
+        if narrower <= wide {
+            lemma_product_within(narrower, deep, wide, deep);
+        }
+        if narrower < wide && deep >= 1 {
+            assert(narrower * deep < wide * deep) by (nonlinear_arith)
+                requires
+                    narrower < wide,
+                    deep >= 1,
+            ;
+        }
+    }
+}
+```
+
+And of an operation, which counts in its integer:
+
+```rust
+proof fn lemma_a_rate_times_a_length_stays_within(rate: int, length: int)
+    ensures
+        0 <= rate && 1 <= length && rate <= Money::LIMIT.0 as int / length ==> rate * length
+            <= Money::LIMIT.0 as int,
+{
+    let most = Money::LIMIT.0 as int;
+    if 0 <= rate && 1 <= length && rate <= most / length {
+        assert(rate * length <= most) by (nonlinear_arith)
+            requires
+                0 <= rate,
+                1 <= length,
+                rate <= most / length,
+                0 <= most,
+        ;
+    }
+}
+```
+
+Each message of these obligations says first what the failure means where the block is wrong
+(an arrow that can break the invariant, a way it does not go along), and then how the lemma is
+written and named. Where the obligation is false, no lemma helps: Verus fails at the lemma or at
+the assertion after it. Fix the block. A value of example data, an `initial` and a `refuses`
+take no lemma yet, nor transitivity of `may become` ([BACKLOG.md](../BACKLOG.md)).
+
 **What may stand in `verus!`.** The rule `blocks` lets three things stand there: a `proof fn`, a
 `spec fn` (a helper formula), and an executable `fn` that is the code of a formula (its one
 `ensures` is `out == spec_f(a, ..)`). A number written by hand outside a proof is refused there
 too (the rule `literals`), so a helper that calls itself over a list ends at the empty list, which
 is no number: `ids =~= Seq::<LoanId>::empty()`, not `ids.len() == 0`; a sum along a listed table
 calls the frame's `sum_along` instead (below). The rule
-`named` holds that each proof a row names after `proved by` exists, and that each `proof fn` is named by a block or used by a proof a block names (a
+`named` holds that each proof a block names after `proved by` exists, and that each `proof fn` is named by a block or used by a proof a block names (a
 `broadcast use` outside any function counts as used by everything in its file). It holds a `spec
 fn` to one of two roles: a formula a block calls, directly, through another `spec fn` or through
 the code of a formula, is a statement, which the document prints and which needs a doc comment

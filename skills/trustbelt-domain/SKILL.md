@@ -121,6 +121,9 @@ command's row that the step keeps by an argument it does not find. Then read [pr
 statement every such lemma has, the names it reads, the frame's lemmas, two templates. Copy the
 template of the shape you have and keep it small. If carrying an invariant across a chain takes
 more than a few lines, the frame is missing a lemma: stop and say so.
+Where Verus says an arrow, a way of `may become`, `steps left` or an operation fails and the
+block is right, but the argument is one Verus does not find (a product), its message says which
+lemma to name after `proved by` there; see proofs.md, "An argument for a proof a block writes".
 
 ## When to stop and ask
 

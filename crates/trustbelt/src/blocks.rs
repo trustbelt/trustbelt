@@ -1313,6 +1313,10 @@ pub struct Text {
     pub calls: Vec<String>,
     /// `proved by <lemma>` in a row of `commands` of `bounded_context!`: `(line, lemma)`.
     pub proofs: Vec<(usize, String)>,
+    /// `proved by <lemma>` in `aggregate!`, `command!` or `value_objects!`, after what the lemma
+    /// gives an argument for (an arrow, a command of `handles`, a row of `steps left`, an
+    /// operation): `(line, lemma)`.
+    pub arguments: Vec<(usize, String)>,
     /// `shown by <scenario>` in a row of `commands` of `bounded_context!`: `(line, command,
     /// scenario)`.
     pub examples: Vec<(usize, String, String)>,
@@ -1547,6 +1551,9 @@ pub fn text_of(name: &str, input: &TokenStream) -> Text {
             }
         }
     }
+    if name == "aggregate" || name == "command" || name == "value_objects" {
+        arguments(input, &mut text.arguments);
+    }
     if name == "bounded_context" {
         let top: Vec<&TokenTree> = trees.iter().map(|(tree, _)| tree).collect();
         for pair in top.windows(2) {
@@ -1582,6 +1589,26 @@ pub fn text_of(name: &str, input: &TokenStream) -> Text {
         });
     }
     text
+}
+
+/// The lemmas a block other than `bounded_context!` names after `proved by`, at any depth:
+/// `(line, lemma)`.
+fn arguments(stream: &TokenStream, out: &mut Vec<(usize, String)>) {
+    let trees: Vec<TokenTree> = stream.clone().into_iter().collect();
+    for (at, tree) in trees.iter().enumerate() {
+        match tree {
+            TokenTree::Ident(said) if said == "proved" => {
+                if let (Some(TokenTree::Ident(by)), Some(TokenTree::Ident(name))) =
+                    (trees.get(at + 1), trees.get(at + 2))
+                    && by == "by"
+                {
+                    out.push((name.span().start().line, name.to_string()));
+                }
+            }
+            TokenTree::Group(group) => arguments(&group.stream(), out),
+            TokenTree::Ident(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+        }
+    }
 }
 
 /// The names a row of `commands` gives after `proved by` and `shown by`: `(line, command,

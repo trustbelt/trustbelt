@@ -254,6 +254,11 @@ const VALUE_OBJECTS_FORMS: &[Form] = &[
         host: Host::Quoted("example/lender/domain/src/value_objects.rs"),
     },
     Form {
+        says: "An operation whose code Verus does not see stays inside its integer alone (a product, a quotient): `proved by` and a lemma written by hand after what it gives, with no comma before it. The code calls the lemma first, with `self` and each parameter as the operation reads them, a number as the `int` it holds (`proof fn lemma_a_rate_times_a_length_stays_within(rate: int, length: int)`); it ensures what Verus needs, and the block still asserts at the operator that the result stays inside. Without `proved by` the operation is written as before; a measure, a formula only, takes none.",
+        written: "/// The price of `length` metres at this rate a metre, or the limit where it would pass it.\nfn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within {\n    if length >= 1 && self <= LIMIT / length { self * length } else { LIMIT }\n}",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
         says: "A choice whose cases carry values, each field a value of the block.",
         written: "/// What the credit bureau answered.\nBureau {\n    /// The applicant's score.\n    Scored { score: Score },\n    /// The bureau knows nothing of the applicant, which is common for a first loan.\n    NoRecord,\n}",
         host: Host::Itself,
@@ -289,6 +294,11 @@ const AGGREGATE_FORMS: &[Form] = &[
     Form {
         says: "A row of several states, joined by `|`: it holds for each of them, and `itself` on its right is each state of its left and no other of them, so a joined member stays joined and never becomes rewarded by this row. What a way keeps: after `:`, a condition over the state it comes from and the state it becomes, each bound to a name; `itself(after)` binds each state of the left for what it keeps. A row binds one name in each of its states, or none, and reads only fields each of them holds.",
         written: "may become {\n    NotJoined => itself | Joined | Rewarded,\n    Joined(before) => Rewarded(after): after.card == before.card,\n    Joined(before) | Rewarded(before) => itself(after): after.card == before.card,\n}",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "An argument written by hand for a proof the block writes, where Verus does not find it alone (a product of two numbers, a helper that calls itself): `, proved by` and a lemma after a command of `handles` (each of its events goes along a way of `may become`) or after a row of `steps left` (each event from its states lowers them). The block calls the lemma with the aggregate before the event and after it, `proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)`, which ensures what Verus needs, and then asserts the obligation as without it; the statement stays the block's. A row of `steps left` calls it for the event of every command from its states, so it states what it gives as implications and requires nothing. Without `proved by`, nothing is called.",
+        written: "handles: Rent, Narrow, proved by lemma_a_narrower_bay_covers_less, Vacate,\ninitial: NotRented,\nterminal: Vacated,\nsteps left {\n    NotRented => Metres::LONGEST.area(Metres::LONGEST) + 2, proved by lemma_a_rented_bay_fits_the_yard,\n    Rented(bay) => bay.width.area(bay.depth) + 1, proved by lemma_a_narrower_bay_covers_less,\n}",
         host: Host::Quoted(GRAMMAR),
     },
     Form {
@@ -332,6 +342,11 @@ const COMMAND_FORMS: &[Form] = &[
     Form {
         says: "A list taken from by a condition, in a decision's event: a list has no places to name, so `without` gives it without every element its closure holds of, the others in their order, and `replacing` with each such element replaced by what a second closure gives of it, the others as they were (`rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`). Each closure names the type it binds. The frame proves each operation's code equal to its formula, and that the list holds no more than it did and that what every element satisfied, every element of the list without some still satisfies, so an invariant over every element holds across it.",
         written: "decide {\n    Rack(rack) =>\n        if rack.tools.any(|held: Tool| held.id == command.tool) { Withdrawn { tools: rack.tools.without(|held: Tool| held.id == command.tool) } }\n        else { nothing },\n}",
+        host: Host::Quoted(GRAMMAR),
+    },
+    Form {
+        says: "An argument written by hand for the proof that what an arrow builds keeps the invariant of its state, where Verus does not find it alone (a product of two numbers, a helper that calls itself): `, proved by` and a lemma after the arrow. The block calls the lemma with the aggregate before the event and after it, `proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)`, where the decision gave the event, and then asserts the invariant as without it; the lemma may require what the decision makes true there. A line from several states calls it for each arrow. Where an arrow can break the invariant, no lemma helps: fix the arrow or `decide`.",
+        written: "Narrowed { width: Metres }: Rented(bay) => Rented { width: bay.width.shorter_of(width), depth: bay.depth }, proved by lemma_a_narrower_bay_covers_less,",
         host: Host::Quoted(GRAMMAR),
     },
     Form {

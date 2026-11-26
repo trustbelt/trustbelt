@@ -570,7 +570,10 @@ pub const RULES: [Rule; 21] = [
                 there; every proof and helper by hand is used.",
         fine: "A proof a row of `commands` of `bounded_context!` names after `proved by` \
                (`proved by lemma_..`) is a `proof fn` written by hand in the crate, where a row \
-               without it names none since the block writes the lemma of its one step; a \
+               without it names none since the block writes the lemma of its one step; so is a \
+               lemma an arrow of `command!`, a command of `handles` or a row of `steps left` of \
+               `aggregate!`, or an operation of `value_objects!` names after `proved by`, which \
+               gives Verus an argument for the obligation the block still asserts there; a \
                scenario it names after `shown by` is a `scenario!` of the \
                crate that starts from the context before anything happened (`given: initial`) or \
                after another (`given: after <scenario>`), not from a context supposed (`given: \
@@ -4951,6 +4954,26 @@ fn named_proofs(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
                 ),
             });
         }
+        for (line, lemma) in &text.arguments {
+            if proofs.iter().any(|(_, (_, name, _))| name == lemma) {
+                continue;
+            }
+            findings.push(Finding {
+                rule: "named",
+                path: path.to_path_buf(),
+                line: *line,
+                message: format!(
+                    "`proved by` names `{lemma}`, which is no `proof fn` written by hand in this \
+                     crate; write it inside `verus! {{ .. }}` beside the blocks, with the \
+                     parameters its place gives: `proof fn {lemma}(before: <the aggregate>, \
+                     after: <the aggregate>)` after an arrow of `command!`, a command of \
+                     `handles` or a row of `steps left`, or `self` and each parameter of the \
+                     operation, a number as the `int` it holds, after an operation of \
+                     `value_objects!`; it ensures what Verus needs to see the obligation there, \
+                     which the block still asserts (`trustbelt explain <block>`)"
+                ),
+            });
+        }
         for (line, _, scenario) in &text.examples {
             if !scenarios.contains(scenario.as_str()) {
                 findings.push(Finding {
@@ -4999,7 +5022,10 @@ fn named_proofs(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
                     "no block names `{name}`, and no proof a block names uses it, so it proves \
                      nothing the domain relies on; name it after `proved by` in the row of its \
                      command in `bounded_context!` if it proves that a command keeps the \
-                     invariants, use it in a proof that is named, or delete it"
+                     invariants, or after what it gives an argument for (an arrow of \
+                     `command!`, a command of `handles` or a row of `steps left` of \
+                     `aggregate!`, an operation of `value_objects!`), use it in a proof that is \
+                     named, or delete it"
                 ),
             });
         }
@@ -10761,6 +10787,55 @@ aggregate! {
     /// imports from elsewhere. A helper is reached however it is named: through parentheses in an
     /// invariant, and inside `seq![..]` in another helper, so a helper reached so without its doc
     /// comment is refused as a statement.
+    /// A lemma an arrow, a command of `handles`, a row of `steps left` or an operation names
+    /// after `proved by` is a `proof fn` of the crate, and is used by being named: the grammar
+    /// example, which names one in each place, holds `named`; a name no `proof fn` has is found at
+    /// its line, and a lemma no block names any more is found unused.
+    #[test]
+    fn a_lemma_a_block_names_for_an_argument_exists_and_is_used() -> Result<()> {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../example/grammar/domain/src/lib.rs");
+        let text = std::fs::read_to_string(path)?;
+        let named = |text: &str| -> Vec<Finding> {
+            findings_as(text, Kind::Domain)
+                .into_iter()
+                .filter(|f| f.rule == "named")
+                .collect()
+        };
+        assert!(named(&text).is_empty(), "{:#?}", named(&text));
+        for (written, missing) in [
+            (
+                "fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within {",
+                "fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_inside {",
+            ),
+            (
+                "proved by lemma_a_rented_bay_fits_the_yard,\n    }",
+                "proved by lemma_a_rented_bay_fits_the_yard_well,\n    }",
+            ),
+        ] {
+            assert!(text.contains(written), "{written}");
+            let changed = text.replacen(written, missing, 1);
+            let found = named(&changed);
+            assert!(
+                found.iter().any(|f| f.message.contains("which is no `proof fn` written by hand in this crate; write it inside `verus! { .. }` beside the blocks, with the parameters its place gives")),
+                "{found:#?}"
+            );
+        }
+        let changed = text.replacen(
+            "fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within {",
+            "fn times(self, length: Metres) -> Money {",
+            1,
+        );
+        let found = named(&changed);
+        assert!(
+            found.iter().any(|f| f.message.contains(
+                "no block names `lemma_a_rate_times_a_length_stays_within`, and no proof a block names uses it"
+            )),
+            "{found:#?}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn a_helper_has_one_name_and_is_reached_however_it_is_named() -> Result<()> {
         let named = |files: &[(PathBuf, String)]| -> Vec<(String, usize, String)> {
