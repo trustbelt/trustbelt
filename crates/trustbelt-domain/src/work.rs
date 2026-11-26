@@ -1,10 +1,11 @@
 //! A unit of work: one command and everything it leads to at once, carried out in memory.
 
-use crate::context::{BoundedContext, Chained, Routed, RoutedOf};
+use crate::context::{BoundedContext, Chained, Meets, Routed, RoutedOf};
 #[cfg(verus_only)]
 use crate::context::{
     Carried, after_thens, begun, carried, joined, lemma_carried_is_steady, lighter, true_of,
 };
+use crate::decider::FieldsFromFacts;
 use crate::policy::{Deferral, Then};
 use vstd::prelude::*;
 
@@ -144,6 +145,33 @@ pub trait Working: Sized {
     fn back_to(&mut self, aside: Self::Writes)
         ensures
             final(self).view() == Self::written_over(old(self).opened_on(), aside),
+            final(self).opened_on() == old(self).opened_on(),
+    ;
+}
+
+/// How a working set reads the facts of an external command from the context: what an application
+/// asks before it sends the command, so that it guesses nothing.
+///
+/// A field `from facts` is a claim about the context, not the sender's, and the row of its command
+/// in `bounded_context!` says, after `facts:`, what each such field equals. `read_facts` computes
+/// that, through the same named methods of the context's port that `checks` asks: it takes the key
+/// and the command whole, whatever its fields `from facts` hold, and gives the command `sent_alike`
+/// the one given, whose facts are true of the context the store showed when this unit of work was
+/// opened. A command whose every field is the sender's has nothing to read, and no implementation.
+/// `execute` still checks what it is given: where another writer changed the context between the
+/// reading and the command, the command is answered `Untrue`, and the application reads again.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` reads no facts of `{D}`",
+    note = "`bounded_context!` writes `ReadsFacts` for the working set of its context, `<Context>Working<R>`, for each `external` command whose row states a fact (`facts: (command.card_use == CardUse::Taken) == members.any(..)`); a command of `facts: none` has every field from its sender, and is sent as it is"
+)]
+pub trait ReadsFacts<D: FieldsFromFacts>: Working where Self::Context: Meets<D> {
+    /// The command, with each field `from facts` read from the context the store showed when this
+    /// unit of work was opened, and every other field as it came.
+    fn read_facts(&mut self, key: &<Self::Context as Meets<D>>::Key, command: D) -> (read: D)
+        ensures
+            read.sent_alike(command),
+            old(self).opened_on().truthful(&<Self::Context as Meets<D>>::routed(*key, read)),
+            final(self).view() == old(self).view(),
             final(self).opened_on() == old(self).opened_on(),
     ;
 }

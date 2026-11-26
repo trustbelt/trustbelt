@@ -212,6 +212,37 @@ pub trait NoFieldFromFacts: Decider {
 pub fn senders_alone<C: NoFieldFromFacts>() {
 }
 
+/// A command with at least one field `from facts`, whose row in `bounded_context!` states the
+/// fact that holds them true. `sent_alike` says that two commands hold the same value in every
+/// field the sender gives, whatever their fields `from facts` hold: `command!` writes it from the
+/// fields it declares, and `work::ReadsFacts` gives back a command `sent_alike` the one it was
+/// given, with its fields `from facts` read from the context.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no field `from facts`, and its row in `bounded_context!` states a fact",
+    note = "a fact holds true the fields `from facts` of its command, which the unit of work reads from the context: declare the field the fact says what it equals `from facts` in `command!` (`card_use: CardUse from facts`), or write `facts: none` on the row"
+)]
+pub trait FieldsFromFacts: Decider {
+    /// Whether `other` holds what `self` holds in every field the sender gives: every field but
+    /// those `from facts`.
+    spec fn sent_alike(self, other: Self) -> bool;
+}
+
+/// A choice of two variants that carry nothing, as `value_objects!` declares one (`PanUse { Free,
+/// Taken }`): where a fact says when a field is one of them, `(command.taken == PanUse::Taken) ==
+/// <condition>`, the field is the other where the condition is false, so the fact says what the
+/// field is in every case, and the unit of work reads it so.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a choice of two variants that carry nothing, so `(command.f == Case) == <condition>` does not say what the field is where the condition is false",
+    note = "a fact says what each field `from facts` equals in every case, so that the unit of work reads one value of it: write `command.f == match t.get(k) {{ Some(State) => Case::A, .. }}` or `command.f == if <condition> {{ Case::A }} else {{ Case::B }}`, a variant in each arm"
+)]
+pub trait ChoiceOfTwo: Sized {
+    /// The other variant.
+    fn other(self) -> (other: Self)
+        ensures
+            other != self,
+    ;
+}
+
 /// Whether going from `before` to `after` walks one of the arrows of the event's kind.
 pub open spec fn goes_along<D: Decider>(
     event: D::Event,

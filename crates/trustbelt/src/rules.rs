@@ -205,20 +205,23 @@ fn inclusion_reason(name: &str) -> String {
 /// neither rename an item to or from one of these names nor declare an item of its own so named.
 /// A test of the tool reads the frame's source and fails when a trait of the frame is missing
 /// here, or a name here is no trait of the frame.
-pub const FRAME_TRAITS: [&str; 19] = [
+pub const FRAME_TRAITS: [&str; 22] = [
     "Aggregate",
     "BoundedContext",
     "Chained",
     "Changes",
+    "ChoiceOfTwo",
     "Commands",
     "Creates",
     "Decider",
+    "FieldsFromFacts",
     "Happens",
     "Key",
     "Meets",
     "NoFieldFromFacts",
     "Over",
     "Process",
+    "ReadsFacts",
     "Sound",
     "Step",
     "Store",
