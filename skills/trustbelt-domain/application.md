@@ -87,7 +87,8 @@ which worker takes it are yours: a loop, a timer, a worker per queue.
 ## An application, written
 
 One command and one answer, from a lender. The borrower says the application and who accepts;
-the day is read of the world; whether they have a loan open is a fact the unit of work reads.
+the day is read of the world; whether they have a loan open and whether the book has room are
+facts the unit of work reads.
 
 ```rust
 use trustbelt_application::application::{Said, send, send_answer};
@@ -103,9 +104,11 @@ pub struct Accepting {
 }
 
 impl Accepting {
-    /// The command as it was said: the facts as they come until the unit of work reads them.
+    /// The command as it was said: the facts (whether a loan is open, whether the book has room)
+    /// as they come until the unit of work reads them.
     fn said(&self) -> AcceptOffer {
-        AcceptOffer { by: self.by, today: self.today, open_loans: OpenLoans::HasNone }
+        AcceptOffer { by: self.by, today: self.today, open_loans: OpenLoans::HasNone,
+                      room: BookRoom::HasRoom }
     }
 }
 

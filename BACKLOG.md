@@ -264,11 +264,6 @@ Where "it verifies" says less than it seems:
   since its `match` names each, but it takes a request into nothing as easily as into a system
   (the lender's `AskUnderwriter` is taken with no system behind it), and nothing states an
   invariant across the boundary.
-- **A command that changes nothing is answered as one carried out.** The reply is what the
-  aggregate waits for after the command, or `Done` (`reply::reply_to`), so it does not say that
-  nothing happened: the lender's early wake-up is told `Waiting`, as a command that moved the
-  application would be (`an_early_wake_changes_nothing_and_spends_no_place`), and a command to an
-  aggregate in a state that waits for nothing is told `Done`.
 - **A field that carries a fact and is not marked `from facts` is missed by nothing.** With the
   mark, `facts: none` is refused and the working set reads the field (`work::ReadsFacts`); without
   it (`Join { card_use: CardUse }` beside `facts: none`) the application fills the field itself,
@@ -395,11 +390,6 @@ The store, for whoever writes or runs one:
   operands as `int`); a lemma that takes other parameters is refused by the compiler at the
   lemma's name in the block (`mismatched types`, `this function takes 2 arguments`), not by the
   rule `named`, which reads only that the lemma exists.
-
-- **`requests: none` does not verify.** The block writes `enum Request {}`, which Verus refuses at
-  the block as "datatype must have at least one non-recursive variant"; a context that asks
-  nothing of the outside (a ledger alone, met in the probe of item 5) declares a request no row
-  sends instead.
 
 - **A context of more than a hundred commands is refused.** Verus proves a context in one piece
   and needs some 90 MB of memory for each command, so `bounded_context!` refuses more than 100

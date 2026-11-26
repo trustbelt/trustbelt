@@ -18,6 +18,8 @@ answered by an external command of the other. A context that depends on a crate 
 
 What is **not built**: the delivery between the two. Nothing carries `AskCharge` to billing as
 `Charge` or `TellCharged` back to ordering as `RecordCharge`; the actors `Billing` of ordering and
-`Ordering` of billing stand for that system (`BACKLOG.md`, "Delivery"). And nothing is
+`Ordering` of billing stand for that system. An application of each, whose `Outside` hands one
+context's request to the other as its command ([the application layer](../../docs/application.md)),
+would carry it; none is written here. And nothing is
 proved of the two together: each context is proved alone, and nothing says that what one asks the
 other answers.

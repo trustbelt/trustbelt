@@ -1006,7 +1006,7 @@ fn context_refuses_more_commands_than_verify_and_says_to_split_it() {
             "`Shop` holds 101 commands, and a bounded context holds at most 100",
             "a context of 100 commands needs some 9 GB and one of 200 did not verify in 16 GB",
             "Split it in two bounded contexts",
-            "`example/pair`",
+            "a crate of `value_objects!` both depend on",
         ],
     );
 }

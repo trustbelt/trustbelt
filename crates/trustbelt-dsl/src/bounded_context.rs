@@ -5213,8 +5213,9 @@ fn most_commands(context: &BoundedContext) -> syn::Result<()> {
              Verus proves a context in one piece, with some 90 MB of memory for each command, so \
              a context of 100 commands needs some 9 GB and one of 200 did not verify in 16 GB. \
              Split it in two bounded contexts, each a crate with its own commands, that share \
-             their values through a crate of `value_objects!` both depend on, as `example/pair` \
-             does (docs/domain.md, \"Several bounded contexts\")",
+             their values through a crate of `value_objects!` both depend on, and where one \
+             wants something of the other, send a request the other answers with an external \
+             command",
             name = context.name,
         ),
     ))

@@ -656,6 +656,8 @@ or a `forall` binds. A binding that would hide `command` or the key is refused. 
 | `waiting` | `awaited` (and `awaiting`, its code) and `asked_for` |
 | `commands` | `step`, an arm for each command, each the frame's one step on a table (`context::stepped_in`); `Meets` for each external command, the aggregate it decides on; for each external command without `proved by`, the lemma of its one step; `example_is_carried` from each `shown by` |
 | `policies` | the reaction, as formula and as code, and the weight of each command, so that a cycle of reactions is refused at the block |
+| `invariants` | a formula for each invariant over the tables it reads, `sound` that joins them, and `unsound_example` from each context after `refuses` |
+| the working set | the port, `<Context>Port`: a read and a write for each table, and the questions; `<Context>Working<R>` over any port, which holds what the unit of work wrote and asks the port for the rest, with `Working` and `Over`, `Happens` for each table, a function of `apply` for each command, so that the code of no function reads every command, and a function for each table that gives the port what the unit of work wrote of it, which `written` calls, so that no proof reads the writes of every table at once; and `<Context>InMemory`, the port that holds the whole context in memory, with `Whole` for the working set over it |
 
 **Why a command is rejected.** `Rejection` says it, and nothing narrows it on the way out. It has a
 case for each external command, which holds the error of that command's own decision with what it
@@ -676,8 +678,6 @@ block sees only its own text, so `bounded_context!` names the error of each comm
 `AlreadyExists` or `ChainRejected`. `step` gives the reason as a formula (`context::refused_in`,
 `refused_creating`, `refused_alone`), and the working set's `apply` gives the same as code, proved
 equal, from what the table says (`table::NotHandled`).
-| `invariants` | a formula for each invariant over the tables it reads, `sound` that joins them, and `unsound_example` from each context after `refuses` |
-| the working set | the port, `<Context>Port`: a read and a write for each table, and the questions; `<Context>Working<R>` over any port, which holds what the unit of work wrote and asks the port for the rest, with `Working` and `Over`, `Happens` for each table, a function of `apply` for each command, so that the code of no function reads every command, and a function for each table that gives the port what the unit of work wrote of it, which `written` calls, so that no proof reads the writes of every table at once; and `<Context>InMemory`, the port that holds the whole context in memory, with `Whole` for the working set over it |
 
 Each arm of `step`, `applied` and `reaction` is a formula of its own, and every proof the block
 writes hides `step` and reads the arms of its own chain alone, so that a proof costs about the
@@ -894,7 +894,7 @@ Each external command needs one proof that it keeps the invariants: the block wr
 its one step where its row names no lemma, as for one whose events issue nothing at once, and a
 lemma by hand, named after `proved by`, proves it otherwise ([Writing a proof](proofs.md)).
 
-Every other proof a block writes may be given an argument by hand where Verus does not find it
+Four other proofs a block writes may be given an argument by hand where Verus does not find it
 alone (a product of two numbers, a quotient, a helper that calls itself): a lemma named after
 `proved by` beside an arrow of `command!`, a command of `handles` or a row of `steps left` of
 `aggregate!`, or an operation of `value_objects!`. The block calls it and then asserts the
@@ -905,8 +905,7 @@ proof](proofs.md), "An argument for a proof a block writes").
 
 Each block writes implementations of the frame's traits. Read this table when an error names a
 trait, or when you change the frame. Every trait carries `#[diagnostic::on_unimplemented]`: the
-compiler's note says which block writes the trait and what in the block is missing, or, for a
-store, what the store must do.
+compiler's note says which block writes the trait and what in the block is missing.
 
 | Trait | Written by | What the frame requires of it |
 |---|---|---|
@@ -974,8 +973,8 @@ equal to it.
   context a history of external commands reaches from the initial one is the initial one with the
   whole journal of the history replayed (`context::journal`, everything that happened along the
   history; `lemma_reached_is_replayed`). So keeping only what happened would be enough to
-  give the context back; a store that keeps only its journal is not built, and the store's
-  contract does not tie its context to its journal.
+  give the context back; a store that keeps only its journal is not built, and nothing ties a
+  store's context to its journal.
 
 The author of a domain does not choose a transaction boundary. It follows from `policies`: what is
 `now` or `attempt` is in the unit of work, what is `outside` or `later` is not. Putting a command
@@ -1025,7 +1024,7 @@ README](../example/pair/README.md)).
 | what one wants of the other | a request of the one (`outside AskCharge(id, customer, amount)`), answered by an external command of the other (billing's `Charge`), sent by an actor that stands for whatever delivers it (billing's `Ordering`); the answer comes back the same way (billing's `TellCharged`, ordering's `RecordCharge`) |
 | what each says of the answer | each context says it of its own requests: ordering's request names what comes back to it (`AskCharge(OrderId, CustomerId, Money), answered by RecordCharge;`), and billing's requests, which bring nothing back to billing, say `answered by nothing`; that billing's `Charge` is what carries ordering's `AskCharge` is the delivery's, and no block says it |
 | what is refused | a domain crate that depends on another holding an `aggregate!`, a `command!`, a `bounded_context!` or a `scenario!` (the rule `manifest`, at the line of the dependency): a context does not read another's aggregates, it sends a request |
-| what is not built | the delivery between them, which reads one context's outbox and sends the other the command; and any proof about the two together: each context is proved alone, and nothing says that what one asks the other answers, or answers once |
+| what is not built | a delivery between them ready made: `trustbelt-application` delivers one context's outbox to an `Outside` its author writes, whose `hand` may send the other context the command ([The application layer](application.md)); and any proof about the two together: each context is proved alone, and nothing says that what one asks the other answers, or answers once |
 
 A context that depends on a crate of shared values imports its values by name, as any import of
 another crate (`trustbelt fmt` leaves it as written), and uses them as its own: in fields, keys and

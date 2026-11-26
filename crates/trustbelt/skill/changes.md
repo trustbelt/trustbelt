@@ -27,18 +27,34 @@ Changed:
   where the command creates one) and `ChainRejected` (a command the chain issues at once is
   rejected). Code that matched `Rejection::NotCarriedOut` matches these cases. A command may not
   be named `NotFound`, `AlreadyExists` or `ChainRejected`.
+- **A bounded context holds at most 100 commands**, refused at its name past that: Verus proves a
+  context in one piece, with some 90 MB of memory for each command. Split a larger one into two
+  contexts that share a crate of values.
 - **`rejected: NotCarriedOut` is refused** at that word: name the refusal the scenario means,
   `rejected: NotFound`, `rejected: AlreadyExists` or `rejected: ChainRejected`. A scenario that
   ends in a rejection now proves the exact `Rejection` its chain gives, with the error's value.
 
 Added:
 
+- **A lemma by hand gives Verus an argument where it does not find one alone**: `, proved by
+  lemma_..` after an arrow of `command!`, a command of `handles` or a row of `steps left` of
+  `aggregate!`, and `proved by lemma_..` after what an operation of `value_objects!` gives. The
+  block calls the lemma and still asserts its own obligation ([proofs.md](proofs.md), "An argument
+  for a proof a block writes").
+- **A fact may read a table for each element of a list the command carries**
+  (`command.members.all(|member: MemberId| match members.get(member) { .. })`), **or name a
+  question written by hand**: a helper formula `spec_<name>` over the tables and its code `<name>`
+  (`trustbelt explain bounded_context`).
+- **A list reads one element by a condition**, `first(|x: T| .., otherwise)`; an arrow of an event
+  may write a closure over a list (`rack.tools.without(|held: Tool| held.id == command.tool)`,
+  `replacing(..)`); and the application makes a list with `new(&[..])`, which refuses more
+  elements than its bound.
 - **A row of `policies` is composed of fixed things and `each`.** `each <list>, |<element>:
   <Type>| now <Command>(..)` issues a command at once for each element of a list the row's event
   carries; the closure may give `attempt`, `outside` or `later` as well, and an `each` stands
   beside fixed things in any order: `each attendees, |attendee: MemberId| now Certify(attendee),
   outside PrintCertificates(attendees)` (`trustbelt explain bounded_context`). A command whose row
-  has an `each` is proved by hand with `lemma_carried_joined`, `lemma_linked_each` and
+  has an `each` that issues `now` or `attempt` is proved by hand with `lemma_carried_joined`, `lemma_linked_each` and
   `lemma_linked_each_keeps` ([proofs.md](proofs.md)).
 - **`scenario!` walks a chain of any shape.** Beside the line and the things one event issues, a
   chain of another shape (a fan after a line, a fan whose commands lead on, a row of two commands
@@ -67,7 +83,7 @@ Removed:
   `trustbelt_application::memory`, and `Said`, `send`, `Outside`, `Delivery` from
   `trustbelt_application::application`; `Whole` is `trustbelt_domain::work::Whole`, and `Reply`
   is `trustbelt_domain::reply::Reply`. `Stored`, `moved`, `same`, `carried_out`, `sent` and
-  `handed` are gone with what they stated, and so is `context::NoFact`.
+  `handed` are gone with what they stated.
 - **The application crate is gone.** `[package.metadata.trustbelt] layer = "application"` is
   refused, at its line, with what to write now: an application is a plain crate. Delete the
   table, and `[package.metadata.verus] verify = true` with it; write the code outside `verus!`,

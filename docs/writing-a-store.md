@@ -10,7 +10,8 @@ by the domain's own chains.
 
 ## What the domain gives you
 
-`bounded_context!` writes two things a store uses, both proved in the domain crate:
+`bounded_context!` writes two things a store uses: the port, whose conditions your store keeps,
+and the working set over it, proved in the domain crate:
 
 | What | Example | What it is |
 |---|---|---|
