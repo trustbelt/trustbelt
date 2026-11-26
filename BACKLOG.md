@@ -135,9 +135,21 @@ Limits of what a domain can say:
   its ending (`` `Issue` is rejected, or carried out otherwise than `events:` says ``, and of
   `then:` `` `accounts` is not what the command leaves in it ``): the line walk reads the fan's
   command as one that leads to nothing at once; walking it needs the walk of what an event issues
-  one link at a time at the last level of a line. A walk of any shape, measured before each part
-  of an ending read its own chain alone, took twice the solver's limit on the lender's acceptance:
-  measure it again before deciding.
+  one link at a time at the last level of a line. Measured again on 26 November (the maintainers
+  decide): a prototype, the branch `t3/scenario-guided-walk`, walks a chain of any shape depth
+  first, the order its `events:` give, and proves the scenario of two entries under one payment
+  (3.5% of the solver's limit) and the lender's acceptance written in the business's order (1.5%;
+  the walk of any shape of 22 November took twice the limit), each cheaper than today's walk
+  where both pass. It does not take what today's walk takes: it stops at about 9 events, where
+  Z3 follows its links no further (it fails at 2% of the limit, not on resources), and today's
+  walk proves a line of 20 events, and of 12 where each event sends a request against 4. An
+  author's own proof of a scenario's statement passes too (269 lines for the two entries, none of
+  it about the business). So: the new walk for the shapes today's walk refuses, beside it and not
+  in its place, unless the depth is cured.
+- **A context of seventeen tables does not verify.** In a measurement, a generated context of a
+  line of sixteen commands, each on a table of its own, failed in `<Context>Working::written`,
+  which `bounded_context!` writes, on the solver's limit, whatever the scenario's walk. Not
+  looked into.
 - **A row with `now each` issues nothing else, and the commands it issues lead to nothing at
   once.** An event that issues a command for each element of a list and sends a request too (an
   order placed that reserves each line and asks for the payment) is not written, and a state its
