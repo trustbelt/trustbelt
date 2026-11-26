@@ -101,12 +101,10 @@ checked that a cheap agent can write them alone.
      schedule; an entry's lines in one unit of work are the new reason to weigh it again;
    - two entries under one payment in one unit of work prove by hand and have no scenario: the
      walk of `scenario!` takes no row of two commands that each lead on (the Medium item below);
-   - nothing writes the ledger once for two bounded contexts. Only `value_objects!` and formulas
-     over values live in a crate of shared values; the rule `manifest` refuses a dependency on a
-     crate that holds another block, and a part belongs to one context. A second region rewrites
-     the currency, the chart's names, what an entry records, the posting rules and every proof's
-     context; a ledger as a context of its own loses the unit of work and every invariant it
-     shares with the loans, since nothing proves two contexts together;
+   - nothing writes the ledger once for two bounded contexts, and nothing will: a part taken
+     from another crate is decided against below. A second region writes its own ledger in its
+     own context; what it shares with the first is a crate of values and formulas (money, totals,
+     the formulas that add entries up);
    - a command of the ledger proved by hand proves every invariant of the context, the loans'
      too, so the ledger's files take lemmas of the loans and its proofs grow with the domain;
    - a `command!` is proved against its aggregate alone, so a decision cannot lean on an invariant
@@ -363,6 +361,10 @@ Do not propose these again without a new reason:
   identifiers arrive in the command;
 - continuous integration of ours: TrustBelt is a framework, a user's own pipeline runs `trustbelt
   check`, and what a pipeline would cure here is cured by the tool itself, or stated in this file;
+- a part of a bounded context taken from another crate (a library of aggregates, commands and
+  their invariants, as a ledger shared by two regions): a context and its crate stay one whole,
+  so that what a domain depends on is a decision taken in it, and its dependencies stay the
+  fewest. Crates share values and formulas over values, and nothing else;
 - protecting the statements from the agent that writes the domain (protected paths, statements
   written by one pass and made to hold by another): an agent is not an adversary. The blocks,
   their messages and the generated document are there to help it find its way and not err.
