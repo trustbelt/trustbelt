@@ -52,12 +52,15 @@
 //! a cycle is refused. A row of `policies` names the fields of its event it reads, by their names
 //! (`Collect::Collected { price } => now Take(id) { amount: price }`), and the event alone where it
 //! reads none (`PlaceOrder::Placed => ..`); the block writes the pattern that passes over the rest.
-//! A row may issue a command at once for each element of a list its event carries, in the list's
-//! order, and then nothing else: `Hold::Given { attendees } => now each attendees, |attendee:
-//! MemberId| Certify(attendee);`, a closure that names the type it binds, as a list's `all` does,
-//! and gives the command, its key read from the element. Its reaction is the list's `spec_each`,
-//! its code the list's `each`; the command it issues leads to nothing at once (its weight is 0),
-//! so that the chain is the frame's fold of their steps (`context::fanned`).
+//! A row is a list of things issued, in order, in any combination: `now`, `attempt`, `outside`,
+//! `later`, and `each` with a field of its event that holds a list and a closure that gives one
+//! of the four for each element, in the list's order: `Place::Placed { lines } => each lines,
+//! |line: Line| now Reserve(line.item), outside AskPayment(id);`. The closure names the type it
+//! binds, as a list's `all` does, and reads the element; an `each` gives no `each`. Its reaction is
+//! the fixed things in `seq!` and the list's `spec_each`, joined with `+` in the row's order, its
+//! code the same in `vec!` and the list's `each`, joined with `policy::in_turn`; a command it issues
+//! may lead on at once, and the chain is the frame's fold of whole chains over the elements
+//! (`context::linked_each`).
 //!
 //! Each invariant gives a context it refuses after its formula (`refuses`), in which every
 //! aggregate keeps the invariant of its state; Verus proves that this invariant, and not merely
@@ -354,29 +357,27 @@ pub(crate) enum Then {
     Attempt(Ident, Option<Expr>, TokenStream),
     Outside(Ident, TokenStream),
     Later(Ident, Option<Expr>, TokenStream, Ident),
-    /// A command at once for each element of a list the event carries, in the list's order.
+    /// One thing for each element of a list the event carries, in the list's order.
     Each(Box<Each>),
 }
 
-/// A command issued at once for each element of a list the event carries, `now each lines,
-/// |line: Line| Post(line.account) { amount: line.amount }`: the word `each`, the field of the
-/// event that holds the list, the name the closure binds each element to and its type, and the
-/// command with its key, as `now` takes one, read from the element.
+/// One thing issued for each element of a list the event carries, `each lines, |line: Line| now
+/// Post(line.account) { amount: line.amount }`: the word `each`, the field of the event that holds
+/// the list, the name the closure binds each element to and its type, and what it issues for an
+/// element, `now`, `attempt`, `outside` or `later`, read from the element; never an `each`.
 #[derive(Clone)]
 pub(crate) struct Each {
     pub(crate) word: Ident,
     pub(crate) list: Ident,
     pub(crate) element: Ident,
     pub(crate) ty: syn::Type,
-    pub(crate) routed: Ident,
-    pub(crate) key: Option<Expr>,
-    pub(crate) value: TokenStream,
+    pub(crate) item: Then,
 }
 
 /// A row that issues a command for each element of a list, as an author writes one, for the
 /// messages.
-pub(crate) const EACH_EXAMPLE: &str = "Hold::Given { attendees } => now each attendees, |attendee: \
-                                       MemberId| Certify(attendee);";
+pub(crate) const EACH_EXAMPLE: &str = "Hold::Given { attendees } => each attendees, |attendee: \
+                                       MemberId| now Certify(attendee);";
 
 /// One row of `policies`: the command, the event with the pattern of its fields (`{ due, .. }`)
 /// when it carries any, and what the row issues.
@@ -1742,15 +1743,15 @@ pub(crate) fn no_empty_fields(routed: &Ident, fields: &proc_macro2::Group) -> sy
 fn then(input: ParseStream<'_>, place: &Place) -> syn::Result<Then> {
     let word = place.name(
         input,
-        "what the policy does: `now`, `attempt`, `outside` or `later` and what it issues, or `nothing`",
+        "what the policy does: `now`, `attempt`, `outside`, `later` or `each` and what it issues, or `nothing`",
     )?;
     match word.to_string().as_str() {
-        "now" if is_word(input, "each") => Ok(Then::Each(Box::new(each_of(input, place)?))),
-        "attempt" | "later" | "outside"
+        "each" => Ok(Then::Each(Box::new(each_of(input, place, word)?))),
+        "now" | "attempt" | "later" | "outside"
             if is_word(input, "each") && !input.peek2(syn::token::Paren) =>
         {
             let each: Ident = input.parse()?;
-            Err(syn::Error::new(each.span(), each_refused(&word)))
+            Err(syn::Error::new(each.span(), each_first(&word)))
         }
         "now" => {
             let (routed, key, command) = command_value(input, place)?;
@@ -1785,26 +1786,29 @@ fn then(input: ParseStream<'_>, place: &Place) -> syn::Result<Then> {
         }
         _ => Err(syn::Error::new(
             word.span(),
-            "the policy of an event is `now`, `attempt`, `outside` or `later`, or `nothing`",
+            "the policy of an event is `now`, `attempt`, `outside`, `later` or `each`, or `nothing`",
         )),
     }
 }
 
-/// What a row writes for each element of a list, after `now`: `each`, the field of the event that
-/// holds the list, `,`, a closure that names each element and its type, and the command it gives.
-fn each_of(input: ParseStream<'_>, place: &Place) -> syn::Result<Each> {
+/// What a row writes for each element of a list: `each`, the field of the event that holds the
+/// list, `,`, a closure that names each element and its type, and what it issues for an element,
+/// with its word.
+fn each_of(input: ParseStream<'_>, place: &Place, word: Ident) -> syn::Result<Each> {
     let at = place.at(
-        format!("{}, in a command for each element of a list", place.part()),
+        format!(
+            "{}, in a thing issued for each element of a list",
+            place.part()
+        ),
         EACH_EXAMPLE,
     );
-    let word: Ident = input.parse()?;
     let list = at.name(
         input,
         "the field of the event that holds the list, after `each`",
     )?;
     let _comma: Token![,] = at.token(
         input,
-        &format!("`,` and the closure that gives the command for each element of `{list}`"),
+        &format!("`,` and the closure that gives what is issued for each element of `{list}`"),
     )?;
     let _open: Token![|] = at.token(
         input,
@@ -1827,55 +1831,61 @@ fn each_of(input: ParseStream<'_>, place: &Place) -> syn::Result<Each> {
         input,
         "`|` after the type of each element: the closure binds one element",
     )?;
-    for word in ["now", "attempt", "outside", "later", "each"] {
-        if is_word(input, word) {
-            let found: Ident = input.parse()?;
-            return Err(syn::Error::new(
-                found.span(),
-                format!(
-                    "the closure of `each` gives the command alone, `|{element}: ..| \
-                     Certify({element})`: `now` is written once, before `each`, and nothing \
-                     else is issued for an element"
-                ),
-            ));
-        }
+    let words = ["now", "attempt", "outside", "later"];
+    if is_word(input, "each") {
+        let found: Ident = input.parse()?;
+        return Err(syn::Error::new(
+            found.span(),
+            format!(
+                "an `each` gives one thing for each element, `now`, `attempt`, `outside` or \
+                 `later`, and no `each` of its own: a list inside each element of `{list}` is not \
+                 walked. Carry the elements of the inner lists in a list of the event, and write \
+                 `each <that list>, |..| ..`, as in `{EACH_EXAMPLE}`"
+            ),
+        ));
     }
-    let (routed, key, value) = command_value(input, &at)?;
+    if !words.iter().any(|w| is_word(input, w)) {
+        let found: TokenStream = input
+            .fork()
+            .parse::<proc_macro2::TokenTree>()
+            .map_or_else(|_| TokenStream::new(), proc_macro2::TokenTree::into);
+        let span = found
+            .clone()
+            .into_iter()
+            .next()
+            .map_or(element.span(), |t| t.span());
+        return Err(syn::Error::new(
+            span,
+            format!(
+                "the closure of `each` gives one thing for each element with its word, `now`, \
+                 `attempt`, `outside` or `later`: `|{element}: ..| now Certify({element})`, as in \
+                 `{EACH_EXAMPLE}`"
+            ),
+        ));
+    }
+    let item = then(input, &at)?;
     Ok(Each {
         word,
         list,
         element,
         ty,
-        routed,
-        key,
-        value,
+        item,
     })
 }
 
-/// The refusal of `attempt each`, `later each` and `outside each`: a command for each element of
-/// a list is carried out in the same unit of work, `now`, and nothing else.
-fn each_refused(word: &Ident) -> String {
-    let instead = match word.to_string().as_str() {
-        "attempt" => {
-            "an attempt for each element is not a form: every command `each` issues is carried \
-             out, and a rejection of one rejects the whole command, as a command `now` does; \
-             write `now each`, and reject in the decision of the command whose event issues \
-             them what an element would not take"
-        }
-        "later" => {
-            "a command for each element put off is not a form: the commands `each` issues are \
-             carried out in this unit of work, `now each`; a command for each aggregate of a \
-             table, a schedule, is sent from outside, one command for each, by a request \
-             (`outside <request>(..)`)"
-        }
-        _ => {
-            "a request for each element is not a form: a request carries the list whole, \
-             `outside <request>(id, attendees)`"
-        }
+/// The refusal of `now each`, `attempt each`, `outside each` and `later each`: `each` comes first,
+/// and what it issues for an element after its closure, with its word.
+fn each_first(word: &Ident) -> String {
+    let item = match word.to_string().as_str() {
+        "outside" => "outside Remind(attendee)".to_string(),
+        "later" => "later Settle(attendee) because HotAggregate".to_string(),
+        other => format!("{other} Certify(attendee)"),
     };
     format!(
-        "`{word} each` issues something for each element of a list, and {instead}. The form is \
-         `{EACH_EXAMPLE}`"
+        "`{word} each` is not a form: a row issues something for each element of a list with \
+         `each` first, the list and a closure, and what it issues for an element after the \
+         closure, with its word: `Hold::Given {{ attendees }} => each attendees, |attendee: \
+         MemberId| {item};`"
     )
 }
 
@@ -2556,9 +2566,8 @@ fn policies_of(input: ParseStream<'_>) -> syn::Result<Vec<Policies>> {
     Ok(policies)
 }
 
-/// Refuses a command for each element of a list beside anything else in its row, over a list that
-/// is not a field of the event the row names, and a closure whose name hides the key or a field the
-/// row binds.
+/// Refuses a thing issued for each element of a list over a list that is not a field of the event
+/// the row names, and a closure whose name hides the key or a field the row binds.
 fn each_in_its_row(
     thens: &[Then],
     command: &Ident,
@@ -2566,54 +2575,41 @@ fn each_in_its_row(
     fields: &[Ident],
     key: Option<&Ident>,
 ) -> syn::Result<()> {
-    let Some(each) = thens.iter().find_map(|then| match then {
-        Then::Each(each) => Some(each),
-        Then::Now(..) | Then::Attempt(..) | Then::Outside(..) | Then::Later(..) => None,
-    }) else {
-        return Ok(());
-    };
-    if thens.len() > 1 {
-        return Err(syn::Error::new(
-            each.word.span(),
-            format!(
-                "the row of `{command}::{event}` issues a command for each element of `{}` and \
-                 something else: a row with `each` issues nothing else, so that its chain is the \
-                 fold of those commands, one for each element, in order; write the row as \
-                 `{command}::{event} {{ {} }} => now each {}, |..| ..;`, and issue the rest from \
-                 another event",
-                each.list, each.list, each.list
-            ),
-        ));
-    }
-    if !fields.contains(&each.list) {
-        let named = if fields.is_empty() {
-            "names none of its fields".to_string()
-        } else {
-            format!(
-                "names {}",
-                fields
-                    .iter()
-                    .map(|f| format!("`{f}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
+    for then in thens {
+        let Then::Each(each) = then else {
+            continue;
         };
-        return Err(syn::Error::new(
-            each.list.span(),
-            format!(
-                "`each {}` walks a list the event carries, and the row of `{command}::{event}` \
-                 {named}: name the field of the event that holds the list, `{command}::{event} \
-                 {{ {} }} => now each {}, |..| ..;`",
-                each.list, each.list, each.list
-            ),
-        ));
+        if !fields.contains(&each.list) {
+            let named = if fields.is_empty() {
+                "names none of its fields".to_string()
+            } else {
+                format!(
+                    "names {}",
+                    fields
+                        .iter()
+                        .map(|f| format!("`{f}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            return Err(syn::Error::new(
+                each.list.span(),
+                format!(
+                    "`each {}` walks a list the event carries, and the row of `{command}::{event}` \
+                     {named}: name the field of the event that holds the list, \
+                     `{command}::{event} {{ {} }} => each {}, |..| ..;`",
+                    each.list, each.list, each.list
+                ),
+            ));
+        }
+        let seen: Vec<Ident> = key
+            .into_iter()
+            .cloned()
+            .chain(fields.iter().cloned())
+            .collect();
+        crate::fields::not_hiding(&seen, &each.element)?;
     }
-    let seen: Vec<Ident> = key
-        .into_iter()
-        .cloned()
-        .chain(fields.iter().cloned())
-        .collect();
-    crate::fields::not_hiding(&seen, &each.element)
+    Ok(())
 }
 
 /// The fields of its event a row of `policies` names, `{ address, items }`: names alone, which the
@@ -3881,16 +3877,18 @@ fn issued_at_once(context: &BoundedContext, command_name: &Ident, attempts: bool
             }
             let issued: Vec<String> = thens
                 .iter()
-                .filter_map(|then| match then {
-                    Then::Now(issued, ..) => Some(format!("`now {issued}(..)`")),
-                    Then::Each(each) => Some(format!(
-                        "`now each {}, |..| {}(..)`",
-                        each.list, each.routed
-                    )),
-                    Then::Attempt(issued, ..) if attempts => {
-                        Some(format!("`attempt {issued}(..)`"))
-                    }
-                    Then::Attempt(..) | Then::Outside(..) | Then::Later(..) => None,
+                .filter_map(|then| {
+                    let issued = match then.inner() {
+                        Then::Now(issued, ..) => format!("now {issued}(..)"),
+                        Then::Attempt(issued, ..) if attempts => format!("attempt {issued}(..)"),
+                        Then::Attempt(..) | Then::Outside(..) | Then::Later(..) | Then::Each(_) => {
+                            return None;
+                        }
+                    };
+                    Some(match then {
+                        Then::Each(each) => format!("`each {}, |..| {issued}`", each.list),
+                        _ => format!("`{issued}`"),
+                    })
                 })
                 .collect();
             if !issued.is_empty() {
@@ -4234,25 +4232,33 @@ impl Then {
                 format!("later {} because {why}", command(routed, key))
             }
             Then::Each(each) => format!(
-                "now each {}, |{}: {}| {}",
+                "each {}, |{}: {}| {}",
                 each.list,
                 each.element,
                 each.ty.to_token_stream(),
-                command(&each.routed, &each.key)
+                each.item.head()
             ),
+        }
+    }
+
+    /// What this issues for one element where it is an `each`, and itself otherwise: never an
+    /// `each`.
+    pub(crate) fn inner(&self) -> &Then {
+        match self {
+            Then::Each(each) => &each.item,
+            Then::Now(..) | Then::Attempt(..) | Then::Outside(..) | Then::Later(..) => self,
         }
     }
 
     /// The command this issues at once, if any.
     fn issued(&self) -> Option<&Ident> {
-        match self {
+        match self.inner() {
             Then::Now(routed, _, _) | Then::Attempt(routed, _, _) => Some(routed),
-            Then::Each(each) => Some(&each.routed),
-            Then::Outside(_, _) | Then::Later(_, _, _, _) => None,
+            Then::Outside(_, _) | Then::Later(_, _, _, _) | Then::Each(_) => None,
         }
     }
 
-    fn tokens(&self) -> TokenStream {
+    pub(crate) fn tokens(&self) -> TokenStream {
         match self {
             Then::Now(_, key, value)
             | Then::Attempt(_, key, value)
@@ -4261,10 +4267,9 @@ impl Then {
             }
             Then::Outside(_, arguments) => arguments.clone(),
             Then::Each(each) => {
-                let Each {
-                    list, key, value, ..
-                } = each.as_ref();
-                quote! { #list #key #value }
+                let list = &each.list;
+                let item = each.item.tokens();
+                quote! { #list #item }
             }
         }
     }
@@ -4272,18 +4277,17 @@ impl Then {
     /// The command this issues and its key, with the command as written, for a command issued at
     /// once, put off, or issued for each element; `None` for a request.
     fn command(&self) -> Option<(&Ident, &Option<Expr>, &TokenStream)> {
-        match self {
+        match self.inner() {
             Then::Now(routed, key, value)
             | Then::Attempt(routed, key, value)
             | Then::Later(routed, key, value, _) => Some((routed, key, value)),
-            Then::Each(each) => Some((&each.routed, &each.key, &each.value)),
-            Then::Outside(_, _) => None,
+            Then::Outside(_, _) | Then::Each(_) => None,
         }
     }
 }
 
 impl Each {
-    /// The command for each element, as a formula, `lines.spec_each(|line: Line| Then::Now(..))`,
+    /// What is issued for each element, as a formula, `lines.spec_each(|line: Line| Then::Now(..))`,
     /// or as code, `lines.each(..)`, whose closure is written as code with an `ensures` that it
     /// gives its formula, then that formula in `Ghost`, as a condition over a list is.
     fn written(&self, mode: Mode) -> TokenStream {
@@ -4292,28 +4296,15 @@ impl Each {
             list,
             element,
             ty,
-            routed,
-            key,
-            value,
+            item,
         } = self;
-        let now = |mode: Mode| {
-            let value = twin(value, mode);
-            let held = match key {
-                Some(key) => {
-                    let key = twin(&quote! { #key }, mode);
-                    quote! { #key, #value }
-                }
-                None => value,
-            };
-            quote_spanned! {routed.span()=> trustbelt_domain::policy::Then::Now(Internal::#routed(#held)) }
-        };
-        let formula = now(Mode::Formula);
+        let formula = item.written(Mode::Formula);
         match mode {
             Mode::Formula => {
                 quote_spanned! {word.span()=> #list.spec_each(|#element: #ty| #formula) }
             }
             Mode::Code => {
-                let code = now(Mode::Code);
+                let code = item.written(Mode::Code);
                 let found = Ident::new("found", Span::mixed_site());
                 quote_spanned! {word.span()=>
                     #list.each(
@@ -4326,6 +4317,46 @@ impl Each {
             }
         }
     }
+}
+
+/// What a row of `policies` issues, as a formula and as code: the fixed things of each stretch in
+/// `seq!` (`vec!`), and what each `each` issues for its list, joined in the row's order with `+`
+/// (`policy::in_turn`); a row without `each` is one `seq!`.
+fn row_written(thens: &[Then]) -> (TokenStream, TokenStream) {
+    let mut stretches: Vec<(TokenStream, TokenStream)> = Vec::new();
+    let mut fixed: Vec<&Then> = Vec::new();
+    let close = |fixed: &mut Vec<&Then>, stretches: &mut Vec<(TokenStream, TokenStream)>| {
+        let formula = fixed.iter().map(|t| t.written(Mode::Formula));
+        let code = fixed.iter().map(|t| t.written(Mode::Code));
+        stretches.push((
+            quote! { ::vstd::prelude::seq![#(#formula),*] },
+            quote! { vec![#(#code),*] },
+        ));
+        fixed.clear();
+    };
+    for then in thens {
+        match then {
+            Then::Each(each) => {
+                if !fixed.is_empty() {
+                    close(&mut fixed, &mut stretches);
+                }
+                stretches.push((each.written(Mode::Formula), each.written(Mode::Code)));
+            }
+            Then::Now(..) | Then::Attempt(..) | Then::Outside(..) | Then::Later(..) => {
+                fixed.push(then);
+            }
+        }
+    }
+    if !fixed.is_empty() || stretches.is_empty() {
+        close(&mut fixed, &mut stretches);
+    }
+    let mut stretches = stretches.into_iter();
+    let (mut formula, mut code) = stretches.next().expect("a row has a stretch");
+    for (next_formula, next_code) in stretches {
+        formula = quote! { #formula + #next_formula };
+        code = quote! { ::trustbelt_domain::policy::in_turn(#code, #next_code) };
+    }
+    (formula, code)
 }
 
 /// The weight of each command: one more than the heaviest command its events issue at once, 0 when
@@ -4370,38 +4401,6 @@ fn weights(context: &BoundedContext) -> syn::Result<BTreeMap<String, u64>> {
         weigh(&routed.name, context, &mut done, &mut Vec::new())?;
     }
     Ok(done)
-}
-
-/// Refuses a command for each element of a list whose own events issue something at once: each of
-/// them is carried out as one step (`context::fanned`), so it weighs nothing.
-fn fans_are_flat(context: &BoundedContext, weights: &BTreeMap<String, u64>) -> syn::Result<()> {
-    for group in &context.policies {
-        for (_, _, _, thens) in &group.rows {
-            for then in thens {
-                let Then::Each(each) = then else {
-                    continue;
-                };
-                let routed = &each.routed;
-                if weights.get(&routed.to_string()).copied().unwrap_or(0) == 0 {
-                    continue;
-                }
-                let leads = issued_at_once(context, routed, true);
-                return Err(syn::Error::new(
-                    routed.span(),
-                    format!(
-                        "`now each {}` issues `{routed}` for each element, and `{routed}` leads \
-                         on at once: in `policies`, {}. A command for each element is carried \
-                         out as one step, and leads to nothing at once (`outside`, `later` or \
-                         `nothing`); put off what follows it (`later .. because ..`), or issue a \
-                         command of its own for each element",
-                        each.list,
-                        leads.join("; ")
-                    ),
-                ));
-            }
-        }
-    }
-    Ok(())
 }
 
 /// What the context names: the aggregate of each table and aggregate alone, each command, and each
@@ -4621,25 +4620,16 @@ fn permit_of(context: &BoundedContext, routed: &CommandDecl) -> syn::Result<()> 
 /// `attempt` carry out an internal command in the same unit of work, `later` puts off an external
 /// one, sent again as an actor sends it, for one of the frame's reasons.
 fn issued_of_its_kind(then: &Then, declared: &CommandDecl) -> syn::Result<()> {
+    let then = then.inner();
     let routed = match then {
         Then::Now(routed, _, _)
         | Then::Attempt(routed, _, _)
         | Then::Later(routed, _, _, _)
         | Then::Outside(routed, _) => routed,
-        Then::Each(each) => &each.routed,
+        Then::Each(_) => return Ok(()),
     };
     match (then, declared.kind) {
-        (Then::Each(each), Kind::External) => Err(syn::Error::new(
-            routed.span(),
-            format!(
-                "`now each {}` issues `{routed}` for each element in the same unit of work, and \
-                 `{routed}` is an external command, which an actor sends and which starts a chain \
-                 of its own: declare a command of its own for each element, `internal \
-                 {routed}Each(id) on <table>;`, and issue it, `now each {}, |..| {routed}Each(..)`",
-                each.list, each.list
-            ),
-        )),
-        (Then::Each(..), Kind::Internal) => Ok(()),
+        (Then::Each(_), _) => Ok(()),
         (Then::Now(..) | Then::Attempt(..), Kind::External) => {
             let word = if matches!(then, Then::Now(..)) {
                 "now"
@@ -5160,33 +5150,31 @@ fn waiting_not_asked(
             crate::document::text::listed(&answered, "and")
         )
     };
-    // A row that issues a command for each element of a list issues nothing else, so it sends
-    // no request.
+    // A request sent for each element of a list is not sent where the list is empty, so it does
+    // not count.
     let fans = context.policies.iter().any(|group| {
         group.aggregate == *aggregate
             && group.rows.iter().any(|(c, e, _, thens)| {
-                c == command && e == event && thens.iter().any(|t| matches!(t, Then::Each(..)))
+                c == command
+                    && e == event
+                    && thens.iter().any(
+                        |t| matches!(t, Then::Each(each) if matches!(each.item, Then::Outside(..))),
+                    )
             })
     });
-    if fans {
-        return format!(
-            "the row `{command}::{event}` of `policies` does not send what `waiting` asks: its \
-             event leaves `{aggregate}` in a state that waits ({}), and a row that issues a \
-             command for each element of a list (`now each`) issues nothing else, so it sends no \
-             request. Let the event leave `{aggregate}` in a state that waits for nothing, or \
-             issue the request from a row without `each`. A request need not be sent again only \
-             where it is still open: `{aggregate}` waited for it before the step, with the same \
-             arguments, and `{command}` does not answer it ({why})",
-            crate::document::text::listed(&waits, ";")
-        );
-    }
+    let each = if fans {
+        ". A request the row sends for each element of a list (`each .., |..| outside ..`) does \
+         not count, since the list may be empty: send it beside the `each`"
+    } else {
+        ""
+    };
     format!(
         "the row `{command}::{event}` of `policies` does not send what `waiting` asks: its event \
          leaves `{aggregate}` in a state that waits ({}), and the row sends each request that \
          state is asked by, under the aggregate's key, among whatever else it issues; add it, as \
          in `{command}::{event} => outside {example};`. A request need not be sent again only \
          where it is still open: `{aggregate}` waited for it before the step, with the same \
-         arguments, and `{command}` does not answer it ({why})",
+         arguments, and `{command}` does not answer it ({why}){each}",
         crate::document::text::listed(&waits, ";")
     )
 }
@@ -5315,7 +5303,6 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         }
     }
     let weights = weights(&context)?;
-    fans_are_flat(&context, &weights)?;
 
     let docs = &context.docs;
     let actors = context.actors.iter().map(|actor| {
@@ -5958,12 +5945,12 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         // Each command issued names a key where its aggregate has one, and none on an aggregate
         // alone.
         for (_, _, _, thens) in &group.rows {
-            for then in thens {
+            for then in thens.iter().map(Then::inner) {
                 let (routed, key) = match then {
                     Then::Now(routed, key, _)
                     | Then::Attempt(routed, key, _)
                     | Then::Later(routed, key, _, _) => (routed, key),
-                    Then::Each(each) => (&each.routed, &each.key),
+                    Then::Each(_) => continue,
                     Then::Outside(request, arguments) => {
                         issued_request(&context, request, arguments)?;
                         continue;
@@ -6062,36 +6049,22 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             if let Some(key) = &group.key {
                 key_used |= uses(&used, key);
             }
-            // A row that issues a command for each element of a list issues nothing else: its
-            // reaction is the list's, and its code the list's `each`.
-            let each = thens.iter().find_map(|t| match t {
-                Then::Each(each) => Some(each),
-                Then::Now(..) | Then::Attempt(..) | Then::Outside(..) | Then::Later(..) => None,
-            });
-            let (formula, code) = match each {
-                Some(each) => (each.written(Mode::Formula), each.written(Mode::Code)),
-                None => {
-                    let formula = thens.iter().map(|t| t.written(Mode::Formula));
-                    let code = thens.iter().map(|t| t.written(Mode::Code));
-                    (
-                        quote! { ::vstd::prelude::seq![#(#formula),*] },
-                        quote! { vec![#(#code),*] },
-                    )
-                }
-            };
+            // The fixed things of the row in stretches, and what each `each` issues for its list,
+            // joined in the row's order.
+            let eaches = thens.iter().filter(|t| matches!(t, Then::Each(..))).count();
+            let (formula, code) = row_written(thens);
             group_reactions.push(quote_spanned! {event.span()=>
                 #aggregate_event::#command(#event_type::#event #pattern) => #formula
             });
             // Anything but one command now, first and alone: a scenario walks what follows it
-            // thing by thing, as many as there are; a command for each element of a list, as many
-            // as a list holds.
+            // thing by thing, as many as there are; for each `each`, as many as a list holds.
             let at_once = thens
                 .iter()
-                .filter(|t| matches!(t, Then::Now(..) | Then::Attempt(..)))
+                .filter(|t| matches!(t.inner(), Then::Now(..) | Then::Attempt(..)))
                 .count();
-            let line = at_once == 1 && matches!(thens.first(), Some(Then::Now(..)));
-            let one_by_one = proc_macro2::Literal::usize_unsuffixed(if each.is_some() {
-                crate::value_objects::LIST_CAPACITY as usize
+            let line = eaches == 0 && at_once == 1 && matches!(thens.first(), Some(Then::Now(..)));
+            let one_by_one = proc_macro2::Literal::usize_unsuffixed(if eaches > 0 {
+                thens.len() - eaches + eaches * crate::value_objects::LIST_CAPACITY as usize
             } else if at_once > 0 && !line {
                 thens.len()
             } else {
@@ -6645,6 +6618,17 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
         .max()
         .unwrap_or(0);
     let fuel = proc_macro2::Literal::u64_unsuffixed(longest as u64 + 1);
+    // A row written in stretches, with an `each`, is read one stretch at a time.
+    let sends_joined = if context
+        .policies
+        .iter()
+        .flat_map(|group| group.rows.iter())
+        .any(|(_, _, _, thens)| thens.iter().any(|t| matches!(t, Then::Each(..))))
+    {
+        quote! { broadcast use ::trustbelt_domain::context::lemma_sends_joined; }
+    } else {
+        TokenStream::new()
+    };
     // The obligations of `Chained` that speak of every command, each proved one command at a
     // time: a lemma of the context for each command, which the obligation calls in an arm of its
     // own, so that Verus reads one command in each proof and the proofs grow with the commands one
@@ -6785,6 +6769,7 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                         ))),
             {
                 #only
+                #sends_joined
                 reveal_with_fuel(#frame::sends, #fuel);
                 let #the_happened = #step->Ok_0.1->Some_0;
                 let #the_asked = #as_context::asked_for(&#step->Ok_0.0, #the_happened)[#the_at];

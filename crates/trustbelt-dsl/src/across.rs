@@ -1426,13 +1426,12 @@ fn context_entries(read: &Crate<'_>, context: &Context<'_>, found: &mut Findings
         }
         for group in piece.policies {
             for (routed, event, _, thens) in &group.rows {
-                for then in thens {
+                for then in thens.iter().map(Then::inner) {
                     let (issued, value) = match then {
                         Then::Now(issued, _, value)
                         | Then::Attempt(issued, _, value)
                         | Then::Later(issued, _, value, _) => (issued, value),
-                        Then::Each(each) => (&each.routed, &each.value),
-                        Then::Outside(_, _) => continue,
+                        Then::Outside(_, _) | Then::Each(_) => continue,
                     };
                     if let Some(command) = read.command(issued) {
                         let fields = braced_fields(value).unwrap_or_default();
@@ -2183,13 +2182,12 @@ fn fields_from_facts(read: &Crate<'_>, context: &Context<'_>, found: &mut Findin
         }
         for group in piece.policies {
             for (_, _, _, thens) in &group.rows {
-                for then in thens {
+                for then in thens.iter().map(Then::inner) {
                     let routed = match then {
                         Then::Now(routed, ..)
                         | Then::Attempt(routed, ..)
                         | Then::Later(routed, ..) => routed,
-                        Then::Each(each) => &each.routed,
-                        Then::Outside(..) => continue,
+                        Then::Outside(..) | Then::Each(_) => continue,
                     };
                     let Some(from_facts) = of(routed) else {
                         continue;

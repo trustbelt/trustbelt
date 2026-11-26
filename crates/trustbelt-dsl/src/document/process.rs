@@ -28,8 +28,9 @@ pub enum Edge {
     Outside,
     /// `later Command because Reason`.
     Later(String),
-    /// `now each list, |..| Command`: carried out at once for each element of the list.
-    Each(String, String),
+    /// `each list, |..| ..`: what the edge inside it draws, for each element of the list; never
+    /// an `Each` inside.
+    Each(Box<Edge>, String),
 }
 
 /// What a rejection does to the command that led to it.
@@ -301,18 +302,23 @@ fn decided(
         };
         let mut children = Vec::new();
         for then in &row.thens {
-            match then {
-                Then::Now { routed, .. }
-                | Then::Attempt { routed, .. }
-                | Then::Each { routed, .. } => {
-                    let (edge, rejected) = match then {
+            // One thing for each element of a list is drawn as what it issues, its edge read
+            // "for each".
+            let each = |edge: Edge| match then {
+                Then::Each { list, .. } => Edge::Each(Box::new(edge), list.clone()),
+                Then::Now { .. }
+                | Then::Attempt { .. }
+                | Then::Outside { .. }
+                | Then::Later { .. } => edge,
+            };
+            match then.inner() {
+                Then::Now { routed, .. } | Then::Attempt { routed, .. } => {
+                    let (edge, rejected) = match then.inner() {
                         Then::Now { .. } => (Edge::Now(routed.clone()), Rejected::Never),
-                        Then::Each { list, .. } => {
-                            (Edge::Each(routed.clone(), list.clone()), Rejected::Never)
-                        }
-                        Then::Attempt { .. } | Then::Outside { .. } | Then::Later { .. } => {
-                            (Edge::Attempt(routed.clone()), Rejected::NoTrace)
-                        }
+                        Then::Attempt { .. }
+                        | Then::Outside { .. }
+                        | Then::Later { .. }
+                        | Then::Each { .. } => (Edge::Attempt(routed.clone()), Rejected::NoTrace),
                     };
                     let Some(issued) = model.command(routed) else {
                         return Err(Refusal {
@@ -325,13 +331,13 @@ fn decided(
                             ),
                         });
                     };
-                    children.extend(decided(model, issued, &edge, rejected, on_the_way)?);
+                    children.extend(decided(model, issued, &each(edge), rejected, on_the_way)?);
                 }
                 Then::Outside { request, .. } => children.push(Node {
                     kind: Kind::Request {
                         request: request.clone(),
                     },
-                    edge: Edge::Outside,
+                    edge: each(Edge::Outside),
                     children: Vec::new(),
                 }),
                 Then::Later {
@@ -341,9 +347,10 @@ fn decided(
                         routed: routed.clone(),
                         because: because.clone(),
                     },
-                    edge: Edge::Later(routed.clone()),
+                    edge: each(Edge::Later(routed.clone())),
                     children: Vec::new(),
                 }),
+                Then::Each { .. } => {}
             }
         }
         nodes.push(Node {
