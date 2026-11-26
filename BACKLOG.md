@@ -152,6 +152,35 @@ Where "it verifies" says less than it seems:
   decided in its initial state alone, so it has no such error; one that changes may. Only the
   scenarios start from a context reached.
 
+What the first domain written outside this repository met, from the skill and the tool alone (one
+aggregate, a loan from its application to its closure, on the release 0.1.0):
+
+- **A state that waits for a person cannot say so.** A row of `waiting` names a request to the
+  outside and nothing else, and a row that waits for nothing takes no doc comment. So the
+  document says an application "waits for nothing" where the business waits for the lender's
+  decision, and a signed offer for a signature.
+- **"Sent by the actor this aggregate names" has no form.** `sent by` reads the command and its
+  key, not the aggregate. That only the borrower of a loan signs it is a field of the command, an
+  error and a row of `decide`, written again in each such command; the skill has no pattern for it.
+- **A number takes no range.** A value cannot refuse nothing by its type, so every command that
+  takes an amount rejects zero with an error of its own, and every state repeats it as its
+  invariant. The forms do not say that a number has no range.
+- **`may become` says what is kept one target state a row.** "A loan never changes its borrower"
+  took thirteen rows of one shape; nothing says it once of every way a state may go.
+- **What a command does in a state that does not take it is written row by row, and the skill
+  does not say what to write.** `decide` wants a row for each state; the skill speaks of `nothing`
+  for a late answer only, not of when `nothing` and when an error.
+- **Which obligation reads every value of an event, and which only what `decide` gives, is not
+  said.** `may become` is held of every value an event's fields may take; a state's invariant and
+  `steps left` of what `decide` gives. The message of the first stood at `handles`, not at the
+  arrow that read the event.
+- **`steps left` where a later command chooses the amount has no pattern.** The author counted
+  from the largest number the type holds, by a guess that passed.
+- **Smaller.** `!=` is taken and is not listed among the comparisons of `forms.md`; `trustbelt
+  fmt` prints nothing, so it never says what it changed; a request and what an actor is told
+  that differ in case alone (`PayOut`, `Payout`), and an event and a state of one name, are taken
+  without a word.
+
 What an author of a proof by hand, or a person in an editor, meets:
 
 - **Two mistakes of a proof by hand are told in Verus's words or in the frame.** A proof by hand
