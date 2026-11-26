@@ -5267,7 +5267,7 @@ fn waiting_not_asked(
 pub(crate) const MOST_COMMANDS: usize = 100;
 
 /// A context of more commands than `MOST_COMMANDS` refused at its name, with the cure: two
-/// contexts that share values. Refused here, before anything is written, so that its author never
+/// contexts that share values. Refused by the compiler, before Verus runs, so that its author never
 /// meets the limit as Verus running out of memory inside what the block wrote.
 fn most_commands(context: &BoundedContext) -> syn::Result<()> {
     let count = context.commands.len();
@@ -5289,7 +5289,20 @@ fn most_commands(context: &BoundedContext) -> syn::Result<()> {
     ))
 }
 
+/// What the context becomes; a context of more commands than `MOST_COMMANDS` is written all the
+/// same, with its refusal beside it, so that its author reads the refusal and not an error at every
+/// name of the context that the crate's other blocks read: rustc took more than twenty minutes over
+/// those of a context of 150 commands before it ended.
 pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
+    let too_large = most_commands(&context).err();
+    let mut out = expand_whole(context)?;
+    if let Some(refusal) = too_large {
+        out.extend(refusal.to_compile_error());
+    }
+    Ok(out)
+}
+
+fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
     context.documented()?;
     let name = &context.name;
     // Each name once: the fields of the context (tables, lists of keys, aggregates alone), the
@@ -5304,7 +5317,6 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     )?;
     once(context.actors.iter().map(|a| &a.name), "`actors`")?;
     once(context.commands.iter().map(|a| &a.name), "`commands`")?;
-    most_commands(&context)?;
     for routed in &context.commands {
         if let SentBy::Listed(listed) = &routed.sent_by {
             once(

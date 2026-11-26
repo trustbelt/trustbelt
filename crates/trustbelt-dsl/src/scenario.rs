@@ -55,9 +55,11 @@
 //! proof is written here: the fuel to unfold the chain, and the extensional equality of each
 //! table.
 //!
-//! The lemma stands under the scenario's name, and everything else the scenario writes in a module
-//! of the same name beside it (`a_paid_order::then()`), which reads every name of the scenario's
-//! file, so that one import of the name brings both.
+//! The lemma stands under the scenario's name, and everything else the scenario writes beside it,
+//! in the scenario's file, each item under its name and the scenario's (`then_of_a_paid_order`),
+//! and given back its own name in a module of the scenario's name (`a_paid_order::then()`), so
+//! that one import of the name brings both; the file is one module of Verus, whatever the number
+//! of its scenarios (`beside`).
 
 use proc_macro2::{Delimiter, TokenStream};
 use quote::{quote, quote_spanned};
@@ -1096,13 +1098,24 @@ pub(crate) fn writes_keys_once(scenario: &Scenario) -> bool {
 }
 
 pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
+    written(scenario).map(|(out, _)| out)
+}
+
+/// The names of the items a scenario writes beside its lemma in its file (`beside`), each with
+/// the plain name its module gives it back: names the scenario takes there, besides its own.
+pub(crate) fn written_beside(scenario: Scenario) -> syn::Result<Vec<(Ident, Ident)>> {
+    written(scenario).map(|(_, names)| names)
+}
+
+/// What a scenario becomes, and the names of the items it writes beside its lemma.
+fn written(scenario: Scenario) -> syn::Result<(TokenStream, Vec<(Ident, Ident)>)> {
     scenario.documented()?;
     let apart = crate::formula::texts_told_apart(scenario.writes_text);
     let name = &scenario.name;
     let docs = &scenario.docs;
-    // Each function the scenario writes beside its lemma stands in its module, under the name it
-    // declares there (`*_def`), and is named from outside the module and inside it alike through
-    // the module, `a_paid_order::given()`, which the module reads with `use super::*`.
+    // Each function the scenario writes beside its lemma is written under the name it has in the
+    // scenario's module (`*_def`), which `beside` joins to the scenario's, and is named through
+    // the module, `a_paid_order::given()`.
     let at_name = |function: &str| crate::names::in_scenario(function, name.span());
     let actor_def = at_name(crate::names::ACTOR_FN);
     let command_def = at_name(crate::names::COMMAND_FN);
@@ -2074,7 +2087,7 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
                     // asserted from it at its line, and no walk is taken.
                     let mut lemma = lemma.clone();
                     lemma.set_span(at);
-                    quote! { super::#lemma(); #read #told }
+                    quote! { #lemma(); #read #told }
                 } else if star.is_empty() {
                     quote! { #start #line #read #told }
                 } else if !crate::names::walked_one_by_one(happened.len()) {
@@ -2295,28 +2308,66 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
             }
         }
     };
-    // What the scenario writes beside its lemma stands in a module of the scenario's name, which
-    // reads every name of the file the scenario stands in (`use super::*`), so that the
-    // scenario's text names what it names there; one import of the scenario's name brings the
-    // lemma and the module both. It holds only formulas and proofs, which the plain build erases,
-    // so it is written where Verus builds the crate alone.
+    // What the scenario writes beside its lemma stands in the scenario's file, which it reads as
+    // the scenario's text does, and a module of the scenario's name gives each item its name;
+    // one import of the scenario's name brings the lemma and the module both. The module is
+    // written where Verus builds the crate alone: the plain build erases what it names.
     let traits = crate::names::spec_traits();
     let module_doc = format!(
         " What the scenario `{name}` writes beside its lemma: where it starts, what it sends, \
          where it ends, and a lemma for each part of it."
     );
-    Ok(quote! {
+    let (items, names) = beside(name, out);
+    let reexported = names.iter().map(|(plain, beside)| {
+        quote! { pub use super::#beside as #plain; }
+    });
+    let out = quote! {
         ::vstd::prelude::verus! {
             #traits
             #lemma
 
+            #items
+
             #[doc = #module_doc]
             #[cfg(verus_only)]
             pub mod #name {
-                use super::*;
-                #traits
-                #out
+                #(#reexported)*
             }
         }
-    })
+    };
+    Ok((out, names))
+}
+
+/// The items a scenario writes beside its lemma, moved out of the scenario's module into the module
+/// the scenario stands in, as its lemma is, each under its name and the scenario's
+/// (`given_of_opening_case`); with each plain name and the name it now has, for the module, which
+/// gives each item back its plain name (`pub use`), so that `opening_case::given()` names it as
+/// before.
+///
+/// Verus proves each module of a crate apart, and sets up for each one state of its own that grows
+/// with the whole crate: a module for each scenario made the scenarios most of the modules of a
+/// large context, and of the memory Verus needed. Moved, the scenarios of a file are proved in the
+/// module of their file. The items are the module's top-level items, each a function, so the
+/// identifier after a top-level `fn` is an item's name; what an item's body names stays as
+/// written, through the scenario's module.
+fn beside(scenario: &Ident, items: TokenStream) -> (TokenStream, Vec<(Ident, Ident)>) {
+    let mut out = TokenStream::new();
+    let mut names = Vec::new();
+    let mut naming = false;
+    for tree in items {
+        match &tree {
+            proc_macro2::TokenTree::Ident(word) if word == "fn" => {
+                naming = true;
+                out.extend(std::iter::once(tree));
+            }
+            proc_macro2::TokenTree::Ident(plain) if naming => {
+                naming = false;
+                let joined = Ident::new(&format!("{plain}_of_{scenario}"), plain.span());
+                names.push((plain.clone(), joined.clone()));
+                out.extend(quote! { #joined });
+            }
+            _ => out.extend(std::iter::once(tree)),
+        }
+    }
+    (out, names)
 }

@@ -1407,6 +1407,25 @@ pub fn scan_emitted(path: &Path, kind: Kind, file: &File) -> Vec<Finding> {
     inner.findings
 }
 
+/// Whether an item of the module `module` is `pub use super::<name>_of_<module> as <name>;`, an
+/// item of the module's scenario given back its own name.
+fn gives_back_its_name(item: &Item, module: &str) -> bool {
+    let Item::Use(used) = item else {
+        return false;
+    };
+    if !used.attrs.is_empty() || !matches!(used.vis, verus_syn::Visibility::Public(_)) {
+        return false;
+    }
+    let verus_syn::UseTree::Path(path) = &used.tree else {
+        return false;
+    };
+    let verus_syn::UseTree::Rename(rename) = &*path.tree else {
+        return false;
+    };
+    path.ident == "super"
+        && rename.ident.to_string() == format!("{}_of_{module}", rename.rename)
+}
+
 /// Whether the plain build erases an item whole, or it binds names only: a `spec fn` or a
 /// `proof fn`, or a `use`.
 fn erased_whole(item: &Item) -> bool {
@@ -1998,6 +2017,20 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         // plain build erases, may stand where Verus builds the crate alone, `#[cfg(verus_only)]`:
         // it hides nothing the plain build would keep. It is what a `scenario!` writes beside its
         // lemma.
+        // What a `scenario!` writes now: its items stand beside its lemma, each named with its
+        // own name and the scenario's (`given_of_opening`), and the module gives each back its
+        // own name, `pub use super::given_of_opening as given;`, so that `opening::given()` names
+        // it. Such a module names nothing but the items of its own scenario, so its renames hide
+        // nothing.
+        if let Some((_, items)) = &node.content
+            && !items.is_empty()
+            && items
+                .iter()
+                .all(|item| gives_back_its_name(item, &node.ident.to_string()))
+        {
+            self.visit_attributes(&node.attrs, "verus_only");
+            return;
+        }
         if let Some((_, items)) = &node.content
             && items.iter().all(erased_whole)
         {

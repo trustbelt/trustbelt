@@ -20,13 +20,53 @@ fn becomes(expand: Expand, text: &str) -> String {
 /// assertion kept.
 fn told(expand: Expand, text: &str) -> String {
     match expand(tokens(text)) {
-        Ok(out) => without_docs(
+        Ok(out) => given_back(&without_docs(
             &out.to_string()
                 .replace(' ', "")
                 .replace("::vstd::prelude::", ""),
-        ),
+        )),
         Err(error) => panic!("refused: {error}"),
     }
+}
+
+/// The items a scenario writes beside its lemma, each read under the name its module gives it
+/// back (`fngiven(` for `fngiven_of_a_paid_order(`), as the tests of what a scenario writes name
+/// them; `a_scenario_writes_its_lemma_and_beside_it_a_module_of_its_name` holds what is written.
+fn given_back(out: &str) -> String {
+    let mut out = out.to_string();
+    let mut from = 0;
+    while let Some(at) = out[from..].find("pubmod") {
+        let start = from + at + "pubmod".len();
+        let Some(open) = out[start..].find('{') else {
+            break;
+        };
+        let module = out[start..start + open].to_string();
+        from = start;
+        if !out[start + open..].starts_with("{pubusesuper::") {
+            continue;
+        }
+        let ending = format!("_of_{module}(");
+        let mut renamed = String::new();
+        let mut rest = out.as_str();
+        while let Some(found) = rest.find(&ending) {
+            let before = &rest[..found];
+            let name_start = before.rfind("fn").map(|f| f + 2);
+            match name_start {
+                Some(n) if before[n..].chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => {
+                    renamed.push_str(before);
+                    renamed.push('(');
+                }
+                _ => {
+                    renamed.push_str(before);
+                    renamed.push_str(&ending);
+                }
+            }
+            rest = &rest[found + ending.len()..];
+        }
+        renamed.push_str(rest);
+        out = renamed;
+    }
+    out
 }
 
 /// What the blocks write of `vstd` they write by its path, so that a file of blocks imports
@@ -878,7 +918,7 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "::trustbelt_domain::context::Routed::External(External::RecordPayment(_, _)) => 1",
             "::trustbelt_domain::context::Routed::Internal(Internal::Pack(_, _)) => 0",
             "External::RecordPayment(_, _) => *actor == Actor::PaymentProvider",
-            "External::RecordPayment(id, command) => { lemma_paying(self, id, command);",
+            "if let External::RecordPayment(id, command) = routed { lemma_paying(self, id, command);",
             // After the one written by hand, that it says nothing after the step rejects the
             // command, asserted at its name in the row.
             "assert(<Shop as ::trustbelt_domain::context::BoundedContext>::step(self, ::trustbelt_domain::context::Routed::<External, Internal>::External(External::RecordPayment(id, command))) is Ok ==> ::trustbelt_domain::context::carried(self, ::trustbelt_domain::context::Routed::<External, Internal>::External(External::RecordPayment(id, command))) is Ok); }",
@@ -899,7 +939,9 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             // payment, but one still open before a step of a command that does not answer it,
             // asserted at the row of each event.
             "reveal_with_fuel(::trustbelt_domain::context::sends, 3);",
-            "proof fn waiting_is_asked_for(self, routed: ::trustbelt_domain::context::Routed<External, Internal>, at: int) { hide(<Shop as ::trustbelt_domain::context::BoundedContext>::step); match routed { ::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command)) => { self.lemma_record_payment_asks_for_what_waits(id, command, at); }",
+            "proof fn waiting_is_asked_for(self, routed: ::trustbelt_domain::context::Routed<External, Internal>, at: int) { hide(<Shop as ::trustbelt_domain::context::BoundedContext>::step); match routed {",
+            "=> { self.lemma_asked_in_orders(routed, at); }",
+            "if let ::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command)) = routed { self.lemma_record_payment_asks_for_what_waits(id, command, at); }",
             "if happened matches DomainEvent::Order(_, OrderEvent::RecordPayment(RecordPaymentEvent::FailedWithAttemptsLeft { .. })) { assert(::trustbelt_domain::context::sends::<Shop>(<Shop as ::trustbelt_domain::context::BoundedContext>::reaction(happened), asked) || (before.contains(asked) && !(::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command)) matches ::trustbelt_domain::context::Routed::<External, Internal>::External(sent) && <Shop as ::trustbelt_domain::context::BoundedContext>::answers(asked, sent)))); }",
             "let before = <Shop as ::trustbelt_domain::context::BoundedContext>::asked_for(&self, happened); if at < before.len() && before[at] == asked { assert(before.contains(asked)); }",
             // One thing that happened is its event applied to the aggregate it names, and the
@@ -910,7 +952,10 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             // Each obligation over every command is proved one command at a time, in a lemma of
             // the context for each, with `step` hidden and `group_context` used, so that the
             // lemma reads the arm of its command alone.
-            "proof fn step_is_what_happened(self, routed: ::trustbelt_domain::context::Routed<External, Internal>) { hide(<Shop as ::trustbelt_domain::context::BoundedContext>::step); match routed { ::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command)) => { self.lemma_record_payment_is_what_happened(id, command); } ::trustbelt_domain::context::Routed::Internal(Internal::Pack(id, command)) => { self.lemma_pack_is_what_happened(id, command); } } }",
+            "proof fn step_is_what_happened(self, routed: ::trustbelt_domain::context::Routed<External, Internal>) { hide(<Shop as ::trustbelt_domain::context::BoundedContext>::step); match routed {",
+            "::trustbelt_domain::context::Routed::Internal(Internal::Pack(..)) => { self.lemma_happened_in_parcels(routed); } } }",
+            "if let ::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command)) = routed { self.lemma_record_payment_is_what_happened(id, command); }",
+            "if let ::trustbelt_domain::context::Routed::Internal(Internal::Pack(id, command)) = routed { self.lemma_pack_is_what_happened(id, command); }",
             "proof fn lemma_record_payment_is_what_happened(self, id: OrderId, command: RecordPayment) ensures <Shop as ::trustbelt_domain::context::BoundedContext>::step(self, ::trustbelt_domain::context::Routed::External(External::RecordPayment(id, command))) matches Ok(done) ==> done.0 == match done.1 { Some(happened) => <Shop as ::trustbelt_domain::context::BoundedContext>::applied(self, happened), None => self, }, { hide(<Shop as ::trustbelt_domain::context::BoundedContext>::step); broadcast use group_context; }",
             // `step` carries each command out on its table, the frame's one step on a table: a
             // command `on` it, and one that `creates` in it; and `step_keeps_steady` calls the
@@ -931,7 +976,7 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             // The aggregate an external command meets is the one its arm of `step` decides on.
             "open spec fn meets(self, id: OrderId) -> Option<Order> { ::trustbelt_domain::context::held_in(self.orders, id) }",
             "ExternalKind::RecordPayment => (a_paid_order::history(), a_paid_order::actor(), a_paid_order::command())",
-            "ExternalKind::RecordPayment => { Shop::lemma_record_payment_example_is_carried(); }",
+            "if let ExternalKind::RecordPayment = kind { Shop::lemma_record_payment_example_is_carried(); }",
             "{ a_paid_order::is_reached(); a_paid_order(); }",
             // The context's external commands name it, for a scenario that starts from a context
             // reached.
@@ -999,9 +1044,19 @@ fn context_refuses_more_commands_than_verify_and_says_to_split_it() {
         CONTEXT.replacen(row, &format!("{row}{rows}"), 1)
     };
     let most = crate::bounded_context::MOST_COMMANDS;
-    let _accepted = becomes(crate::expand_bounded_context, &with(most - 2));
+    let accepted = crate::expand_bounded_context(tokens(&with(most - 2)))
+        .expect("the largest context is written")
+        .to_string();
+    assert!(!accepted.contains("compile_error"), "{accepted}");
+    // One more is written all the same, with its refusal beside it, so that the crate's other
+    // blocks find every name of the context and the compiler says the refusal alone.
+    let refused = crate::expand_bounded_context(tokens(&with(most - 1)))
+        .expect("a context too large is written, with its refusal")
+        .to_string();
+    assert!(refused.contains("compile_error"), "{refused}");
+    assert!(refused.contains("pub enum External"), "{refused}");
     says(
-        &refused(crate::expand_bounded_context, &with(most - 1)),
+        &refused,
         &[
             "`Shop` holds 101 commands, and a bounded context holds at most 100",
             "a context of 100 commands needs some 9 GB and one of 200 did not verify in 16 GB",
@@ -1576,14 +1631,21 @@ fn a_scenario_writes_its_lemma_and_beside_it_a_module_of_its_name() {
         &out,
         &[
             "pub proof fn a_paid_order() ensures a_paid_order::actor().may_send(a_paid_order::command()),",
-            "#[cfg(verus_only)] pub mod a_paid_order { use super::*;",
+            "#[cfg(verus_only)] pub mod a_paid_order { pub use super::actor_of_a_paid_order as actor;",
         ],
     );
-    let (lemma, module) = out
+    // Each item beside the lemma, under its name and the scenario's, given back its own name by
+    // the module, which holds nothing else: no module of Verus of its own.
+    let written = without_docs(
+        &crate::expand_scenario(tokens(AFTER_PLACING))
+            .expect("the scenario expands")
+            .to_string()
+            .replace(' ', ""),
+    );
+    let (beside, module) = written
         .split_once("pubmoda_paid_order{")
         .expect("the module of the scenario");
-    assert!(!lemma.contains("specfn"), "{lemma}");
-    for written in [
+    for item in [
         "actor",
         "command",
         "history",
@@ -1593,17 +1655,25 @@ fn a_scenario_writes_its_lemma_and_beside_it_a_module_of_its_name() {
         "then",
     ] {
         assert!(
-            module.contains(&format!("fn{written}(")),
-            "{written}: {module}"
+            beside.contains(&format!("fn{item}_of_a_paid_order(")),
+            "{item}: {beside}"
         );
         assert!(
-            !lemma.contains(&format!("fn{written}(")),
-            "{written}: {lemma}"
+            module.contains(&format!("pubusesuper::{item}_of_a_paid_order as {item};").replace(' ', "")),
+            "{item}: {module}"
         );
     }
+    assert!(!module.contains("fn"), "{module}");
     let taken = crate::taken("scenario", tokens(AFTER_PLACING)).expect("the scenario parses");
     let names: Vec<String> = taken.iter().map(|t| t.name.to_string()).collect();
-    assert_eq!(names, ["a_paid_order"]);
+    // Its own name, and the name of each item it writes beside its lemma.
+    assert_eq!(names[0], "a_paid_order");
+    for item in ["actor", "given", "then", "then_holds"] {
+        assert!(
+            names.contains(&format!("{item}_of_a_paid_order")),
+            "{item}: {names:?}"
+        );
+    }
 }
 
 #[test]
@@ -3429,7 +3499,7 @@ fn an_actor_sends_a_command_to_an_aggregate_alone() {
             "External::Adjust(command) => self.checks_adjust(command)",
             "fn checks_adjust(&mut self, command: Adjust) -> (truthful: bool) ensures truthful == <Lender as ::trustbelt_domain::context::BoundedContext>::truthful(&<Self as ::trustbelt_domain::work::Working>::opened_on(old(self)), &External::Adjust(command),),",
             "External::Adjust(_) => None",
-            "External::Adjust(command) => { lemma_adjusting(self, command);",
+            "if let External::Adjust(command) = routed { lemma_adjusting(self, command);",
             "impl ::trustbelt_domain::context::Meets<Adjust> for Lender { type Key = (); open spec fn routed(_key: (), command: Adjust) -> External { External::Adjust(command) } #[doc = r\" The aggregate this command decides on: the aggregate alone, which is\"] #[doc = r\" there from the start.\"] open spec fn meets(self, _key: ()) -> Option<Book> { Some(self.book) } proof fn step_decides_on_what_it_meets(self, _key: (), command: Adjust) { hide(<Lender as ::trustbelt_domain::context::BoundedContext>::step); broadcast use group_context; } }",
             "ExternalKind::Adjust => (an_adjustment::history(), an_adjustment::actor(), an_adjustment::command())",
             "BookEvent::Adjust(AdjustEvent::Adjusted { .. }) => seq![]",
@@ -3772,7 +3842,7 @@ fn scenario_proved_by_a_lemma_asserts_each_part_from_it() {
         holds_in(
             &out,
             &format!("pub proof fn {part}_holds()"),
-            &["super::lemma_a_paid_order();"],
+            &["lemma_a_paid_order();"],
         );
     }
     for walked in [
@@ -4674,8 +4744,8 @@ fn one_step_writes_the_lemma_and_asserts_each_invariant_at_the_words() {
         &[
             // The lemma the block writes for a row without `proved by`, a function of the context,
             // called for its command; the one written by hand, for the other.
-            "External::PlaceOrder(id, command) => { self.lemma_place_order_in_one_step(id, command); }",
-            "External::RecordPayment(id, command) => { lemma_paying(self, id, command);",
+            "if let External::PlaceOrder(id, command) = routed { self.lemma_place_order_in_one_step(id, command); }",
+            "if let External::RecordPayment(id, command) = routed { lemma_paying(self, id, command);",
             "proof fn lemma_place_order_in_one_step(self, id: OrderId, command: PlaceOrder)",
             // It reads the arm of its own command alone.
             "{ hide(<Shop as ::trustbelt_domain::context::BoundedContext>::step); broadcast use group_context; let routed = ::trustbelt_domain::context::Routed::<External, Internal>::External(External::PlaceOrder(id, command));",
@@ -6147,15 +6217,31 @@ fn marked_context_holds(out: &str) {
             "assert(!book_is_marked(example));",
         ],
     );
-    // `proofs`: the lemma named for each external command, called for it.
+    // `proofs`: the lemma named for each external command, called for it in the lemma of the
+    // piece of its table, which the obligation calls.
     holds_in(
         out,
         "proof fn command_keeps_sound(self, routed: External)",
         &[
-            "External::Join(id, command) => { lemma_of_join(self, id, command);",
-            "External::Ask(id, command) => { lemma_of_ask(self, id, command);",
-            "External::Collect(id, command) => { lemma_of_collect(self, id, command);",
-            "External::Settle(id, command) => { lemma_of_settle(self, id, command);",
+            "External::Join(..) => { self.lemma_sound_in_members(routed); }",
+            "External::Ask(..) | External::Collect(..) => { self.lemma_sound_in_bookings(routed); }",
+            "External::Settle(..) => { self.lemma_sound_in_tills(routed); }",
+        ],
+    );
+    holds_in(
+        out,
+        "proof fn lemma_sound_in_bookings(self, routed: External)",
+        &[
+            "(routed matches External::Ask(..)) || (routed matches External::Collect(..)),",
+            "if let External::Ask(id, command) = routed { lemma_of_ask(self, id, command);",
+            "if let External::Collect(id, command) = routed { lemma_of_collect(self, id, command);",
+        ],
+    );
+    holds(
+        out,
+        &[
+            "if let External::Join(id, command) = routed { lemma_of_join(self, id, command);",
+            "if let External::Settle(id, command) = routed { lemma_of_settle(self, id, command);",
         ],
     );
     // `examples`: the scenario named for each external command, the history that reaches the
@@ -6174,8 +6260,15 @@ fn marked_context_holds(out: &str) {
         out,
         "proof fn example_is_carried(kind: ExternalKind)",
         &[
-            "ExternalKind::Join => { Hire::lemma_join_example_is_carried(); }",
-            "ExternalKind::Settle => { Hire::lemma_settle_example_is_carried(); }",
+            "ExternalKind::Join => { Hire::lemma_examples_in_members(kind); }",
+            "ExternalKind::Settle => { Hire::lemma_examples_in_tills(kind); }",
+        ],
+    );
+    holds(
+        out,
+        &[
+            "if let ExternalKind::Join = kind { Hire::lemma_join_example_is_carried(); }",
+            "if let ExternalKind::Settle = kind { Hire::lemma_settle_example_is_carried(); }",
         ],
     );
     // Each kind in a lemma of its own, which reads one scenario.

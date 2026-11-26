@@ -218,7 +218,26 @@ pub fn taken(block: &str, input: TokenStream) -> syn::Result<Vec<Taken>> {
         "aggregate" => Ok(of_aggregate(&syn::parse2(input)?)),
         "command" => Ok(of_command(&syn::parse2(input)?)),
         "bounded_context" => of_written(input),
-        "scenario" => Ok(of_scenario_block(&syn::parse2(input)?)),
+        "scenario" => {
+            let scenario: Scenario = syn::parse2(input.clone())?;
+            let mut taken = of_scenario_block(&scenario);
+            // What it writes beside its lemma, where it is written; a scenario that does not
+            // expand is told so by the compiler, at its text.
+            if let Ok(beside) = crate::scenario::written_beside(syn::parse2(input)?) {
+                taken.extend(beside.into_iter().map(|(plain, written)| {
+                    own(
+                        &written,
+                        None,
+                        format!(
+                            "what the scenario `{}` writes beside its lemma, which `{}::{plain}` names",
+                            scenario.name, scenario.name
+                        ),
+                        SCENARIO_EXAMPLE,
+                    )
+                }));
+            }
+            Ok(taken)
+        }
         other => Err(syn::Error::new(
             Span::call_site(),
             format!("`{other}!` is not one of the frame's blocks"),
@@ -547,8 +566,9 @@ fn of_part(part: &Part) -> Vec<Taken> {
     out
 }
 
-/// A scenario takes its own name alone: the lemma, and the module of the same name, in Rust's
-/// other namespace, that holds everything it writes beside the lemma.
+/// A scenario takes its own name: the lemma, and the module of the same name, in Rust's other
+/// namespace, that gives what it writes beside the lemma its names; and the name of each item it
+/// writes there (`taken`).
 fn of_scenario_block(scenario: &Scenario) -> Vec<Taken> {
     let name = &scenario.name;
     vec![own(
