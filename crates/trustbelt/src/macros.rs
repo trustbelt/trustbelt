@@ -87,8 +87,10 @@ fn advice(package: &Package) -> String {
             .into(),
         Some(CRATES_IO) => format!(
             "install the release of the tool built with `{} {}`, the release this workspace's \
-             lockfile names, and run that one",
-            package.name, package.version
+             lockfile names, and run that one: `cargo install trustbelt --version ={} --locked`; \
+             a tool built from a checkout of the frame's repository reads that checkout's copy, \
+             whose manifest cargo rewrites when it publishes the crate",
+            package.name, package.version, package.version
         ),
         Some(other) => format!(
             "depend on the frame's macros from crates.io (`{}` comes from `{other}`), then \

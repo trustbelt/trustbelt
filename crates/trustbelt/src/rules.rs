@@ -6721,13 +6721,13 @@ const UNSTATED_REJECTED: &str = r#"::vstd::prelude::verus! {
 
 const MANIFEST_ACCEPTED: &str = r#"[package]
 name = "desk-domain"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 vstd = "=0.0.0-2026-11-01-0251"
-trustbelt-domain = "0.0.2"
-trustbelt-macros = "0.0.2"
+trustbelt-domain = "=0.1.0"
+trustbelt-macros = "=0.1.0"
 
 [package.metadata.verus]
 verify = true
@@ -6738,13 +6738,13 @@ workspace = true
 
 const MANIFEST_REJECTED: &str = r#"[package]
 name = "desk-domain"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 vstd = "=0.0.0-2026-11-01-0251"
-trustbelt-domain = "0.0.2"
-blocks = { package = "trustbelt-macros", version = "0.0.2" }
+trustbelt-domain = "=0.1.0"
+blocks = { package = "trustbelt-macros", version = "=0.1.0" }
 chrono = "0.4"
 
 [dev-dependencies]

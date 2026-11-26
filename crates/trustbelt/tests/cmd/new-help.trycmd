@@ -2,7 +2,7 @@
 $ trustbelt new --help
 Write a new domain crate that passes every gate as written: `<name>-domain`, in `<name>/domain` under the current directory.
 
-One aggregate of two states, one external command with its event and its error, the bounded context, named for `<name>`, and a scenario from `initial`, each with its doc comments; every other name is a placeholder to rename. Its manifest sets `[package.metadata.verus] verify = true`; the crate is added to the workspace's members and its document (`DOMAIN.md`, `DOMAIN/`) written. Everything is written, or nothing. The workspace must hold the frame, `trustbelt-domain` and `trustbelt-macros`, among its members: their crates are not published yet, so outside a checkout of the TrustBelt repository no workspace can.
+One aggregate of two states, one external command with its event and its error, the bounded context, named for `<name>`, and a scenario from `initial`, each with its doc comments; every other name is a placeholder to rename. Its manifest sets `[package.metadata.verus] verify = true`; the crate is added to the workspace's members and its document (`DOMAIN.md`, `DOMAIN/`) written. Everything is written, or nothing. In a checkout of the TrustBelt repository the crate depends on the frame, `trustbelt-domain`, and its macros, `trustbelt-macros`, by path; in any other workspace on their release from crates.io at this tool's version, and on `vstd` at the workspace's pin. The root manifest must state the pins of Verus (`[workspace.metadata.trustbelt.verus]`) and a lint table that declares `cfg(verus_only)`: `new` shows both when one is missing.
 
 Usage: trustbelt new <NAME>
 

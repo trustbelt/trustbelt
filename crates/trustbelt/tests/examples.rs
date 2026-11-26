@@ -1844,18 +1844,85 @@ fn a_new_domain_passes_every_gate() -> Result<()> {
     Ok(())
 }
 
-/// Outside a workspace that holds the frame, `new` says that the frame's crates are not
-/// published, and writes nothing.
+/// The pins of Verus in the repository's root manifest, as a workspace of one's own pastes them:
+/// from `[workspace.metadata.trustbelt.verus]` to the last sha256, without comments.
+fn repository_pins() -> Result<String> {
+    let root = std::fs::read_to_string(copies::repository().join("Cargo.toml"))?;
+    let start = root
+        .find("[workspace.metadata.trustbelt.verus]\n")
+        .ok_or("the root manifest has no pins of Verus")?;
+    let mut pins = String::new();
+    let mut in_hashes = false;
+    for line in root[start..].lines() {
+        if line.starts_with('#') {
+            continue;
+        }
+        if in_hashes && line.is_empty() {
+            break;
+        }
+        in_hashes |= line == "[workspace.metadata.trustbelt.verus.sha256]";
+        pins.push_str(line);
+        pins.push('\n');
+    }
+    Ok(pins)
+}
+
+/// A workspace of one's own that lacks what a domain crate needs is told what to write, as text
+/// to paste, and `new` writes nothing: with no root manifest, the whole of one; with no pins of
+/// Verus, those the frame of this release was proved with, the repository's own; and with no
+/// lint table, or one that does not declare `cfg(verus_only)`, the smallest that does.
 #[test]
-fn new_refuses_a_workspace_without_the_frame() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    std::fs::write(
-        dir.path().join("Cargo.toml"),
-        "[workspace]\nresolver = \"3\"\nmembers = []\n",
-    )?;
-    let (code, printed) = trustbelt(dir.path(), &["new", "desk"])?;
-    assert_eq!(code, Some(1), "{printed}");
-    assert!(printed.contains("are not published yet"), "{printed}");
-    assert!(!dir.path().join("desk").exists(), "`new` wrote a directory");
+fn new_shows_what_a_workspace_of_ones_own_lacks() -> Result<()> {
+    let pins = repository_pins()?;
+    let lints = "[workspace.lints.rust]\n\
+                 unexpected_cfgs = { level = \"warn\", check-cfg = [\"cfg(verus_only)\"] }\n";
+    let root = format!("[workspace]\nresolver = \"3\"\nmembers = []\n\n{lints}\n{pins}");
+    let cases: [(Option<String>, &str, &str); 4] = [
+        (
+            None,
+            "holds a `Cargo.toml` with `[workspace]`: the tool works in a Cargo workspace",
+            &root,
+        ),
+        (
+            Some(format!(
+                "[workspace]\nresolver = \"3\"\nmembers = []\n\n{lints}"
+            )),
+            "has no [workspace.metadata.trustbelt.verus]",
+            &pins,
+        ),
+        (
+            Some(format!("[workspace]\nresolver = \"3\"\n\n{pins}")),
+            "it has no `[workspace.lints]`",
+            lints,
+        ),
+        (
+            Some(format!(
+                "[workspace]\nresolver = \"3\"\n\n[workspace.lints.rust]\n\
+                 unsafe_code = \"forbid\"\n\n{pins}"
+            )),
+            "does not declare `cfg(verus_only)`",
+            lints,
+        ),
+    ];
+    for (manifest, says, shown) in cases {
+        let dir = tempfile::tempdir()?;
+        if let Some(manifest) = &manifest {
+            std::fs::write(dir.path().join("Cargo.toml"), manifest)?;
+        }
+        let (code, printed) = trustbelt(dir.path(), &["new", "desk"])?;
+        assert_eq!(code, Some(1), "{printed}");
+        assert!(printed.contains(says), "{printed}");
+        assert!(
+            printed.contains(&format!("\n\n{shown}")),
+            "the message does not show\n{shown}\nin\n{printed}"
+        );
+        assert!(!dir.path().join("desk").exists(), "`new` wrote a directory");
+        if let Some(manifest) = &manifest {
+            assert_eq!(
+                &std::fs::read_to_string(dir.path().join("Cargo.toml"))?,
+                manifest
+            );
+        }
+    }
     Ok(())
 }

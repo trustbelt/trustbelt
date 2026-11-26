@@ -69,17 +69,172 @@ pub struct Pins {
     pub sha256: BTreeMap<String, String>,
 }
 
+/// The pins of the Verus this release of the tool was proved with, its frame and its macros: what
+/// a message shows a workspace that has none, to paste into its root manifest. The tool reads
+/// nothing from here, and has no default: a workspace states its pins. A test holds this text to
+/// the root manifest of the repository the release is made from.
+pub const PINS: &str = r#"[workspace.metadata.trustbelt.verus]
+release = "0.2026.11.02.8bf68ee"
+toolchain = "1.99.1"
+vstd = "0.0.0-2026-11-01-0251"
+
+[workspace.metadata.trustbelt.verus.sha256]
+arm64-linux = "bc28850dd5efd1679a4cf4ffd3309921c3523c69fa4757079e5d12d4122d400d"
+arm64-macos = "3086974d1afebf8b9f6fee2939b626486a12248c0dab528b9262ea652b863326"
+arm64-win = "736715248fd3a3299a837bc41a4d12b8006cec61d443baf542dbf04acdd8a8b6"
+x86-linux = "f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c"
+x86-macos = "c43dc9bac0a35a7551ffd56c838abe6145b85867b50506200631eccf221acd2e"
+x86-win = "221f471d5925c4b55362cbd20a1bb15333338962902c2283b3f2b4d4c8930456"
+"#;
+
 impl Settings {
     /// Reads the settings from the workspace's metadata, as `cargo metadata` gives it.
     pub fn read(metadata: &serde_json::Value) -> Result<Settings> {
-        let table = metadata.get("trustbelt").context(
-            "the root Cargo.toml has no [workspace.metadata.trustbelt.verus] with release, \
-             toolchain, vstd and sha256; add it",
-        )?;
-        serde_json::from_value(table.clone()).context(
-            "[workspace.metadata.trustbelt] of the root Cargo.toml is not \
-             { verus = { release, toolchain, vstd, sha256 = { <platform> = <hash> } } }",
+        let paste = format!(
+            "those of the Verus this release of the tool, `trustbelt {}`, was proved with are\n\n\
+             {PINS}",
+            env!("CARGO_PKG_VERSION")
+        );
+        let Some(table) = metadata.get("trustbelt") else {
+            bail!(
+                "the root Cargo.toml has no [workspace.metadata.trustbelt.verus]: the release of \
+                 Verus, its Rust toolchain, its `vstd` and the sha256 of its archive for each \
+                 platform, for which the tool has no default. Add them; {paste}"
+            );
+        };
+        serde_json::from_value(table.clone()).with_context(|| {
+            format!(
+                "[workspace.metadata.trustbelt] of the root Cargo.toml is not \
+                 {{ verus = {{ release, toolchain, vstd, sha256 = {{ <platform> = <hash> }} }} }}: \
+                 {paste}"
+            )
+        })
+    }
+}
+
+/// The root manifest of the workspace that holds a directory, read as written, with the pins it
+/// states. `setup` and `new` read it so: `cargo metadata` refuses a workspace of no members, which
+/// is what a workspace is before `new` writes its first crate.
+pub struct Root {
+    /// The directory of the root manifest.
+    pub dir: PathBuf,
+    /// The root manifest, as written.
+    pub text: String,
+    pub settings: Settings,
+}
+
+impl Root {
+    /// The root manifest of the workspace that holds the current directory.
+    pub fn here() -> Result<Root> {
+        let cwd = std::env::current_dir().context("cannot read the current directory")?;
+        Root::at(&cwd)
+    }
+
+    /// The root manifest of the workspace that holds `cwd`: the first `Cargo.toml` with a
+    /// `[workspace]`, in `cwd` or a directory above it.
+    pub fn at(cwd: &Path) -> Result<Root> {
+        for dir in cwd.ancestors() {
+            let path = dir.join("Cargo.toml");
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let document: toml_edit::DocumentMut = text
+                .parse()
+                .with_context(|| format!("{} does not parse as TOML", path.display()))?;
+            let Some(workspace) = document.get("workspace") else {
+                continue;
+            };
+            let metadata = workspace
+                .get("metadata")
+                .map_or(serde_json::Value::Null, json);
+            let settings = Settings::read(&metadata)?;
+            return Ok(Root {
+                dir: dir.to_path_buf(),
+                text,
+                settings,
+            });
+        }
+        bail!(
+            "neither {} nor a directory above it holds a `Cargo.toml` with `[workspace]`: the \
+             tool works in a Cargo workspace, whose root manifest states the pins of Verus. \
+             Write one at the root of your repository, as\n\n{}",
+            cwd.display(),
+            root_example()
         )
+    }
+}
+
+/// The smallest lint table of a workspace of domain crates, what a message shows a workspace that
+/// has none. A domain crate takes its lints from the workspace (`[lints] workspace = true`, the
+/// rule `manifest`), and the blocks write `#[cfg(verus_only)]` on what the plain build erases
+/// (the rule `hidden`), a condition the compiler does not know unless the table declares it.
+pub const LINTS: &str = r#"[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }
+"#;
+
+/// Whether a root manifest's lint table declares the condition the blocks write, `verus_only`
+/// (`LINTS`).
+pub fn declares_verus_only(root: &toml_edit::DocumentMut) -> bool {
+    root.get("workspace")
+        .and_then(|w| w.get("lints"))
+        .and_then(|l| l.get("rust"))
+        .and_then(|r| r.get("unexpected_cfgs"))
+        .and_then(|u| u.get("check-cfg"))
+        .and_then(toml_edit::Item::as_array)
+        .is_some_and(|conditions| {
+            conditions
+                .iter()
+                .any(|c| c.as_str() == Some("cfg(verus_only)"))
+        })
+}
+
+/// A root manifest whole, for a workspace of one's own: what a message shows a directory that has
+/// none.
+pub fn root_example() -> String {
+    format!("[workspace]\nresolver = \"3\"\nmembers = []\n\n{LINTS}\n{PINS}")
+}
+
+/// An item of a TOML document as the JSON value `cargo metadata` would give for it.
+pub fn json(item: &toml_edit::Item) -> serde_json::Value {
+    use serde_json::Value as Json;
+    fn value(of: &toml_edit::Value) -> Json {
+        match of {
+            toml_edit::Value::String(s) => Json::String(s.value().clone()),
+            toml_edit::Value::Integer(i) => Json::from(*i.value()),
+            toml_edit::Value::Float(f) => Json::from(*f.value()),
+            toml_edit::Value::Boolean(b) => Json::Bool(*b.value()),
+            toml_edit::Value::Datetime(d) => Json::String(d.value().to_string()),
+            toml_edit::Value::Array(array) => Json::Array(array.iter().map(value).collect()),
+            toml_edit::Value::InlineTable(table) => Json::Object(
+                table
+                    .iter()
+                    .map(|(key, v)| (key.to_string(), value(v)))
+                    .collect(),
+            ),
+        }
+    }
+    match item {
+        toml_edit::Item::None => Json::Null,
+        toml_edit::Item::Value(v) => value(v),
+        toml_edit::Item::Table(table) => Json::Object(
+            table
+                .iter()
+                .map(|(key, item)| (key.to_string(), json(item)))
+                .collect(),
+        ),
+        toml_edit::Item::ArrayOfTables(tables) => Json::Array(
+            tables
+                .iter()
+                .map(|table| {
+                    Json::Object(
+                        table
+                            .iter()
+                            .map(|(key, item)| (key.to_string(), json(item)))
+                            .collect(),
+                    )
+                })
+                .collect(),
+        ),
     }
 }
 

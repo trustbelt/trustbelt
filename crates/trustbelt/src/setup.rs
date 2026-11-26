@@ -6,16 +6,18 @@ use std::path::Path;
 
 use crate::record::{self, Record, hex};
 use crate::run::{self, Tools};
-use crate::workspace::{self, Pins, Workspace};
+use crate::workspace::{self, Pins, Root};
 
 pub fn setup() -> Result<()> {
-    let workspace = Workspace::here()?;
-    let pins = &workspace.settings.verus;
+    // The root manifest as written: a workspace has no member yet before `new` writes its first,
+    // and `cargo metadata` refuses such a workspace.
+    let root = Root::here()?;
+    let pins = &root.settings.verus;
     let platform = workspace::this_platform()?;
     let sha256 = pins.sha256(platform)?;
     let target = workspace::verus_dir(&pins.release, platform)?;
     let present = Tools::new(Some(target.clone()), &pins.toolchain)?;
-    match installed(&present, &target, workspace.root(), &pins.release, sha256) {
+    match installed(&present, &target, &root.dir, &pins.release, sha256) {
         Installed::Pinned => println!(
             "setup: Verus {} is already in {}",
             pins.release,
@@ -39,7 +41,7 @@ pub fn setup() -> Result<()> {
     }
     let tools = Tools::new(Some(target), &pins.toolchain)?;
     println!("setup: Rust {}", pins.toolchain);
-    let mut rustup = tools.command("rustup", workspace.root())?;
+    let mut rustup = tools.command("rustup", &root.dir)?;
     rustup.args([
         "toolchain",
         "install",
@@ -53,7 +55,7 @@ pub fn setup() -> Result<()> {
         "rustfmt",
     ]);
     run::succeed(rustup, "rustup toolchain install")?;
-    let release = verus_release(&tools, workspace.root())?;
+    let release = verus_release(&tools, &root.dir)?;
     if release != pins.release {
         bail!(
             "verus --version reports {release}, but the workspace pins {}",

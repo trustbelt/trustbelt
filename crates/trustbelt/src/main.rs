@@ -153,10 +153,12 @@ enum Command {
     /// bounded context, named for `<name>`, and a scenario from `initial`, each with its doc
     /// comments; every other name is a placeholder to rename. Its manifest sets
     /// `[package.metadata.verus] verify = true`; the crate is added to the workspace's members and
-    /// its document (`DOMAIN.md`, `DOMAIN/`) written. Everything is written, or nothing. The
-    /// workspace must hold the frame, `trustbelt-domain` and `trustbelt-macros`, among its
-    /// members: their crates are not published yet, so outside a checkout of the TrustBelt
-    /// repository no workspace can.
+    /// its document (`DOMAIN.md`, `DOMAIN/`) written. Everything is written, or nothing. In a
+    /// checkout of the TrustBelt repository the crate depends on the frame, `trustbelt-domain`,
+    /// and its macros, `trustbelt-macros`, by path; in any other workspace on their release from
+    /// crates.io at this tool's version, and on `vstd` at the workspace's pin. The root manifest
+    /// must state the pins of Verus (`[workspace.metadata.trustbelt.verus]`) and a lint table
+    /// that declares `cfg(verus_only)`: `new` shows both when one is missing.
     New {
         /// The bounded context, in small words joined by `-`. Example: desk
         name: String,

@@ -7,18 +7,26 @@
 //! the complete examples `trustbelt explain <block>` prints. It is added to the workspace's
 //! members and its document written. Everything is written, or nothing: a step that fails takes
 //! back what the steps before it wrote.
+//!
+//! In the frame's own workspace, a checkout of the TrustBelt repository, the crate depends on the
+//! frame and its macros by path; in any other, on their release from crates.io at this tool's
+//! own version, the release whose macros it was built with (the rule `macros`).
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
 use crate::document;
-use crate::workspace::{BLOCK_MACROS, FRAME, Workspace};
+use crate::workspace::{BLOCK_MACROS, FRAME, LINTS, Root, Workspace, declares_verus_only};
 
-/// What `new` says of a workspace that does not hold the frame.
-const NO_FRAME: &str = "a domain crate depends on the frame, `trustbelt-domain` and \
-                        `trustbelt-macros`, and this workspace has neither among its members. \
-                        Their crates are not published yet, so a domain crate is written in a \
-                        workspace that holds them: a checkout of the TrustBelt repository";
+/// The release of the frame and its macros a crate `new` writes outside the frame's workspace
+/// depends on: this tool's own.
+const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
+/// What `new` says of the frame's workspace whose members hold the frame and not its macros.
+const NO_MACROS: &str = "this workspace holds the frame, `trustbelt-domain`, among its members, \
+                         and not its macros, `trustbelt-macros`, which a domain crate is written \
+                         in: in the frame's own workspace both are members, as in a checkout of \
+                         the TrustBelt repository";
 
 /// The bounded context a name gives: `tool-hire` is `ToolHire`, in words `tool hire`; or why the
 /// name is refused.
@@ -104,11 +112,20 @@ fn relative(path: &Path, from: &Path) -> Result<String> {
     })
 }
 
+/// Where the frame and its macros come from for a new crate: the members of the frame's own
+/// workspace, at their directories, or the release of crates.io this tool was built with.
+enum Frame {
+    Members { frame: PathBuf, macros: PathBuf },
+    Released,
+}
+
 /// The manifest of the new crate, at `dir`: each key the workspace states for its members taken
-/// from it, the frame and `vstd` as the workspace names them, and Verus told to prove it.
+/// from it, the frame and `vstd` as the workspace names them (or the frame from `from`, and
+/// `vstd` at its pin), Verus told to prove it, and the workspace's lints.
 fn manifest(
-    workspace: &Workspace,
     root: &toml_edit::DocumentMut,
+    vstd: &str,
+    from: &Frame,
     package: &str,
     dir: &Path,
 ) -> Result<String> {
@@ -134,32 +151,73 @@ fn manifest(
     if shared("dependencies", "vstd") {
         text.push_str("vstd.workspace = true\n");
     } else {
-        text.push_str(&format!("vstd = \"={}\"\n", workspace.settings.verus.vstd));
+        text.push_str(&format!("vstd = \"={vstd}\"\n"));
     }
     for frame in [FRAME, BLOCK_MACROS] {
         if shared("dependencies", frame) {
             text.push_str(&format!("{frame}.workspace = true\n"));
             continue;
         }
+        match from {
+            Frame::Members {
+                frame: at_frame,
+                macros,
+            } => {
+                let at = if frame == FRAME { at_frame } else { macros };
+                text.push_str(&format!(
+                    "{frame} = {{ path = \"{}\" }}\n",
+                    relative(at, dir)?
+                ));
+            }
+            Frame::Released => text.push_str(&format!("{frame} = \"={RELEASE}\"\n")),
+        }
+    }
+    text.push_str("\n[package.metadata.verus]\nverify = true\n\n[lints]\nworkspace = true\n");
+    Ok(text)
+}
+
+/// Where the frame and its macros come from in a workspace whose root manifest is `root`: its
+/// members when it holds the frame, crates.io otherwise; and the packages it already has. A
+/// workspace of no members, which `cargo metadata` refuses, has neither.
+fn frame_of(root: &toml_edit::DocumentMut, dir: &Path) -> Result<(Frame, Vec<String>)> {
+    let members = root
+        .get("workspace")
+        .and_then(|w| w.get("members"))
+        .and_then(toml_edit::Item::as_array)
+        .is_some_and(|members| !members.is_empty());
+    if !members && root.get("package").is_none() {
+        return Ok((Frame::Released, Vec::new()));
+    }
+    let workspace = Workspace::at(dir)?;
+    let packages = workspace
+        .metadata
+        .packages
+        .iter()
+        .map(|p| p.name.to_string())
+        .collect();
+    if !workspace.holds_the_frame() {
+        return Ok((Frame::Released, packages));
+    }
+    let at = |name: &str| -> Result<PathBuf> {
         let member = workspace
             .members()
             .into_iter()
-            .find(|p| p.name.as_str() == frame)
-            .context(NO_FRAME)?;
-        let at = member
+            .find(|p| p.name.as_str() == name)
+            .context(NO_MACROS)?;
+        Ok(member
             .manifest_path
             .parent()
-            .context("a manifest with no directory")?;
-        text.push_str(&format!(
-            "{frame} = {{ path = \"{}\" }}\n",
-            relative(at.as_std_path(), dir)?
-        ));
-    }
-    text.push_str("\n[package.metadata.verus]\nverify = true\n");
-    if root.get("workspace").and_then(|w| w.get("lints")).is_some() {
-        text.push_str("\n[lints]\nworkspace = true\n");
-    }
-    Ok(text)
+            .context("a manifest with no directory")?
+            .as_std_path()
+            .to_path_buf())
+    };
+    Ok((
+        Frame::Members {
+            frame: at(FRAME)?,
+            macros: at(BLOCK_MACROS)?,
+        },
+        packages,
+    ))
 }
 
 /// What `new` wrote, to take back when a later step fails.
@@ -184,19 +242,32 @@ impl Written {
 /// `trustbelt new <name>`.
 pub fn new(name: &str) -> Result<bool> {
     let (context, words) = context_of(name)?;
-    let workspace = Workspace::here().context(NO_FRAME)?;
-    for frame in [FRAME, BLOCK_MACROS] {
-        if !workspace.members().iter().any(|p| p.name.as_str() == frame) {
-            bail!("{NO_FRAME}");
-        }
+    let found = Root::here()?;
+    let root_manifest = found.dir.join("Cargo.toml");
+    let before = found.text.clone();
+    let mut root: toml_edit::DocumentMut = before
+        .parse()
+        .with_context(|| format!("cannot read {}", root_manifest.display()))?;
+    let lints = root.get("workspace").and_then(|w| w.get("lints")).is_some();
+    if !lints || !declares_verus_only(&root) {
+        let missing = if lints {
+            "its `[workspace.lints.rust]` does not declare `cfg(verus_only)` among the \
+             `check-cfg` of `unexpected_cfgs`"
+        } else {
+            "it has no `[workspace.lints]`, which a domain crate takes its lints from (`[lints] \
+             workspace = true`, the rule `manifest`)"
+        };
+        bail!(
+            "the root Cargo.toml, {}: {missing}. The blocks write `#[cfg(verus_only)]` on what the \
+             plain build erases, which the compiler takes for an unexpected condition, and Clippy \
+             refuses, unless the lint table declares it. The smallest lint table that does is\n\n\
+             {LINTS}",
+            root_manifest.display()
+        );
     }
+    let (from, packages) = frame_of(&root, &found.dir)?;
     let package = format!("{name}-domain");
-    if workspace
-        .metadata
-        .packages
-        .iter()
-        .any(|p| p.name.as_str() == package)
-    {
+    if packages.contains(&package) {
         bail!("a package `{package}` already stands in this workspace: choose another name");
     }
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
@@ -208,12 +279,6 @@ pub fn new(name: &str) -> Result<bool> {
             top.display()
         );
     }
-    let root_manifest = workspace.root().join("Cargo.toml");
-    let before = std::fs::read_to_string(&root_manifest)
-        .with_context(|| format!("cannot read {}", root_manifest.display()))?;
-    let mut root: toml_edit::DocumentMut = before
-        .parse()
-        .with_context(|| format!("cannot read {}", root_manifest.display()))?;
 
     let mut written = Written {
         dir: None,
@@ -223,18 +288,23 @@ pub fn new(name: &str) -> Result<bool> {
         std::fs::create_dir_all(dir.join("src"))
             .with_context(|| format!("cannot write {}", dir.display()))?;
         written.dir = Some(top.clone());
-        let text = manifest(&workspace, &root, &package, &dir)?;
+        let text = manifest(&root, &found.settings.verus.vstd, &from, &package, &dir)?;
         std::fs::write(dir.join("Cargo.toml"), text)?;
         std::fs::write(
             dir.join("src/lib.rs"),
             trustbelt_dsl::reference::template(&context, &words),
         )?;
-        let member = relative(&dir, workspace.root())?;
-        let members = root
+        let member = relative(&dir, &found.dir)?;
+        let table = root
             .get_mut("workspace")
-            .and_then(|w| w.get_mut("members"))
-            .and_then(toml_edit::Item::as_array_mut)
-            .context("the root Cargo.toml has no `[workspace] members = [..]`")?;
+            .and_then(toml_edit::Item::as_table_like_mut)
+            .context("the root Cargo.toml's `workspace` is not a table")?;
+        // A workspace of no members yet is given its first.
+        let members = table
+            .entry("members")
+            .or_insert(toml_edit::value(toml_edit::Array::new()))
+            .as_array_mut()
+            .context("the root Cargo.toml's `[workspace] members` is not a list")?;
         members.push(member.as_str());
         std::fs::write(&root_manifest, root.to_string())?;
         written.manifest = Some((root_manifest.clone(), before.clone()));
@@ -242,10 +312,14 @@ pub fn new(name: &str) -> Result<bool> {
         if !document::document(&workspace, &package, document::Mode::Write)? {
             bail!("the document of `{package}` was not written");
         }
+        let frame = match from {
+            Frame::Members { .. } => "the frame and its macros of this workspace".to_string(),
+            Frame::Released => format!("the frame and its macros {RELEASE} from crates.io"),
+        };
         println!(
-            "new: wrote `{package}` in {member}, a member of the workspace, with its document; \
-             next: `trustbelt check -p {package}`, then rename its placeholders and grow its \
-             blocks (`trustbelt explain <block>`)"
+            "new: wrote `{package}` in {member}, a member of the workspace, on {frame}, with its \
+             document; next: `trustbelt check -p {package}`, then rename its placeholders and \
+             grow its blocks (`trustbelt explain <block>`)"
         );
         Ok(())
     })();
@@ -255,5 +329,107 @@ pub fn new(name: &str) -> Result<bool> {
             written.take_back();
             Err(error.context(format!("`new` wrote nothing: `{package}` was not created")))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A root manifest of a workspace of no members, as `docs/start.md` writes it.
+    fn own_root() -> toml_edit::DocumentMut {
+        crate::workspace::root_example()
+            .parse()
+            .unwrap_or_else(|_| toml_edit::DocumentMut::new())
+    }
+
+    /// Outside the frame's workspace the crate depends on the frame and its macros of crates.io,
+    /// at exactly this tool's version, whose macros are the ones it was built with, and on `vstd`
+    /// at the workspace's pin; and takes its lints from the workspace.
+    #[test]
+    fn outside_the_frames_workspace_the_frame_comes_from_crates_io() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let text = manifest(
+            &own_root(),
+            "0.0.0-2026-11-01-0251",
+            &Frame::Released,
+            "desk-domain",
+            dir.path(),
+        )?;
+        assert_eq!(
+            text,
+            format!(
+                "[package]\nname = \"desk-domain\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
+                 publish = false\n\n[dependencies]\nvstd = \"=0.0.0-2026-11-01-0251\"\n\
+                 trustbelt-domain = \"={RELEASE}\"\ntrustbelt-macros = \"={RELEASE}\"\n\n\
+                 [package.metadata.verus]\nverify = true\n\n[lints]\nworkspace = true\n"
+            )
+        );
+        Ok(())
+    }
+
+    /// In the frame's own workspace the crate depends on the frame and its macros by path, and
+    /// takes from the workspace each key and dependency it states for its members.
+    #[test]
+    fn in_the_frames_workspace_the_frame_comes_by_path() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        for crate_dir in [
+            "crates/trustbelt-domain",
+            "crates/trustbelt-macros",
+            "desk/domain",
+        ] {
+            std::fs::create_dir_all(dir.path().join(crate_dir))?;
+        }
+        let root: toml_edit::DocumentMut = "[workspace]\nmembers = []\n\n[workspace.package]\n\
+                                            version = \"0.1.0\"\nedition = \"2024\"\n\n\
+                                            [workspace.dependencies]\nvstd = \"=1\"\n"
+            .parse()?;
+        let from = Frame::Members {
+            frame: dir.path().join("crates/trustbelt-domain"),
+            macros: dir.path().join("crates/trustbelt-macros"),
+        };
+        let text = manifest(
+            &root,
+            "1",
+            &from,
+            "desk-domain",
+            &dir.path().join("desk/domain"),
+        )?;
+        assert_eq!(
+            text,
+            "[package]\nname = \"desk-domain\"\nversion.workspace = true\n\
+             edition.workspace = true\npublish = false\n\n[dependencies]\n\
+             vstd.workspace = true\n\
+             trustbelt-domain = { path = \"../../crates/trustbelt-domain\" }\n\
+             trustbelt-macros = { path = \"../../crates/trustbelt-macros\" }\n\n\
+             [package.metadata.verus]\nverify = true\n\n[lints]\nworkspace = true\n"
+        );
+        Ok(())
+    }
+
+    /// The lint table a message shows declares the condition the blocks write, and one that
+    /// does not is found.
+    #[test]
+    fn the_lint_table_declares_the_condition_the_blocks_write() -> Result<()> {
+        assert!(declares_verus_only(&own_root()));
+        let repository: toml_edit::DocumentMut =
+            "[workspace.lints.rust]\nunexpected_cfgs = { level = \"deny\", check-cfg = \
+             [\"cfg(verus_only)\", \"cfg(verus_keep_ghost)\"] }\n"
+                .parse()?;
+        assert!(declares_verus_only(&repository));
+        let table: toml_edit::DocumentMut =
+            "[workspace.lints.rust.unexpected_cfgs]\nlevel = \"warn\"\ncheck-cfg = \
+             [\"cfg(verus_only)\"]\n"
+                .parse()?;
+        assert!(declares_verus_only(&table));
+        for without in [
+            "[workspace]\n",
+            "[workspace.lints.rust]\nunsafe_code = \"forbid\"\n",
+            "[workspace.lints.rust]\nunexpected_cfgs = { level = \"warn\", check-cfg = \
+             [\"cfg(other)\"] }\n",
+        ] {
+            assert!(!declares_verus_only(&without.parse()?), "{without}");
+        }
+        Ok(())
     }
 }
