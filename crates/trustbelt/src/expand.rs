@@ -291,25 +291,11 @@ fn tidy_attributes(text: &str) -> String {
     out
 }
 
-/// What `expand` and `document` say of an application crate, which has no blocks: `what` is the
-/// command.
-pub fn no_blocks(package: &cargo_metadata::Package, what: &str) -> String {
-    format!(
-        "`{}` is an application crate, written by hand inside `verus!`: it has no blocks, so \
-         `{what}` has nothing to read in it; `{what}` reads the blocks of a domain crate, such as \
-         one this crate depends on, and the forms of an application are not built",
-        package.name
-    )
-}
-
 /// Prints what the blocks of a domain crate become, all of them or the one named.
 pub fn expand(workspace: &Workspace, package: &str, block: Option<&str>) -> Result<bool> {
     workspace.refuse_other_macros()?;
     let chosen = workspace.chosen(&[package.to_string()])?;
     let package = chosen.first().context("no package")?;
-    if workspace.kind(package) == Some(Kind::Application) {
-        bail!("{}", no_blocks(package, "expand"));
-    }
     if workspace.kind(package) != Some(Kind::Domain) {
         bail!(
             "`{}` is not a domain crate: one that sets `[package.metadata.verus] verify = true` \

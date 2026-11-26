@@ -58,7 +58,7 @@ enum Command {
     Setup,
     /// Prove the workspace's proved crates with Verus and --no-cheating, from a clean state.
     ///
-    /// A proved crate (the frame, a domain crate, an application crate) sets
+    /// A proved crate (the frame, a domain crate) sets
     /// `[package.metadata.verus] verify = true`. Before anything of Verus
     /// runs, it refuses a finding of the rules, as the gate `rules` of `check` does: every rule
     /// (`trustbelt rules`) on the crates to prove; unparsed, plain and declared on every other
@@ -126,8 +126,7 @@ enum Command {
     /// formatted inside `verus!`. Without a name, every block of the crate, in the order of its
     /// files; with one, the block of that macro (`value_objects`) or that declares that name. A
     /// bounded context written in parts is printed gathered with its parts, at the block that
-    /// declares it; a part, by its name, as the `macro_rules!` that carries its text there. An
-    /// application crate, written by hand, has no blocks: `expand` says so.
+    /// declares it; a part, by its name, as the `macro_rules!` that carries its text there.
     Expand {
         /// The domain crate. Example: -p shop-domain
         #[arg(short = 'p', long = "package", value_name = "PACKAGE")]
@@ -146,8 +145,7 @@ enum Command {
     /// directory as an index, `DOMAIN.md`, and a file for each aggregate in `DOMAIN/` beside it;
     /// printed, each file stands under a line that names it (`==> DOMAIN/order.md <==`). The gate
     /// `document` of `check` fails when a file of it is missing, is not what the blocks and their
-    /// helpers give today, or is the file of no aggregate. An application crate, written by hand,
-    /// has no blocks and no document: `document` says so, and the gate passes it by.
+    /// helpers give today, or is the file of no aggregate.
     Document {
         /// The domain crate. Example: -p shop-domain
         #[arg(short = 'p', long = "package", value_name = "PACKAGE")]
@@ -173,9 +171,9 @@ enum Command {
     /// and its macros, `trustbelt-macros`, by path; in any other workspace on their release from
     /// crates.io at this tool's version, and on `vstd` at the workspace's pin. The root manifest
     /// must state the pins of Verus (`[workspace.metadata.trustbelt.verus]`) and a lint table
-    /// that declares `cfg(verus_only)`: `new` shows both when one is missing. It writes no
-    /// application crate, which is written by hand (`[package.metadata.trustbelt] layer =
-    /// "application"`): the forms of an application are not built.
+    /// that declares `cfg(verus_only)`: `new` shows both when one is missing. It writes no store
+    /// and no application, which are plain Rust around the domain (`trustbelt explain store`,
+    /// `trustbelt explain application`).
     New {
         /// The bounded context, in small words joined by `-`. Example: desk
         name: String,

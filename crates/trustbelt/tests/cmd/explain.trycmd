@@ -5,7 +5,7 @@ wildcards: No `match` arm, no position of a tuple an arm matches, and no field o
 In full: No `match` has an arm that catches every remaining case: `_`, or a plain name such as `other` or `Rest` (`None` aside, a name in a pattern is written with its path), also behind `&`, in parentheses or as a tuple or slice of them; and no position of a tuple an arm matches is such a pattern, whether the tuple is built on the spot or not; nor is a field of a variant where another arm of the same `match` names a case (`Some(Stage::Open)`, then `Some(_)`).
 
 Why: Every case is named, so a new variant fails the build until someone decides what it means.
-Holds for: a domain crate: a proved crate, one whose manifest sets `[package.metadata.verus] verify = true`, other than the frame and an application crate; an application crate: a proved crate whose manifest also sets `[package.metadata.trustbelt] layer = "application"`, written by hand above the domain crates it depends on; the frame, `trustbelt-domain`
+Holds for: a domain crate: a proved crate, one whose manifest sets `[package.metadata.verus] verify = true`, other than the frame; the frame, `trustbelt-domain`
 Reads: every file of the crate, as its `mod`s reach them from the roots of its targets, inside `verus!` too, and in a domain crate what each of the frame's blocks becomes, expanded by the frame's own `trustbelt-dsl`, a bounded context written in parts gathered with its parts from the files of the crate
 
 Accepted:

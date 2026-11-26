@@ -1844,8 +1844,8 @@ fn a_new_domain_passes_every_gate() -> Result<()> {
     Ok(())
 }
 
-/// The manifest of an application crate above the shop: proved, of the layer `application`, on
-/// `vstd`, the frame and `shop-domain` alone.
+/// The manifest of an application crate above the shop as 0.1.0 wrote one: proved, of the layer
+/// `application`. The kind is gone: an application is a plain crate.
 const SHOP_APPLICATION_MANIFEST: &str = r#"[package]
 name = "shop-application"
 version.workspace = true
@@ -1867,94 +1867,10 @@ layer = "application"
 workspace = true
 "#;
 
-/// An application crate above the shop, written by hand inside `verus!` as the frame is: a `Said`
-/// of the payment provider, a helper formula, and a step of delivery through the frame's
-/// `deliver_next`, with the imports for proofs alone written by hand under `#[cfg(verus_only)]`,
-/// one from the frame and one from the domain crate below it.
-const SHOP_APPLICATION: &str = r#"//! The shop's application, written by hand above `shop-domain`: what the payment provider says of
-//! a payment, and one step of delivering the shop's outbox.
-
-#[cfg(verus_only)]
-use shop_domain::Shop;
-use shop_domain::{External, OrderId, Payment, RecordPayment, ShopPort, ShopWorking};
-use trustbelt_domain::application::{Delivery, Outside, Said, deliver_next};
-#[cfg(verus_only)]
-use trustbelt_domain::context::BoundedContext;
-use trustbelt_domain::store::{ReplyOf, Store, Tries};
-#[cfg(verus_only)]
-use trustbelt_domain::work::RequestOf;
-use vstd::prelude::*;
-
-verus! {
-
-/// What the payment provider says of an attempt to pay an order: the order, and what it answered.
-pub struct Paying {
-    pub order: OrderId,
-    pub payment: Payment,
-}
-
-impl<R: ShopPort> Said<ShopWorking<R>> for Paying {
-    open spec fn says(&self, routed: External) -> bool {
-        routed == External::RecordPayment(self.order, RecordPayment { payment: self.payment })
-    }
-
-    open spec fn completes(&self, routed: External) -> bool {
-        routed == External::RecordPayment(self.order, RecordPayment { payment: self.payment })
-    }
-
-    proof fn completion_says(&self, routed: External) {
-    }
-
-    fn said_in(&self, routed: &External) -> (said: bool) {
-        *routed == External::RecordPayment(self.order, RecordPayment { payment: self.payment })
-    }
-
-    fn unread(&self) -> (routed: External) {
-        External::RecordPayment(self.order, RecordPayment { payment: self.payment })
-    }
-
-    fn complete(&self, _working: &mut ShopWorking<R>) -> (routed: External) {
-        External::RecordPayment(self.order, RecordPayment { payment: self.payment })
-    }
-
-    proof fn completions_answer_alike(
-        &self,
-        first: External,
-        second: External,
-        request: RequestOf<ShopWorking<R>>,
-    ) {
-    }
-}
-
-/// Whether the shop holds every invariant of its bounded context.
-pub open spec fn kept(shop: Shop) -> bool {
-    shop.sound()
-}
-
-/// One step of delivering the shop's outbox to the outside, as the frame's `deliver_next` does it.
-pub fn deliver<R: ShopPort, S: Store<Working = ShopWorking<R>>, O: Outside<ShopWorking<R>>>(
-    store: &mut S,
-    outside: &mut O,
-    tries: Tries,
-) -> (delivery: Delivery<ReplyOf<S>>)
-    requires
-        kept(old(store).context()),
-        !old(store).busy(),
-    ensures
-        kept(final(store).context()),
-        !final(store).busy(),
-{
-    deliver_next(store, outside, tries)
-}
-
-} // verus!
-"#;
-
-/// An application crate above a domain crate passes every gate, Verus included: its imports are
-/// left as written and formatted, the rules of its kind hold, the gate `document` passes it by,
-/// and Verus proves it. `document` and `expand` say plainly that it has no blocks.
+/// An application crate of 0.1.0 is refused at its line `layer`, with what to write now: only the
+/// domain is proved, and an application is a plain crate.
 #[test]
-fn an_application_crate_above_the_shop_passes_every_gate() -> Result<()> {
+fn an_application_crate_of_the_last_release_is_told_what_to_write_now() -> Result<()> {
     let copy = copies::warm("shared")?;
     let manifest = copy.path().join("Cargo.toml");
     let members = std::fs::read_to_string(&manifest)?;
@@ -1971,35 +1887,20 @@ fn an_application_crate_above_the_shop_passes_every_gate() -> Result<()> {
     let dir = copy.path().join("example/shop/application");
     std::fs::create_dir_all(dir.join("src"))?;
     std::fs::write(dir.join("Cargo.toml"), SHOP_APPLICATION_MANIFEST)?;
-    std::fs::write(dir.join("src/lib.rs"), SHOP_APPLICATION)?;
-
+    std::fs::write(
+        dir.join("src/lib.rs"),
+        "//! The shop's application.\n\nuse vstd::prelude::*;\n\nverus! {\n\n} // verus!\n",
+    )?;
     let (code, printed) = trustbelt(copy.path(), &["check", "-p", "shop-application"])?;
-    println!("{printed}");
-    assert_eq!(code, Some(0), "{printed}");
-    for line in [
-        "rules: shop-application (application): 0 findings",
-        "document: shop-application: an application crate, written by hand, has no blocks and \
-         no document",
-        "verify: 1 of 1 crates proved without error",
-        "check: all 6 gates passed",
-    ] {
-        assert!(printed.contains(line), "no `{line}` in\n{printed}");
-    }
+    assert_eq!(code, Some(1), "{printed}");
     assert!(
-        printed.contains("verify: shop-application: ") && !printed.contains("0 verified"),
+        printed.contains(
+            "declared: example/shop/application/Cargo.toml:16: `[package.metadata.trustbelt] \
+             layer = \"application\"` names a kind of crate that is gone: only the domain is \
+             proved, and an application is a plain crate"
+        ),
         "{printed}"
     );
-    for command in ["document", "expand"] {
-        let (code, printed) = trustbelt(copy.path(), &[command, "-p", "shop-application"])?;
-        assert_eq!(code, Some(1), "{printed}");
-        assert!(
-            printed.contains(&format!(
-                "`shop-application` is an application crate, written by hand inside `verus!`: it \
-                 has no blocks, so `{command}` has nothing to read in it"
-            )),
-            "{printed}"
-        );
-    }
     Ok(())
 }
 

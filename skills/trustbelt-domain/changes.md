@@ -31,8 +31,44 @@ Added:
   has an `each` is proved by hand with `lemma_carried_joined`, `lemma_linked_each` and
   `lemma_linked_each_keeps` ([proofs.md](proofs.md)).
 - **The guides come with the tool.** `trustbelt skill` prints this skill and `trustbelt skill
-  --write` writes its directory; `trustbelt explain proofs`, `failures` and `changes` print its
-  pages.
+  --write` writes its directory; `trustbelt explain proofs`, `failures`, `changes`, `store` and
+  `application` print its pages.
+- **`trustbelt-application`**, a crate of plain Rust around a domain: a skeleton of a store
+  (`store::Store`, `execute`, `answer`, `send_later`), the reference store in memory
+  (`memory::Memory`), and a skeleton of an application (`application::Said`, `send`,
+  `send_answer`, `Outside`, `deliver_at`, `deliver_next`, `give_up`). Each may be used, replaced
+  or left; `trustbelt explain store` shows the few lines that carry a command out with none of it.
+
+Removed:
+
+- **Only the domain is proved.** The frame keeps the blocks and a chain carried out in memory
+  (`work`); its `store`, `memory` and `application` moved to `trustbelt-application` as plain
+  Rust, with every condition and proof gone. Import `CommandId`, `Store`, `Tries`, `Unavailable`,
+  `execute`, `answer` from `trustbelt_application::store`, `Memory` from
+  `trustbelt_application::memory`, and `Said`, `send`, `Outside`, `Delivery` from
+  `trustbelt_application::application`; `Whole` is `trustbelt_domain::work::Whole`, and `Reply`
+  is `trustbelt_domain::reply::Reply`. `Stored`, `moved`, `same`, `carried_out`, `sent` and
+  `handed` are gone with what they stated, and so is `context::NoFact`.
+- **The application crate is gone.** `[package.metadata.trustbelt] layer = "application"` is
+  refused, at its line, with what to write now: an application is a plain crate. Delete the
+  table, and `[package.metadata.verus] verify = true` with it; write the code outside `verus!`,
+  each `spec fn` and proof deleted. `Said` keeps `says` (`said_in` as was), `unread` and
+  `complete`; `Outside` keeps `hand`, takes `sends_later` for the commands the domain put off,
+  and drops `answers_to`. The rule `application` is gone; `plain` holds an application.
+
+Changed, in `trustbelt-application`:
+
+- **A place of the outbox is a key the store gives** (`Place`), unique and never given again, not
+  a position: `CommandId::Answer(Place)`; a command put off has `CommandId::Later(Place)`. The
+  outbox holds requests and commands put off alike (`Outgoing`); `Store::entry` reads one,
+  `undelivered` gives one not delivered, and `request`, `pending` and `later` are gone.
+- **Delivery is by place** (`deliver_at`), and `deliver_next` delivers one not delivered; a
+  command put off is sent by the same step (`Delivery::Sent`).
+- **An answer that changed nothing is not kept.** Under an answer's identifier only an answer
+  that changed something is kept: one the domain rejected, or decided as nothing, is told and not
+  kept, and the request stays open for a later answer.
+- `commit` and `reject` fail with `store::Conflict`; the conformance run's `Inspect` gives the
+  outbox with places (`outbox`), and compares a store's places matched to the reference's.
 
 ## 0.1.0
 

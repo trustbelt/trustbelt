@@ -14,12 +14,12 @@ around it stays the user's choice.
 - [Writing a proof](proofs.md): when a domain needs a proof by hand, and how to write one.
 - [Where Verus refuses a domain](failures.md): for each obligation that can fail in a domain
   crate, where Verus points, what it says, what it means and what to do.
-- [Writing a store](writing-a-store.md): what a store promises with many writers, for the author
-  of an adapter.
-- [The application layer](application.md): what connects the world to a domain, the frame's part
-  of it, the lender's written by hand, and what an adapter does.
+- [Writing a store](writing-a-store.md): what a store does around a domain, in plain Rust, for
+  the author of an adapter; the tool carries it (`trustbelt explain store`).
+- [The application layer](application.md): what connects the world to a domain, in plain Rust,
+  and what an adapter does; the tool carries it (`trustbelt explain application`).
 - [Making a release](release.md): for a maintainer, what a release owes the domains written
-  with the one before it, and the rehearsal of the five crates as a user meets them, before
+  with the one before it, and the rehearsal of the six crates as a user meets them, before
   anything is published.
 
 ## The problem
@@ -56,6 +56,7 @@ uses whatever room the rules leave. So the frame has to hold the rules itself.
    once is one unit of work, whose boundary follows from the frame's types and is chosen by no
    author. Loops and orders of execution are proved once, in the frame. And the frame is traits
    and proofs: it names no database, no web server, no serialisation format, no async runtime.
+   Only the domain is proved: what stands around it is plain Rust.
 
 ## The architecture
 
@@ -63,45 +64,56 @@ Ports and adapters, with a CQRS-like split: commands go through the domain, quer
 sourcing is never required, and what it needs is proved: every step of a bounded context is the
 context before it with the step's one event applied to the aggregate it names, and nothing else
 changed, so the context a history of commands reaches is the initial context with the whole journal
-replayed ([domain.md](domain.md), "Carrying a command out"). No store that keeps only the events
-is built, and the store's contract does not tie a store's context to its journal.
+replayed ([domain.md](domain.md), "Carrying a command out"). A store keeps the journal; nothing is
+proved of it, and no store that keeps only the events is built.
+
+**Only the domain is proved.** The domain is consistent given the data passed in from outside:
+what a store hands it was written by the domain's own chains, and what an application sends it is
+what the sender said. Nothing beyond the domain is proved: it rests on Rust's types and on whoever
+builds the application. Proving what stands beyond the domain made the frame rigid and bulky, and
+an author could not build what they needed without a change of the frame.
+
+| Part | Proved with Verus? |
+|---|---|
+| values, aggregates, commands, invariants, policies, scenarios: the domain crates, and the frame's `aggregate`, `decider`, `process`, `policy`, `context`, `list`, `text`, `table` | yes |
+| a chain carried out in memory: a command, its event, everything its policies issue at once (`work::carry`, the working set a block writes) | yes: it is what the domain does |
+| the check of a command's facts, generated from the fact's text with the port's questions | yes, against the questions; what a store answers to them is trusted |
+| the store, the write, replies kept and commands sent again, the outbox and its delivery, commands put off, the application that turns what someone sent into a command | no: plain Rust, in `trustbelt-application` or in code of your own |
 
 ```mermaid
 flowchart TD
   subgraph proved["Proved with Verus"]
     D["Domain: value objects, aggregates, commands, the bounded context and its invariants, written in the frame's five blocks"]
-    A["Application: a named method for each thing the world asks, each proved to be what the frame promises; the frame's part built, the lender's written by hand, its blocks not built"]
-    R["Reference adapters, in memory: the store, and the lender's world, systems outside and read"]
+    W["A chain carried out in memory: the working set over the context's port, work::carry"]
   end
-  P["Port contracts: the only assumptions the proofs make about the outside"]
-  subgraph edge["Not proved"]
-    X["Adapters, the user's choice, none built for now: a database, a queue, a clock, an HTTP client"]
+  subgraph plain["Plain Rust"]
+    A["Application: a named method for each thing the world asks; the skeleton in trustbelt-application, the lender's written by hand"]
+    S["Store: the port's bodies, the write, the replies, the outbox; the reference in memory, a store on demand"]
     B["Boundary, the user's: HTTP, CLI, jobs; the lender's controller in memory stands in for one"]
   end
-  T["Conformance kit: the same random operations on an adapter and on its reference; built for the store"]
+  T["Conformance kit: the same random operations on a store and on the reference; built for the store"]
   B --> A
-  A --> D
-  A -->|"proved assuming"| P
-  R -->|"proved to meet"| P
-  X -->|"assumed to meet"| P
-  T --> X
-  T --> R
+  A --> W
+  W --> D
+  W -->|"the port: trusted to keep its conditions"| S
+  T --> S
 ```
 
 | Layer | What it is | Status |
 |---|---|---|
-| Domain | a crate for each bounded context, written in the frame's blocks, and crates of shared values between them | built: the frame (`crates/trustbelt-domain`), its macros (`crates/trustbelt-macros`, `crates/trustbelt-dsl`), `example/shop/domain`, `example/grammar/domain`, `example/lender` and `example/pair` (two contexts and their shared values; the delivery between them is not built) |
-| Unit of work | a command carried out as one chain: the command and everything its policies issue at once, in memory, then one atomic write | built, in the frame: `work::carry` and `store::execute`, both proved |
-| Ports | traits with contracts; the store's is the one the proofs assume. A domain reaches a store through named methods that take parameters and nothing else, which `bounded_context!` writes for each context (`ShopPort`: a read and a write for each table, a question for each walk of a whole table a fact makes, each walk of a list that reads a table and each question written by hand); an adapter writes the body of each, and its one atomic write. The world reaches a domain the same way, through the ports of its application | the store: built (`store::Store`, and the port of each context); the systems outside and the clock: the frame's `application::Outside`, and on the lender, by hand, a trait for the world and for each system, a named method for each request, and one read (`LenderReads`) |
-| Reference adapters | in-memory models, proved against the port contracts | the store: built (`memory::Memory`, over the port that holds a context in memory, `ShopInMemory`, which the block writes and proves); on the lender, the world and each system in memory (their ports have no condition) and the read's reference, proved equal to its formula; no other |
-| Application | what connects the world to a domain and holds no decision of the business: a named method for each command an actor sends, each answer that comes later and each step of delivery; a command is sent by what its sender said, its facts read by the unit of work that carries it out | the frame's part: built and proved (`application`: `Said`, `send`, `send_answer`, `Outside`, `deliver_next`, `give_up`); the lender's application: written by hand and proved (`example/lender/application`), held by the tool's rules; its blocks: not built ([application.md](application.md)) |
-| Conformance kit | runs one sequence of operations on a real adapter and on its reference and compares | the store: built (`crates/trustbelt-conformance`, [conformance.md](conformance.md)), run on `Memory` against itself and on a store that loads on demand, over maps (`example/on-demand`), against `Memory`; others: not built |
-| Adapters, boundary | the user's choice, and their make is not prescribed: a database, HTTP, a queue, a command line; an adapter establishes who sent something, calls a method of the application, and says every outcome | not built; the lender's controller (`example/lender/controller`, plain Rust) drives its application in memory as an adapter would |
-| CLI | setup, the gates, the rules, every form of a block, what a block becomes, a new domain crate | built: `crates/trustbelt` |
+| Domain | a crate for each bounded context, written in the frame's blocks, and crates of shared values between them | built, proved: the frame (`crates/trustbelt-domain`), its macros (`crates/trustbelt-macros`, `crates/trustbelt-dsl`), `example/shop/domain`, `example/grammar/domain`, `example/lender` and `example/pair` (two contexts and their shared values; the delivery between them is not built) |
+| Unit of work | a command carried out as one chain: the command and everything its policies issue at once, in memory | built, proved, in the frame: `work::carry` and the working set `bounded_context!` writes |
+| Ports | a domain reaches a store through named methods that take parameters and nothing else, which `bounded_context!` writes for each context (`ShopPort`: a read and a write for each table, a question for each walk of a whole table a fact makes, each walk of a list that reads a table and each question written by hand); an adapter writes the body of each | built; the port that holds a context in memory (`ShopInMemory`) is proved against each method's condition, a store's own port is trusted to keep them |
+| Store | the port's bodies, the one write of a command, the replies, the outbox | plain: the skeleton `store::Store` and the reference `memory::Memory` in `crates/trustbelt-application`; a store that loads on demand, over maps (`example/on-demand`); no store on a database |
+| Application | what connects the world to a domain and holds no decision of the business: a named method for each command an actor sends, each answer that comes later and each step of delivery | plain: the skeleton (`application`: `Said`, `send`, `send_answer`, `Outside`, `deliver_at`, `deliver_next`, `give_up`) in `crates/trustbelt-application`; the lender's written by hand with its controller (`example/lender/application`); its blocks: not built ([application.md](application.md)) |
+| Conformance kit | runs one sequence of operations on a store and on the reference and compares | the store: built (`crates/trustbelt-conformance`, [conformance.md](conformance.md)), run on `Memory` against itself and on the store on demand against `Memory`; others: not built |
+| Adapters, boundary | the user's choice, and their make is not prescribed: a database, HTTP, a queue, a command line | not built; the lender's controller drives its application in memory as an adapter would |
+| CLI | setup, the gates, the rules, every form of a block, what a block becomes, a new domain crate, the guides | built: `crates/trustbelt` |
 
 The freedom is at the edge. Inside the proved crates the code is synchronous Rust that Verus
 accepts, and it calls nothing without a specification. That limit is the price of the proof and is
-not hidden.
+not hidden. An asynchronous driver wraps the synchronous code: it calls it from a blocking task, or
+behind a lock.
 
 ### The layers above the domain
 
@@ -111,18 +123,18 @@ what its sender said: the fields read of the world come through a port of the ap
 facts are read by the unit of work that carries the command out, so the application never answers
 `Untrue`; sent again by the same actor saying the same, it gets the reply it got. A request of the
 domain is handed to the system that carries it out, through a named method for each, and the
-application says which answer answers which request, with the request's key in it. A read is a
-formula of what is shown to whom, a port that ensures it and a reference proved equal to it.
+application says which answer answers which request, with the request's key in it. A read shows a
+person what they may see of what is stored.
 
-What every application shares is written once in the frame and proved (`application`). An
-application is first written by hand, on the lender (`example/lender/application`), and the blocks
-are drawn from it later. Who a sender is belongs to the adapter. Real adapters are not built for
+What every application shares is a skeleton in plain Rust (`trustbelt-application`), which an
+author may use, replace or leave. An application is first written by hand, on the lender
+(`example/lender/application`), and the blocks are drawn from it later. Who a sender is belongs to the adapter. Real adapters are not built for
 now, and their make is never prescribed; only references in memory are built, to prove and test
 against. [The application
 layer](application.md) says all of it.
 
 **A direction, not built.** The layer above the domain will be written in blocks, as the domain
-is, that fit the domain exactly; what is open in them is in [BACKLOG.md](../BACKLOG.md), item 3.
+is, that fit the domain exactly; what is open in them is in [BACKLOG.md](../BACKLOG.md), item 2.
 Each carries a good practice and makes its opposite impossible to write:
 
 - no domain object stored as it is: what is stored is a record of its own, with a mapping (not
@@ -131,7 +143,7 @@ Each carries a good practice and makes its opposite impossible to write:
   lender: its controller names every outcome, with no wildcard arm);
 - a scheduled job is one more source of commands, like a request, and nothing else (by hand on the
   lender: the clock is a system that takes `WakeOn`, and its wake-up is the answer at that place);
-- nothing is done twice: every command has an identifier, in and out (built in the frame: a
+- nothing is done twice: every command has an identifier, in and out (built in the skeleton: a
   command sent again gets the reply kept, and the answer to a request has the identifier of its
   place);
 - a queue is a table of an ordinary database (not built).
@@ -145,11 +157,11 @@ later into many services.
 
 What the blocks will be (none is built), and what the slice by hand settled of each:
 
-| Block | An agent writes | The frame does | Settled by hand on the lender |
+| Block | An agent writes | The skeleton does | Settled by hand on the lender |
 |---|---|---|---|
 | Entry | where a request comes from, who may send it, how its fields become the command, the answer for each outcome | the permit, carrying it out, the repeat after a conflict, never twice (built: `send`) | a method of `Lending` and a `Said` for each command: what the sender says, what is read of the world, which facts are read; who sent it is the adapter's |
-| Call out | which system carries a request of the domain out, how its answer becomes one of the commands the request's `answered by` names, what to do when it fails | delivery, repeats, the answer counted once (built: one step, `deliver_next`; the loop is the adapter's) | `Outside` for the lender: a system and a named method for each request, and the key of an answer taken from its request (`answers_to`) |
-| Read | which aggregates an answer is built from, and who may see it | | one read by key: a formula, a port that ensures it, a reference proved equal, and freshness proved of the reference store |
+| Call out | which system carries a request of the domain out, how its answer becomes one of the commands the request's `answered by` names, what to do when it fails | delivery, repeats, the answer counted once (built: by place, `deliver_at`, and one not delivered, `deliver_next`; the loop is the adapter's) | `Outside` for the lender: a system and a named method for each request, and the key of an answer taken from its request |
+| Read | which aggregates an answer is built from, and who may see it | | one read by key: a port, and the reference store reading what it holds |
 
 A timer is a call out to the clock. No `serde` in a domain crate: the stored records, their
 versions and the translation to domain types and back live in the adapter's crate. The store for
@@ -202,6 +214,13 @@ The details, what each block becomes and a worked example are in [domain.md](dom
 
 ## What is trusted, and what is not proved
 
+- **Everything beyond the domain.** Only the domain is proved: its blocks, and a chain carried out
+  in memory. The store, the write, the replies kept, the outbox and its delivery, the commands put
+  off and the application are plain Rust, and rest on Rust's types and on whoever builds them. The
+  domain is consistent given the data passed in: a store whose tables only the domain's chains
+  write, and an application that sends what its sender said. The check of a command's facts is
+  generated from the fact's text and proved against the port's questions; what a store answers to
+  a question is trusted, and the conformance run tests it ([conformance.md](conformance.md)).
 - **The statements.** A proof ties code to its statement and nothing more. Whether the statement
   is the right rule is a person's judgement.
 - **Verus and its solver.** Neither is itself verified.
@@ -228,28 +247,15 @@ The details, what each block becomes and a worked example are in [domain.md](dom
   | `unverified` | no code stands outside `verus!` or outside what the rules read |
   | `escapes` | no `assume` or attribute makes Verus accept what it did not prove |
   | `hidden` | Verus and the plain build compile the same code: a name imported for Verus alone stands only where the plain build erases the code |
-  | `declared` | a manifest's `[package.metadata.verus]` holds `verify` alone, so Verus treats each crate as the rules do, and `layer = "application"` stands only in a proved crate |
-  | `manifest` | a domain crate depends on `vstd`, the frame, its macros and crates of shared values alone, an application crate on `vstd`, the frame and domain crates, and no domain crate on an application crate, so no rule of the business rests on what connects it to the world |
-  | `plain` | a plain crate implements only the store's contract, beside the ports of a context and of an application |
-  | `application` | an application crate, written by hand, implements of the frame's traits `Said` and `Outside` alone and calls no block, so the domain is written once, in the blocks the other rules read |
+  | `declared` | a manifest's `[package.metadata.verus]` holds `verify` alone, so Verus treats each crate as the rules do; the line `layer`, of a kind of crate that is gone, is refused with what to write now |
+  | `manifest` | a domain crate depends on `vstd`, the frame, its macros and crates of shared values alone, so no rule of the business rests on a store, an application or anything plain |
+  | `plain` | a plain crate (a store, an application, an adapter, a crate of tests) implements no trait of the frame and calls no block, so the domain is written once, in the blocks the other rules read |
   | `patches`, `provenance` | no `[patch]` or `[replace]` in the root manifest, and everything a proved crate builds on is of the workspace or from crates.io with a checksum, so no `vstd` with a lemma that proves `false` is proved with |
   | `unstated` | what the blocks write has the names the frame assumes (kinds, arrows, errors, external kinds, `meets`) |
   | `parts` | every part of a bounded context is read by the block that declares it, so no part is text Verus never sees |
   | `reached` | every state, command and aggregate is reached, read from the arrows drawn, and every row of `policies` that issues something is shown by a scenario that names its event |
   | `macros` | the macros the workspace builds its blocks with are, file by file, the ones the tool reads them with; `check`, `verify`, `expand` and `document` hold it before they read anything |
 
-- **The store's contract** (`store::Store`): the commands written to a store take effect one after
-  another, in some order, each on everything before it; a read may show what other writers did
-  since the last call, and a write succeeds only on the bounded context its unit of work was
-  opened on. That other writers keep the bounded context sound is assumed. The in-memory store is
-  proved to keep the contract; a real store is trusted to, and the conformance run gives evidence
-  for that, never proof ([conformance.md](conformance.md)). [Writing a store](writing-a-store.md)
-  says what an adapter promises.
-- **The ports of an application.** A port an application crate declares (the world, a system
-  outside, a read) is implemented for real in a plain crate, where its conditions are erased, and
-  so are the proofs of the lender's `FreshReads`: the application's proofs assume them, as they
-  assume the store's contract, and no conformance run holds them yet. A port of the world or of a
-  system has no condition at all: whatever the world says is what the command carries.
 - **Liveness is not proved.** The frame proves that a process cannot loop for ever and that a
   process in a terminal state stays there. That a message or a timer arrives is the runtime's
   promise.
@@ -257,7 +263,8 @@ The details, what each block becomes and a worked example are in [domain.md](dom
 ## The command line
 
 `trustbelt` is the one tool an agent needs; the repository has no scripts. It is published on
-crates.io with the frame, its macros and the conformance run, five crates at one version
+crates.io with the frame, its macros, the skeleton around a domain (`trustbelt-application`) and
+the conformance run, six crates at one version
 (`cargo install trustbelt --locked`, then a root manifest as [the start page](start.md) shows), and
 each names the others at exactly that version: a workspace takes them at one release. In a
 checkout of this repository it is run as `cargo run -q -p trustbelt --`. What a maintainer does

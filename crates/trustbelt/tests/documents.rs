@@ -294,22 +294,26 @@ const CARRIED: &str = "crates/trustbelt/skill";
 
 /// The files of the skill the tool carries as copies; `forms.md` it writes from the blocks'
 /// reference.
-const COPIES: [&str; 5] = [
+const COPIES: [&str; 7] = [
     "SKILL.md",
     "shop.rs",
     "proofs.md",
     "failures.md",
     "changes.md",
+    "store.md",
+    "application.md",
 ];
 
 /// The files of the skill, each a page an author reads beside the others.
-const HELD: [&str; 6] = [
+const HELD: [&str; 8] = [
     "SKILL.md",
     "forms.md",
     "shop.rs",
     "proofs.md",
     "failures.md",
     "changes.md",
+    "store.md",
+    "application.md",
 ];
 
 /// A page of `docs/` as the skill holds it beside `SKILL.md`: the same text, with the links
@@ -349,8 +353,8 @@ fn as_in_the_skill(text: &str) -> String {
 }
 
 /// Each file of the skill that is written from another is that file's text, so that each text
-/// has one source: `shop.rs` the shop's source, and `proofs.md` and `failures.md` the pages of
-/// `docs/`, with their links to a file the skill does not hold written as their text. The tool
+/// has one source: `shop.rs` the shop's source, and `proofs.md`, `failures.md`, `store.md` and
+/// `application.md` the pages of `docs/`, with their links to a file the skill does not hold written as their text. The tool
 /// carries a copy of each file but `forms.md` under `crates/trustbelt/skill/`, and what
 /// `trustbelt skill --write` writes, `forms.md` from the blocks' reference among it, is the
 /// skill's directory file for file. `SKILL=overwrite` writes them again: run it, then the test
@@ -363,6 +367,14 @@ fn the_skill_holds_its_sources_as_written() -> Result<()> {
         ("shop.rs", read("example/shop/domain/src/lib.rs")?),
         ("proofs.md", as_in_the_skill(&read("docs/proofs.md")?)),
         ("failures.md", as_in_the_skill(&read("docs/failures.md")?)),
+        (
+            "store.md",
+            as_in_the_skill(&read("docs/writing-a-store.md")?),
+        ),
+        (
+            "application.md",
+            as_in_the_skill(&read("docs/application.md")?),
+        ),
     ];
     let overwrite = std::env::var_os("SKILL").is_some_and(|v| v == "overwrite");
     for (file, text) in files {

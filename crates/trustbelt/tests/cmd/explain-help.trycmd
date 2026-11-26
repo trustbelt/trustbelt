@@ -10,7 +10,7 @@ Arguments:
   <RULE|BLOCK|PAGE>
           The rule, as `trustbelt rules` names it, the block, or the page. Example: wildcards, aggregate, failures
           
-          [possible values: unparsed, unverified, blocks, taken, conditions, escapes, hidden, wildcards, literals, inside, named, reached, known, parts, unstated, manifest, declared, plain, application, patches, provenance, macros, value_objects, aggregate, command, bounded_context, part, scenario, proofs, failures, changes]
+          [possible values: unparsed, unverified, blocks, taken, conditions, escapes, hidden, wildcards, literals, inside, named, reached, known, parts, unstated, manifest, declared, plain, patches, provenance, macros, value_objects, aggregate, command, bounded_context, part, scenario, proofs, failures, changes, store, application]
 
 Options:
   -h, --help

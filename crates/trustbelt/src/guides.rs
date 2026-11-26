@@ -2,7 +2,9 @@
 //! files beside it, and what changed from release to release. An author installs the tool from
 //! crates.io and has no checkout of the TrustBelt repository, so everything the skill names comes
 //! with the tool: `trustbelt skill` prints it or writes its directory, `trustbelt explain
-//! proofs|failures|changes` prints one page of it, and `trustbelt explain <block>` the forms.
+//! proofs|failures|changes|store|application` prints one page of it, and `trustbelt explain
+//! <block>` the forms. `store` and `application` are the guides for whoever writes a store or an
+//! application around a domain.
 //!
 //! The files under `crates/trustbelt/skill/` are copies of `skills/trustbelt-domain/`, inside
 //! the crate so that `cargo package` takes them; the test `the_skill_holds_its_sources_as_written`
@@ -20,7 +22,7 @@ pub const DIRECTORY: &str = "skills/trustbelt-domain";
 
 /// The pages `trustbelt explain` prints by name, each a file of the skill: none is the name of a
 /// rule or of a block.
-pub const PAGES: [&str; 3] = ["proofs", "failures", "changes"];
+pub const PAGES: [&str; 5] = ["proofs", "failures", "changes", "store", "application"];
 
 /// The page of the skill `trustbelt explain <name>` prints.
 pub fn page(name: &str) -> Option<&'static str> {
@@ -28,6 +30,8 @@ pub fn page(name: &str) -> Option<&'static str> {
         "proofs" => Some(include_str!("../skill/proofs.md")),
         "failures" => Some(include_str!("../skill/failures.md")),
         "changes" => Some(include_str!("../skill/changes.md")),
+        "store" => Some(include_str!("../skill/store.md")),
+        "application" => Some(include_str!("../skill/application.md")),
         _ => None,
     }
 }
@@ -57,6 +61,8 @@ pub fn files() -> Vec<(&'static str, String)> {
         ("proofs.md", page("proofs")),
         ("failures.md", page("failures")),
         ("changes.md", page("changes")),
+        ("store.md", page("store")),
+        ("application.md", page("application")),
     ]
 }
 

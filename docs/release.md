@@ -1,7 +1,7 @@
 # Making a release
 
-A release publishes five crates on crates.io at one version: `trustbelt-dsl`, `trustbelt-macros`,
-`trustbelt-domain`, `trustbelt-conformance` and the tool, `trustbelt`. A version on crates.io can
+A release publishes six crates on crates.io at one version: `trustbelt-dsl`, `trustbelt-macros`,
+`trustbelt-domain`, `trustbelt-application`, `trustbelt-conformance` and the tool, `trustbelt`. A version on crates.io can
 never be replaced, so each release is rehearsed first, as a user meets it, from the packages and
 not from the checkout. This page is for a maintainer; publishing is a person's decision.
 
@@ -9,15 +9,15 @@ not from the checkout. This page is for a maintainer; publishing is a person's d
 
 | Where | What is set |
 |---|---|
-| root `Cargo.toml`, `[workspace.package] version` | the version of all five; the tool takes it too |
-| root `Cargo.toml`, `[workspace.dependencies]` | `trustbelt-domain` and `trustbelt-dsl` at exactly that version, `=X.Y.Z` |
+| root `Cargo.toml`, `[workspace.package] version` | the version of all six; the tool takes it too |
+| root `Cargo.toml`, `[workspace.dependencies]` | `trustbelt-domain`, `trustbelt-application` and `trustbelt-dsl` at exactly that version, `=X.Y.Z` |
 | `crates/trustbelt/src/workspace.rs`, `PINS` | the pins of Verus the frame was proved with, which a message shows; a test holds them to the root manifest's |
 
 Each crate names the others at exactly the version, because the rule `macros` holds the
 workspace's `trustbelt-dsl` to the tool's own copy byte for byte, and `provenance` holds the
 frame's macros to the frame's version. `trustbelt new` writes a crate that depends on the frame
-and its macros at exactly the tool's version. So a fix to any one of the five is a release of all
-five.
+and its macros at exactly the tool's version; `trustbelt-application` and `trustbelt-conformance`
+name the frame at it. So a fix to any one of the six is a release of all six.
 
 ## What a release owes its users
 
@@ -42,14 +42,14 @@ It needs `trustbelt check` passed in the repository, Verus installed (`trustbelt
 about 2 GB of disk; cargo takes every crate from its cache, and only `trustbelt setup` reaches the
 network, for rustup. On an arm64 machine of 12 cores, installing the tool takes about 35 s and the
 first `trustbelt check` of the new crate about 60 s. Every dependency is vendored into a
-directory, the five packaged crates are put beside them, and a scratch `CARGO_HOME` makes that
+directory, the six packaged crates are put beside them, and a scratch `CARGO_HOME` makes that
 directory stand in for crates.io, so a lockfile still names crates.io with a checksum for each
 crate. Never put a `.cargo/` directory in a workspace for it: `verify` and `check` refuse one.
 
 ```sh
 export R=$(mktemp -d)                      # everything of the rehearsal, outside the repository
 cargo package -p trustbelt-dsl -p trustbelt-macros -p trustbelt-domain \
-  -p trustbelt-conformance -p trustbelt   # in the repository, from a clean tree
+  -p trustbelt-application -p trustbelt-conformance -p trustbelt   # in the repository, from a clean tree
 for c in target/package/*.crate; do tar tzf "$c"; done   # each holds LICENSE, NOTICE, README.md;
                                            # trustbelt also skill/: SKILL.md, shop.rs and the pages
 cargo vendor --versioned-dirs --locked "$R/registry" > /dev/null
@@ -91,7 +91,7 @@ cargo install trustbelt --locked           # from the packaged crate, into $R/ca
 # write Cargo.toml: the root manifest of docs/start.md, "1. Install", as it stands
 trustbelt setup
 trustbelt new desk
-trustbelt skill --write                    # skills/trustbelt-domain: SKILL.md and five files
+trustbelt skill --write                    # skills/trustbelt-domain: SKILL.md and seven files
 trustbelt check                            # check: all 6 gates passed
 trustbelt expand -p desk-domain > /dev/null
 trustbelt document -p desk-domain --check
@@ -101,7 +101,8 @@ And more than the template: copy `example/shop/domain` to `shop/domain` and
 `example/shop/conformance` to `shop/conformance`, add both to `members`, and rewrite their
 manifests to the registry: `vstd = "=<pin>"`, `trustbelt-domain = "=X.Y.Z"`, `trustbelt-macros =
 "=X.Y.Z"` for the domain; `shop-domain = { path = "../domain" }`, `trustbelt-conformance =
-"=X.Y.Z"`, `trustbelt-domain = "=X.Y.Z"` and its `proptest` for the conformance run; each with
+"=X.Y.Z"`, `trustbelt-application = "=X.Y.Z"`, `trustbelt-domain = "=X.Y.Z"` and its `proptest`
+for the conformance run; each with
 `publish = false` and `[lints] workspace = true`. `trustbelt check` passes again, and its gate
 `test` runs the conformance run on the packaged `trustbelt-conformance`.
 
@@ -137,6 +138,7 @@ follow the last.
 cargo publish -p trustbelt-dsl
 cargo publish -p trustbelt-macros
 cargo publish -p trustbelt-domain
+cargo publish -p trustbelt-application
 cargo publish -p trustbelt-conformance
 cargo publish -p trustbelt
 ```
