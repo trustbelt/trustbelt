@@ -1353,7 +1353,7 @@ const BROKEN: &[Broken] = &[
             args: CHECK_SHOP,
             ends: Ends::StopsAt("rules"),
             quoted: &[
-                "known: example/shop/domain/src/lib.rs:424: `Buyer` carries who it is \
+                "known: example/shop/domain/src/lib.rs:428: `Buyer` carries who it is \
                  (`Buyer(BuyerId)` in `actors`): write which one sends the command, `when: \
                  Buyer(BuyerId(1)) sends ..`",
             ],
