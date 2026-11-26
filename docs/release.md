@@ -21,8 +21,10 @@ five.
 
 ## The rehearsal
 
-It needs `trustbelt check` passed in the repository, Verus installed (`trustbelt setup`), about
-1 GB of disk and no network beyond what cargo already holds. Every dependency is vendored into a
+It needs `trustbelt check` passed in the repository, Verus installed (`trustbelt setup`) and
+about 2 GB of disk; cargo takes every crate from its cache, and only `trustbelt setup` reaches the
+network, for rustup. On an arm64 machine of 12 cores, installing the tool takes about 35 s and the
+first `trustbelt check` of the new crate about 60 s. Every dependency is vendored into a
 directory, the five packaged crates are put beside them, and a scratch `CARGO_HOME` makes that
 directory stand in for crates.io, so a lockfile still names crates.io with a checksum for each
 crate. Never put a `.cargo/` directory in a workspace for it: `verify` and `check` refuse one.
