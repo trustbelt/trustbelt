@@ -1136,7 +1136,7 @@ scenario! {
             writes_document: true,
             args: CHECK_SHOP,
             ends: Ends::Passes,
-            quoted: &["verify: shop-domain: 266 verified, 0 errors"],
+            quoted: &["verify: shop-domain: 280 verified, 0 errors"],
         },
     },
     Step {
