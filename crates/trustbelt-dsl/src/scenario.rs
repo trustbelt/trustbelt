@@ -153,6 +153,20 @@ struct Walks {
 /// The links walked beyond those an ending counts.
 const BEYOND: usize = 3;
 
+/// How many elements the lists an event of an ending carries hold: each list of example data is
+/// written as a formula as `EMPTY` with each element added (`Attendees::EMPTY.spec_with(..)`).
+fn elements_written(event: &TokenStream) -> usize {
+    event
+        .clone()
+        .into_iter()
+        .map(|tree| match tree {
+            proc_macro2::TokenTree::Ident(name) => usize::from(name == "spec_with"),
+            proc_macro2::TokenTree::Group(group) => elements_written(&group.stream()),
+            proc_macro2::TokenTree::Punct(_) | proc_macro2::TokenTree::Literal(_) => 0,
+        })
+        .sum()
+}
+
 /// The things the first event issues that a `rejected:` scenario walks, one at a time.
 const REJECTED_LINKS: usize = 6;
 
@@ -166,13 +180,16 @@ impl Walked {
     /// a request or a command put off is walked as far as the chain goes, and fails at the part it
     /// makes false, with that part's message. A link past the end of a chain is not taken.
     /// Where one event happened, its policy may still issue things that leave no trace (an attempt
-    /// rejected), and both shapes are walked in the one lemma of each part.
+    /// rejected), and both shapes are walked in the one lemma of each part. A first event that
+    /// carries a list may issue a command for each of its elements (`now each`), some of which
+    /// may give no event: the walk takes a link more for each element written in it.
     fn of_ending(happened: usize, sent: usize, later: usize, first_event: TokenStream) -> Self {
+        let elements = elements_written(&first_event);
         Walked {
             first_event,
             line: happened + 1,
             issued: if happened > 0 {
-                sent + later + happened + BEYOND
+                sent + later + happened + BEYOND + elements
             } else {
                 0
             },
@@ -1190,7 +1207,9 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
     // (`lemma_one_command_follows`), down to the last, whose event leads to nothing at once; and a
     // command whose event issues several things, each request, command put off, and command
     // carried out at once that leads to nothing at once, an attempt rejected included, taken one
-    // link at a time (`lemma_link`). Each lemma is called only where what it requires holds, and
+    // link at a time (`lemma_link`); a command for each element of a list the first event carries
+    // (`now each`) is that shape, with a link for each element. Each lemma is called only where
+    // what it requires holds, and
     // says what it gives only where the chain has its shape, so that a chain that is rejected, or
     // that is not what the ending says, fails at the part of the ending it makes false, with that
     // part's message. What a command whose event leads to nothing at once sends out and puts off
