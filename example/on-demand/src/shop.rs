@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use shop_domain::{Order, OrderId, Parcel, ShopInMemory, ShopPort, ShopWorking};
-use trustbelt_domain::memory::Whole;
+use trustbelt_domain::work::Whole;
 
 use crate::{OnDemand, Rows};
 

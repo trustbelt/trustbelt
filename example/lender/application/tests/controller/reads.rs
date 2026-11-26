@@ -4,7 +4,7 @@ use crate::given::{
     ACCOUNTANT, APPLICATION, ASKED, KYC_DUE, OTHER, PERSON, SYSTEM, UNDERWRITER, applied, borrower,
     everything,
 };
-use lender_controller::{Answer, Message, Party, Shown};
+use lender_application::controller::{Answer, Message, Party, Shown};
 
 #[test]
 fn an_application_is_shown_to_its_applicant_and_to_an_underwriter_and_to_nobody_else() {

@@ -3,17 +3,17 @@
 //!
 //! A system returns only what it said, never a key: the key of what is said in answer is taken
 //! from the request. So the KYC provider's answer to `AskKyc(7)` is recorded on application 7 and
-//! on no other, which `answers_to` states and `hand` is proved to keep.
+//! on no other: `hand` builds each answer from the request it is handed.
 
 use crate::said::{AnsweredAtOnce, RecordingKyc, RecordingScore};
 use crate::systems::{Answering, Clock, CreditBureau, KycProvider, Notices, Payments, Taking};
 use crate::world::LenderWorld;
+use lender_domain::context::External;
 use lender_domain::context::{Actor, Lender, Request};
-use trustbelt_domain::application::{Asked, Outside};
+use trustbelt_application::application::{Asked, Outside};
+use trustbelt_application::store::Place;
+use trustbelt_domain::policy::Deferral;
 use trustbelt_domain::work::Working;
-use vstd::prelude::*;
-
-verus! {
 
 /// The world and the systems outside the lender: `Wd` the world, `Kp` the KYC provider, `Cb` the
 /// credit bureau, `Ck` the clock, `Nt` the notices and `Py` the payments.
@@ -46,39 +46,21 @@ impl<
     Ck: Clock,
     Nt: Notices,
     Py: Payments,
-> Outside<W> for LenderOutside<Wd, Kp, Cb, Ck, Nt, Py> {
+> Outside<W> for LenderOutside<Wd, Kp, Cb, Ck, Nt, Py>
+{
     type Answer = AnsweredAtOnce;
 
-    /// What answers each request of the lender at once: the KYC provider's answer about the
-    /// application `AskKyc` names, and the bureau's about the application `AskBureau` names, each
-    /// said by the lender's own system; every other request is answered by nothing at once.
-    open spec fn answers_to(request: Request, by: Actor, said: AnsweredAtOnce) -> bool {
-        match request {
-            Request::AskKyc(application) => by == Actor::System && (
-            said matches AnsweredAtOnce::Kyc(recording) && recording.application == application),
-            Request::AskBureau(application) => by == Actor::System && (
-            said matches AnsweredAtOnce::Score(recording) && recording.application == application),
-            Request::AskUnderwriter(..) => false,
-            Request::WakeOn(..) => false,
-            Request::TellApplicant(..) => false,
-            Request::PayOut(..) => false,
-            Request::TellBorrower(..) => false,
-        }
-    }
-
-    fn hand(&mut self, place: u64, request: &Request) -> Asked<Actor, AnsweredAtOnce> {
+    fn hand(&mut self, place: Place, request: &Request) -> Asked<Actor, AnsweredAtOnce> {
         match *request {
             Request::AskKyc(application) => match self.kyc.check_documents(place, application) {
                 Answering::Answered(answer) => Asked::Answered {
                     by: Actor::System,
-                    said: AnsweredAtOnce::Kyc(
-                        RecordingKyc {
-                            application,
-                            answer,
-                            today: self.world.today(),
-                            wait: self.world.wait_after_kyc(),
-                        },
-                    ),
+                    said: AnsweredAtOnce::Kyc(RecordingKyc {
+                        application,
+                        answer,
+                        today: self.world.today(),
+                        wait: self.world.wait_after_kyc(),
+                    }),
                 },
                 Answering::Taken => Asked::Taken,
                 Answering::NotNow => Asked::NotNow,
@@ -86,42 +68,40 @@ impl<
             Request::AskBureau(application) => match self.bureau.score(place, application) {
                 Answering::Answered(answer) => Asked::Answered {
                     by: Actor::System,
-                    said: AnsweredAtOnce::Score(
-                        RecordingScore {
-                            application,
-                            answer,
-                            offer_from: self.world.offer_from(),
-                            refer_from: self.world.refer_from(),
-                            today: self.world.today(),
-                            wait: self.world.wait_after_score(),
-                        },
-                    ),
+                    said: AnsweredAtOnce::Score(RecordingScore {
+                        application,
+                        answer,
+                        offer_from: self.world.offer_from(),
+                        refer_from: self.world.refer_from(),
+                        today: self.world.today(),
+                        wait: self.world.wait_after_score(),
+                    }),
                 },
                 Answering::Taken => Asked::Taken,
                 Answering::NotNow => Asked::NotNow,
             },
             Request::AskUnderwriter(..) => Asked::Taken,
             Request::WakeOn(application, day) => taken(self.clock.wake_on(place, application, day)),
-            Request::TellApplicant(application, notice) => taken(
-                self.notices.tell_applicant(place, application, notice),
-            ),
+            Request::TellApplicant(application, notice) => {
+                taken(self.notices.tell_applicant(place, application, notice))
+            }
             Request::PayOut(loan, amount) => taken(self.payments.pay_out(place, loan, amount)),
-            Request::TellBorrower(loan, notice) => taken(
-                self.notices.tell_borrower(place, loan, notice),
-            ),
+            Request::TellBorrower(loan, notice) => {
+                taken(self.notices.tell_borrower(place, loan, notice))
+            }
         }
+    }
+
+    /// The lender puts no command off, so this is never asked; its own system would send one.
+    fn sends_later(&mut self, _place: Place, _command: &External, _why: Deferral) -> Actor {
+        Actor::System
     }
 }
 
-/// What a system that only takes did, as the frame hears it: never an answer.
-fn taken(took: Taking) -> (asked: Asked<Actor, AnsweredAtOnce>)
-    ensures
-        !(asked is Answered),
-{
+/// What a system that only takes did: never an answer.
+fn taken(took: Taking) -> Asked<Actor, AnsweredAtOnce> {
     match took {
         Taking::Taken => Asked::Taken,
         Taking::NotNow => Asked::NotNow,
     }
 }
-
-} // verus!

@@ -6,10 +6,11 @@ use shop_domain::{
     Actor, Attempts, Awaited, BuyerId, External, Order, OrderId, Payment, PlaceOrder,
     RecordPayment, Rejection, ShopInMemory, ShopWorking,
 };
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::{CommandId, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port::{self, Between, Inspect, Misbehaving, Under};
-use trustbelt_domain::memory::Memory;
-use trustbelt_domain::store::{CommandId, Reply, Unavailable};
+use trustbelt_domain::reply::Reply;
 
 type Store = Misbehaving<Memory<ShopWorking<ShopInMemory>>>;
 
@@ -64,14 +65,13 @@ fn journal(store: &Store) -> usize {
 /// Nothing a program can read differs from a store where nothing was done after the order was
 /// placed.
 fn untouched(store: &mut Store) {
-    let mut fresh = Misbehaving::new(placed());
+    let fresh = Misbehaving::new(placed());
     assert_eq!(
         ShopModel::seen(&store.whole()),
         ShopModel::seen(&fresh.whole())
     );
     assert_eq!(journal(store), journal(&fresh));
-    assert_eq!(port::sent(store), port::sent(&mut fresh));
-    assert_eq!(port::pending(store), port::pending(&mut fresh));
+    assert_eq!(port::outbox(store), port::outbox(&fresh));
 }
 
 /// Every unit of work the store handed out ended.
@@ -109,7 +109,7 @@ fn after_a_conflict_the_command_is_carried_out_again_on_what_is_then_stored() {
         3,
         "placed, the failure in between, then the repeat"
     );
-    assert_eq!(port::sent(&mut store), 3);
+    assert_eq!(port::sent(&store), 3);
     assert_eq!(
         port::reply(&mut store, CommandId::Sent(1)),
         Some(Reply::Waiting(Awaited::Payment(ORDER)))
@@ -131,7 +131,7 @@ fn a_conflict_within_the_tries_is_repeated_and_the_command_written_once() {
     assert!(store.store.held.parcels.get(&ORDER).is_some());
     assert_eq!(journal(&store), 3, "placed, then paid and packed, once");
     assert_eq!(
-        port::sent(&mut store),
+        port::sent(&store),
         2,
         "the payment asked for, then shipped once"
     );

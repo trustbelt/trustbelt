@@ -6,10 +6,11 @@ use lender_domain::context::{Actor, Awaited, External, LenderInMemory, LenderWor
 use lender_domain::facts::PanUse;
 use lender_domain::person::{Person, Register, RegisteredPerson};
 use lender_domain::value_objects::PersonId;
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::{CommandId, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port::{self, Between, Inspect, Misbehaving, Under};
-use trustbelt_domain::memory::Memory;
-use trustbelt_domain::store::{CommandId, Reply, Unavailable};
+use trustbelt_domain::reply::Reply;
 
 type Store = Misbehaving<Memory<LenderWorking<LenderInMemory>>>;
 

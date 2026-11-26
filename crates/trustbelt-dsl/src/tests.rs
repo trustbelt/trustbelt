@@ -945,7 +945,7 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "impl<R: ShopPort> ::trustbelt_domain::work::Over for ShopWorking<R>",
             "<R as ShopPort>::put_order(&mut port, key, aggregate);",
             "impl ShopPort for ShopInMemory",
-            "impl ::trustbelt_domain::memory::Whole for ShopWorking<ShopInMemory>",
+            "impl ::trustbelt_domain::work::Whole for ShopWorking<ShopInMemory>",
             // Each invariant is named, kept on its own, and refuses its own context, which every
             // aggregate of it keeps the invariant of its state in.
             "pub enum ShopInvariant { PaidOrdersArePacked }",
@@ -3309,7 +3309,7 @@ fn context_refuses_an_aggregate_alone_written_with_a_key_and_identifiers_written
             ),
         ),
         &[
-            "`identifiers` is not written: the frame names every command with its own `store::CommandId`",
+            "`identifiers` is not written: the identifier of a command is no rule of the domain",
             "Delete `identifiers: ..,`; `commands` follows `actors`, for example:\n    commands { external RecordPayment(id) on orders",
         ],
     );
@@ -6131,7 +6131,7 @@ fn scenario_writes_each_part_of_its_ending_in_the_lemma_it_belongs_to() {
     let events = "done.happened == seq![DomainEvent::Booking(BookingId::EVENT_BOOKING, BookingEvent::Collect(CollectEvent::Collected { member: MemberId::EVENT_MEMBER, price: Money::EVENT_PRICE })), DomainEvent::Till(TillId::EVENT_TILL, TillEvent::Take(TakeEvent::Taken { amount: Money::EVENT_AMOUNT })), DomainEvent::Book(BookEvent::Post(PostEvent::Posted { amount: Money::EVENT_POSTED }))]";
     let sent = "done.outbox == seq![Request::HandOver(BookingId::SENT_REQUEST)]";
     let later = "done.later == seq![(External::Settle(TillId::LATER_KEY, Settle { amount: Money::LATER_AMOUNT }), ::trustbelt_domain::policy::Deferral::HotAggregate)]";
-    let reply = "::trustbelt_domain::store::reply_to(done.context, example_of_collect::command()) == ::trustbelt_domain::store::Reply::<Rejection, Awaited>::Waiting(Awaited::Quote(BookingId::REPLY_KEY, Money::REPLY_PRICE))";
+    let reply = "::trustbelt_domain::reply::reply_to(done.context, example_of_collect::command()) == ::trustbelt_domain::reply::Reply::<Rejection, Awaited>::Waiting(Awaited::Quote(BookingId::REPLY_KEY, Money::REPLY_PRICE))";
     for (part, holds) in [
         ("then", then),
         ("events", events),

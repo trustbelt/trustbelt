@@ -4,7 +4,7 @@ use crate::given::{
     ACCOUNTANT, APPLICATION, APPLYING, ASK_KYC, OTHER, PERSON, SYSTEM, UNDERWRITER, applied, apply,
     borrower, everything, kept, registered,
 };
-use lender_controller::{Answer, Capital, KycSays, Message, Sender, Told, Verdict};
+use lender_application::controller::{Answer, Capital, KycSays, Message, Sender, Told, Verdict};
 use lender_domain::context::DomainEvent;
 use lender_domain::ledger::{AdjustEvent, Book, BookEvent};
 use lender_domain::value_objects::{Paise, StaffId, Total, Turnover};

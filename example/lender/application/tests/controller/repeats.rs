@@ -4,8 +4,8 @@ use crate::given::{
     ACCEPTING, APPLICATION, APPLYING, ASK_KYC, ASKED, KYC_DUE, OTHER, PAN, PERSON, REGISTERING,
     SYSTEM, applied, apply, borrower, borrowing, everything, register, registered, today, waiting,
 };
+use lender_application::controller::{Answer, KycSays, Message, Party, TRIES, Told, told};
 use lender_application::said::Registering;
-use lender_controller::{Answer, KycSays, Message, Party, TRIES, Told, told};
 use lender_domain::application::apply::Apply;
 use lender_domain::context::{Actor, External, Rejection};
 use lender_domain::facts::PanUse;
@@ -13,8 +13,10 @@ use lender_domain::person::Register;
 use lender_domain::value_objects::{
     ApplicationId, Day, Days, DigestHalf, Paise, PanDigest, PersonId,
 };
-use trustbelt_domain::application::send;
-use trustbelt_domain::store::{CommandId, Reply, Unavailable, execute};
+use trustbelt_application::application::send;
+use trustbelt_application::store::Place;
+use trustbelt_application::store::{CommandId, Unavailable, execute};
+use trustbelt_domain::reply::Reply;
 
 #[test]
 fn an_application_sent_again_on_another_day_gets_the_reply_it_got_and_nothing_is_written_twice() {
@@ -181,7 +183,7 @@ fn an_identifier_kept_for_answers_is_refused_from_an_actor() {
     };
     let outcome = send(
         &mut lender.lending.store,
-        CommandId::Answer(ASK_KYC),
+        CommandId::Answer(Place(ASK_KYC)),
         &Actor::System,
         &said,
         TRIES,

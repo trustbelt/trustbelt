@@ -11,6 +11,7 @@ categories = ["development-tools::testing"]
 publish = true
 
 [dependencies]
+trustbelt-application.workspace = true
 trustbelt-domain.workspace = true
 proptest = "=1.12.0"
 proptest-state-machine = "=0.9.0"

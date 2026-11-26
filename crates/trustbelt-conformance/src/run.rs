@@ -16,10 +16,12 @@ use core::ops::{Range, RangeInclusive};
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestError, TestRng, TestRunner};
 use proptest_state_machine::ReferenceStateMachine;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use trustbelt_domain::memory::Memory;
-use trustbelt_domain::store::{CommandId, Reply, Unavailable};
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::{CommandId, Outgoing, Place, Sent, Store, Unavailable};
+use trustbelt_domain::reply::Reply;
 use trustbelt_domain::work::Working;
 
 /// How a run is drawn: which seeds, how many sequences for each, and how long each is.
@@ -61,8 +63,8 @@ struct Did<R, W> {
     attempts: u32,
     /// How many units of work the store handed out and nothing ended, over the whole sequence.
     left_open: u32,
-    /// Which place was delivered.
-    delivered: Option<u64>,
+    /// What was delivered, written with `Debug`.
+    delivered: Option<String>,
     /// Why nothing was done.
     idle: Option<&'static str>,
 }
@@ -90,10 +92,10 @@ struct Holds<Seen, C, E, R, W> {
     aggregates: Seen,
     /// What was kept of each identifier used so far, in the order of first use.
     replies: Vec<Option<Kept<C, E, R, W>>>,
-    pending: Option<(u64, String)>,
     journal: Vec<String>,
-    outbox: Vec<String>,
-    later: Vec<String>,
+    /// Every entry of the outbox, each under the reference's place, written with `Debug`, and
+    /// whether it was delivered.
+    outbox: Vec<(Place, String, Sent)>,
 }
 
 /// How an operation uses its identifier.
@@ -130,7 +132,9 @@ enum Step<Actor, External> {
         conflicts: u8,
         between: Option<(Under, Call<Actor, External>, Side)>,
     },
-    Deliver,
+    /// The entry at this place, which the reference gave as one not delivered; none when every
+    /// entry was delivered.
+    Deliver(Option<Place>),
     DeliverBeyond(u8),
     AnswerBeyond {
         past: u8,
@@ -149,7 +153,7 @@ type KeptOf<M> = Kept<
     <M as Model>::Waiting,
 >;
 /// A delivered request's place, and its answers.
-type Delivered<M> = (u64, Vec<CallOf<M>>);
+type Delivered<M> = (Place, Vec<CallOf<M>>);
 type HoldsOf<M> = Holds<
     <M as Model>::Seen,
     <M as Model>::Actor,
@@ -167,9 +171,9 @@ struct Log<M: Model> {
     /// Every identifier used, with the call it was first used for.
     used: Vec<(Under, CallOf<M>)>,
     /// Every delivered request that has answers: its place and its answers.
-    answerable: Vec<(u64, Vec<CallOf<M>>)>,
+    answerable: Vec<(Place, Vec<CallOf<M>>)>,
     /// The place of every delivered request.
-    delivered: Vec<u64>,
+    delivered: Vec<Place>,
     /// The number of the next identifier an actor gives.
     next: u64,
 }
@@ -266,12 +270,13 @@ impl<M: Model> Log<M> {
             }
             Operation::Reserved { place, call } => Step::Execute {
                 doing: Doing::Reserved,
-                under: Under::Command(CommandId::Answer(u64::from(place))),
+                under: Under::Command(CommandId::Answer(Place(u64::from(place)))),
                 call,
                 conflicts: 0,
                 between: None,
             },
-            Operation::Deliver => Step::Deliver,
+            // The place is the reference's choice, read when the step is done (`case`).
+            Operation::Deliver => Step::Deliver(None),
             Operation::DeliverBeyond { past } => Step::DeliverBeyond(past),
             Operation::Answer {
                 pick,
@@ -315,12 +320,12 @@ impl<M: Model> Log<M> {
     }
 }
 
-/// Does a step to one store: gives what it did, and for a delivery the answers to what was
-/// delivered.
+/// Does a step to one store, its places already its own (`Places::here`): gives what it did, and
+/// for a delivery the answers to the request delivered.
 fn perform<M: Model, S>(
     store: &mut Misbehaving<S>,
     step: &StepOf<M>,
-) -> (DidOf<M>, Option<Delivered<M>>)
+) -> (DidOf<M>, Option<Vec<CallOf<M>>>)
 where
     S: Inspect<Whole = WholeOf<M>>,
     S::Working: Working<Context = M::Context>,
@@ -356,17 +361,23 @@ where
             did.attempts = store.attempts();
             did.between = store.calm();
         }
-        Step::Deliver => {
-            delivered = port::deliver_next(store, |request| M::answers(request));
-            did.delivered = delivered.as_ref().map(|(place, _)| *place);
-        }
-        Step::DeliverBeyond(past) => {
-            let place = port::sent(store) + u64::from(past);
+        Step::Deliver(Some(place)) => {
+            if let Some(outgoing) = store.entry(place) {
+                did.delivered = Some(format!("{outgoing:?}"));
+                delivered = Some(match outgoing {
+                    Outgoing::Request(request) => M::answers(&request),
+                    Outgoing::Later(..) => Vec::new(),
+                });
+            }
             port::deliver(store, place);
-            did.delivered = Some(place);
+        }
+        Step::Deliver(None) => did.idle = Some("every entry was delivered"),
+        Step::DeliverBeyond(past) => {
+            let place = port::beyond(store, past);
+            port::deliver(store, place);
         }
         Step::AnswerBeyond { past, call } => {
-            let place = port::sent(store) + u64::from(past);
+            let place = port::beyond(store, past);
             did.answer = Some(port::answer_at(
                 store,
                 place,
@@ -384,6 +395,96 @@ where
     (did, delivered)
 }
 
+/// The places of the store under test matched to the reference's, commit by commit: each store
+/// gives its own places, and the entries one command wrote are matched by what they hold.
+struct Places {
+    /// The reference's place of each entry, and the store under test's place of the same entry.
+    tested: BTreeMap<Place, Place>,
+}
+
+impl Places {
+    fn new() -> Self {
+        Places {
+            tested: BTreeMap::new(),
+        }
+    }
+
+    /// The store under test's place of the entry at a reference's place; a place the reference
+    /// gave no entry stays as it is.
+    fn here(&self, place: Place) -> Place {
+        self.tested.get(&place).copied().unwrap_or(place)
+    }
+
+    /// The reference's place of the entry at a place of the store under test.
+    fn there(&self, place: Place) -> Option<Place> {
+        self.tested
+            .iter()
+            .find(|(_, tested)| **tested == place)
+            .map(|(reference, _)| *reference)
+    }
+
+    /// The step with each reference's place made the store under test's.
+    fn localize<M: Model>(&self, step: &StepOf<M>) -> StepOf<M> {
+        let under = |under: Under| match under {
+            Under::Answer(place) => Under::Answer(self.here(place)),
+            Under::Command(id) => Under::Command(id),
+        };
+        match *step {
+            Step::Execute {
+                doing,
+                under: own,
+                call,
+                conflicts,
+                between,
+            } => Step::Execute {
+                doing,
+                under: under(own),
+                call,
+                conflicts,
+                between: between.map(|(other, call, side)| (under(other), call, side)),
+            },
+            Step::Deliver(place) => Step::Deliver(place.map(|place| self.here(place))),
+            Step::DeliverBeyond(_) | Step::AnswerBeyond { past: _, call: _ } | Step::Idle(_) => {
+                *step
+            }
+        }
+    }
+
+    /// Matches the entries both stores wrote since the last match, by what they hold: fails when
+    /// they did not write the same.
+    fn matched<M: Model, S, T>(&mut self, reference: &S, tested: &T) -> Result<(), String>
+    where
+        S: Inspect,
+        T: Inspect,
+        S::Working: Working<Context = M::Context>,
+        T::Working: Working<Context = M::Context>,
+    {
+        let mut new: BTreeMap<String, (Vec<Place>, Vec<Place>)> = BTreeMap::new();
+        for (place, written, _) in port::outbox(reference) {
+            if !self.tested.contains_key(&place) {
+                new.entry(written).or_default().0.push(place);
+            }
+        }
+        for (place, written, _) in port::outbox(tested) {
+            if self.there(place).is_none() {
+                new.entry(written).or_default().1.push(place);
+            }
+        }
+        for (written, (theirs, ours)) in new {
+            if theirs.len() != ours.len() {
+                return Err(format!(
+                    "the outboxes differ: the reference wrote {} entries {written}, the store \
+                     under test {}",
+                    theirs.len(),
+                    ours.len()
+                ));
+            }
+            self.tested.extend(theirs.into_iter().zip(ours));
+        }
+        Ok(())
+    }
+}
+
 /// What a store kept of a command, as the run compares it.
 fn kept<M: Model, S>(store: &mut S, id: CommandId) -> Option<KeptOf<M>>
 where
@@ -393,27 +494,57 @@ where
     port::replied(store, id).map(|receipt| (receipt.actor, receipt.routed, receipt.reply))
 }
 
-/// Reads everything a program can read of a store.
-fn read<M: Model, S>(store: &mut S, used: &[(Under, CallOf<M>)]) -> HoldsOf<M>
+/// Reads everything a program can read of a store; `there` gives the reference's place of each
+/// of its places, and `here` the store's place of each of the reference's.
+fn read<M: Model, S>(
+    store: &mut S,
+    used: &[(Under, CallOf<M>)],
+    here: &dyn Fn(Place) -> Place,
+    there: &dyn Fn(Place) -> Option<Place>,
+) -> Result<HoldsOf<M>, String>
 where
     S: Inspect<Whole = WholeOf<M>>,
     S::Working: Working<Context = M::Context>,
 {
     let mut journal = Vec::new();
     store.journal(&mut |happened| journal.push(format!("{happened:?}")));
-    let mut later = Vec::new();
-    store.later(&mut |put_off| later.push(format!("{put_off:?}")));
-    Holds {
+    let mut outbox = Vec::new();
+    for (place, written, sent) in port::outbox(store) {
+        let Some(reference) = there(place) else {
+            return Err(format!(
+                "the entry {written} at {place:?} matches none of the reference's"
+            ));
+        };
+        outbox.push((reference, written, sent));
+    }
+    outbox.sort_by_key(|(place, _, _)| *place);
+    let local = |id: CommandId| match id {
+        CommandId::Answer(place) => CommandId::Answer(here(place)),
+        CommandId::Later(place) => CommandId::Later(here(place)),
+        CommandId::Sent(_) => id,
+    };
+    // Whatever the store gives as one not delivered must be so.
+    if let Some(place) = store.undelivered() {
+        let waiting = outbox
+            .iter()
+            .any(|(reference, _, sent)| here(*reference) == place && *sent == Sent::Waiting);
+        if !waiting {
+            return Err(format!(
+                "`undelivered` gave {place:?}, which holds no entry waiting to be delivered"
+            ));
+        }
+    } else if outbox.iter().any(|(_, _, sent)| *sent == Sent::Waiting) {
+        return Err("`undelivered` gave none, and an entry waits to be delivered".to_owned());
+    }
+    Ok(Holds {
         aggregates: M::seen(&store.whole()),
         replies: used
             .iter()
-            .map(|(under, _)| kept::<M, S>(store, under.id()))
+            .map(|(under, _)| kept::<M, S>(store, local(under.id())))
             .collect(),
-        pending: port::pending(store),
         journal,
-        outbox: port::outbox(store),
-        later,
-    }
+        outbox,
+    })
 }
 
 /// Fails when a reading of the store under test differs from the reference's.
@@ -445,14 +576,16 @@ fn same<M: Model>(
         &did.left_open,
         &other_did.left_open,
     )?;
-    compare("the places delivered", &did.delivered, &other_did.delivered)?;
+    compare(
+        "the entries delivered",
+        &did.delivered,
+        &other_did.delivered,
+    )?;
     compare("why nothing was done", &did.idle, &other_did.idle)?;
     compare("the aggregates", &holds.aggregates, &other_holds.aggregates)?;
     compare("the replies", &holds.replies, &other_holds.replies)?;
-    compare("the requests pending", &holds.pending, &other_holds.pending)?;
     compare("the journals", &holds.journal, &other_holds.journal)?;
-    compare("the outboxes", &holds.outbox, &other_holds.outbox)?;
-    compare("the commands put off", &holds.later, &other_holds.later)
+    compare("the outboxes", &holds.outbox, &other_holds.outbox)
 }
 
 /// Fails unless `holds`, with `why`.
@@ -497,7 +630,7 @@ fn oracle<M: Model>(
                 format!("an answer to a place past the outbox was answered {outcome:?}")
             });
         }
-        Step::Deliver | Step::DeliverBeyond(_) | Step::Idle(_) => return Ok(()),
+        Step::Deliver(_) | Step::DeliverBeyond(_) | Step::Idle(_) => return Ok(()),
     };
     if let Under::Command(CommandId::Answer(_)) = under {
         return expect(
@@ -514,7 +647,7 @@ fn oracle<M: Model>(
         if doing == Doing::Answer {
             expect(answers == Some(true), || {
                 format!(
-                    "the model's answer {call:?} to the request at {place} does not answer it: \
+                    "the model's answer {call:?} to the request at {place:?} does not answer it: \
                      `Model::answers` gives only commands its `answered by` names"
                 )
             })?;
@@ -524,7 +657,7 @@ fn oracle<M: Model>(
                 outcome == Err(Unavailable::NotAnAnswer) && after == before,
                 || {
                     format!(
-                        "a command that does not answer the request at {place} was answered \
+                        "a command that does not answer the request at {place:?} was answered \
                          {outcome:?}, and what was kept went from {before:?} to {after:?}"
                     )
                 },
@@ -575,6 +708,8 @@ fn oracle<M: Model>(
                  {outcome:?}"
             )
         }),
+        // An answer the domain rejected, or decided as nothing, is told and not kept.
+        None if matches!(under, Under::Answer(_)) && outcome.is_ok() => Ok(()),
         None => expect(
             outcome == Err(Unavailable::Untrue) || outcome == Err(Unavailable::Conflict),
             || format!("nothing was kept of the command and it was answered {outcome:?}"),
@@ -690,7 +825,7 @@ fn learn<M: Model>(
                 }
             }
         }
-        Step::Deliver => {
+        Step::Deliver(_) => {
             if let Some((place, answers)) = delivered {
                 coverage.saw(DELIVERED);
                 log.delivered.push(place);
@@ -731,7 +866,7 @@ where
             conflicts: _,
             between: _,
         }
-        | Step::Deliver
+        | Step::Deliver(_)
         | Step::DeliverBeyond(_)
         | Step::AnswerBeyond { past: _, call: _ }
         | Step::Idle(_) => None,
@@ -748,7 +883,7 @@ fn touched<M: Model>(step: &StepOf<M>) -> Option<CommandId> {
             conflicts: _,
             between: _,
         } => Some(under.id()),
-        Step::Deliver
+        Step::Deliver(_)
         | Step::DeliverBeyond(_)
         | Step::AnswerBeyond { past: _, call: _ }
         | Step::Idle(_) => None,
@@ -769,30 +904,60 @@ where
     let mut reference = Misbehaving::new(M::reference());
     let mut tested = Misbehaving::new(under_test());
     let mut log = Log::<M>::new();
-    same::<M>(
-        &(Did::nothing(), read::<M, _>(&mut reference, &log.used)),
-        &(Did::nothing(), read::<M, _>(&mut tested, &log.used)),
+    let mut places = Places::new();
+    let same_place = |place: Place| place;
+    let known = |place: Place| Some(place);
+    places.matched::<M, _, _>(&reference, &tested)?;
+    let first = read::<M, _>(&mut reference, &log.used, &same_place, &known)
+        .map_err(|wrong| format!("before any operation, the reference: {wrong}"))?;
+    let other = read::<M, _>(
+        &mut tested,
+        &log.used,
+        &|place| places.here(place),
+        &|place| places.there(place),
     )
-    .map_err(|difference| format!("before any operation: {difference}"))?;
+    .map_err(|wrong| format!("before any operation: {wrong}"))?;
+    same::<M>(&(Did::nothing(), first), &(Did::nothing(), other))
+        .map_err(|difference| format!("before any operation: {difference}"))?;
     for (index, operation) in operations.iter().enumerate() {
         if let Some(seen) = seen {
             seen.fetch_add(1, Ordering::SeqCst);
         }
-        let step = log.resolve(operation);
+        let mut step = log.resolve(operation);
+        if let Step::Deliver(_) = step {
+            step = Step::Deliver(reference.undelivered());
+        }
         let id = touched::<M>(&step);
         let before = id.and_then(|id| kept::<M, _>(&mut reference, id));
         let answers = answering::<M, _>(&mut reference, &step);
         let (did, delivered) = perform::<M, _>(&mut reference, &step);
-        let (other_did, _) = perform::<M, _>(&mut tested, &step);
+        let (other_did, _) = perform::<M, _>(&mut tested, &places.localize::<M>(&step));
         let after = id.and_then(|id| kept::<M, _>(&mut reference, id));
         oracle::<M>(&step, answers, before, after, &did).map_err(|wrong| {
             format!("at operation {index}, {step:?}: the reference broke the contract: {wrong}")
         })?;
+        let delivered = match (step, delivered) {
+            (Step::Deliver(Some(place)), Some(answers)) => Some((place, answers)),
+            _ => None,
+        };
         learn(&mut log, coverage, &step, &did, delivered, &after);
-        let expected = (did, read::<M, _>(&mut reference, &log.used));
-        let actual = (other_did, read::<M, _>(&mut tested, &log.used));
-        same::<M>(&expected, &actual)
-            .map_err(|difference| format!("at operation {index}, {step:?}: {difference}"))?;
+        let at = |wrong: String| format!("at operation {index}, {step:?}: {wrong}");
+        places.matched::<M, _, _>(&reference, &tested).map_err(at)?;
+        let expected = (
+            did,
+            read::<M, _>(&mut reference, &log.used, &same_place, &known).map_err(at)?,
+        );
+        let actual = (
+            other_did,
+            read::<M, _>(
+                &mut tested,
+                &log.used,
+                &|place| places.here(place),
+                &|place| places.there(place),
+            )
+            .map_err(at)?,
+        );
+        same::<M>(&expected, &actual).map_err(at)?;
     }
     Ok(())
 }
@@ -809,8 +974,10 @@ fn seeded(seed: u64) -> [u8; 32] {
 /// `answer` answered and what the command carried out in between was answered, how many writes
 /// and attempts it asked for, how many units of work were left open, which place was delivered,
 /// every aggregate the store holds, as it gives them whole for the run (`Inspect::whole`), what was
-/// kept of every identifier used so far (the actor, the command and the reply), the request
-/// `pending` gives, the journal, the outbox and the commands put off.
+/// kept of every identifier used so far (the actor, the command and the reply), the journal, and
+/// the outbox: each entry under the place the reference gave it, matched commit by commit by what
+/// it holds, since each store gives its own places, and whether it was delivered; and that what
+/// `undelivered` gives waits to be delivered.
 ///
 /// It also holds the reference to what the contract makes of each answer (`oracle`): an
 /// identifier reserved for answers is refused, a reply kept under the identifier is given to the

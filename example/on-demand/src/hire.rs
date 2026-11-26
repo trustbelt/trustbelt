@@ -25,9 +25,10 @@ use grammar_domain::{
 use proptest::prelude::Just;
 use proptest::prop_oneof;
 use proptest::strategy::{BoxedStrategy, Strategy};
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::Tries;
 use trustbelt_conformance::model::{Call, Model, Unreachable};
-use trustbelt_domain::memory::{Memory, Whole};
-use trustbelt_domain::store::Tries;
+use trustbelt_domain::work::Whole;
 
 use crate::{OnDemand, Rows};
 

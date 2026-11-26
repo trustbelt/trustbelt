@@ -3,10 +3,10 @@
 
 use grammar_domain::{Actor, Card, CardUse, External, Join, MemberId};
 use on_demand::hire::{Asked, HireModel, reference, store};
+use trustbelt_application::store::{CommandId, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port;
 use trustbelt_conformance::run::{Settings, run};
-use trustbelt_domain::store::{CommandId, Unavailable};
 
 fn joining(number: u64, card: u64, card_use: CardUse) -> External {
     External::Join(

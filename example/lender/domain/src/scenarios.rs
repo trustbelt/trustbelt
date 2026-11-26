@@ -178,11 +178,12 @@ scenario! {
 }
 
 scenario! {
-    /// The KYC provider did not answer by day 107: the clock's wake-up on day 108 ends the
-    /// application, which keeps who applied and what they asked, and the applicant is told.
+    /// The KYC provider did not answer before day 107: the clock's wake-up on that day, the due
+    /// day, ends the application, which keeps who applied and what they asked, and the applicant
+    /// is told.
     an_application_the_kyc_provider_did_not_answer_expires {
         given:   after applying_asks_the_kyc_provider,
-        when:    System sends Expire(ApplicationId(10)) { today: Day(108) },
+        when:    System sends Expire(ApplicationId(10)) { today: Day(107) },
         then:    Lender { applications: { ApplicationId(10) => Application::Expired { applicant: PersonId(1), asked: Paise(5000000) } } },
         events:  [Application(ApplicationId(10)): Expire::Expired],
         outside: [TellApplicant(ApplicationId(10), Notice::ApplicationExpired)],
@@ -438,10 +439,11 @@ scenario! {
 }
 
 scenario! {
-    /// An offer not accepted by its due day expires on the next, and the applicant is told.
-    an_offer_past_its_day_expires {
+    /// An offer still open on its due day expires when the clock wakes it that day, and the
+    /// applicant is told.
+    an_offer_on_its_due_day_expires {
         given:   after a_good_score_makes_an_offer,
-        when:    System sends Expire(ApplicationId(10)) { today: Day(110) },
+        when:    System sends Expire(ApplicationId(10)) { today: Day(109) },
         then:    Lender { applications: { ApplicationId(10) => Application::Expired { applicant: PersonId(1), asked: Paise(5000000) } } },
         events:  [Application(ApplicationId(10)): Expire::Expired],
         outside: [TellApplicant(ApplicationId(10), Notice::ApplicationExpired)],

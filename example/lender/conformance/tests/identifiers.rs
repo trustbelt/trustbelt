@@ -11,10 +11,11 @@ use lender_domain::context::{
 use lender_domain::facts::{Kyc, PanUse};
 use lender_domain::person::Register;
 use lender_domain::value_objects::{ApplicationId, Day, Notice, PersonId};
+use trustbelt_application::memory::Memory;
+use trustbelt_application::store::{CommandId, Outgoing, Place, Store as _, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port::{self, Inspect};
-use trustbelt_domain::memory::Memory;
-use trustbelt_domain::store::{CommandId, Reply, Unavailable};
+use trustbelt_domain::reply::Reply;
 
 type Store = Memory<LenderWorking<LenderInMemory>>;
 
@@ -22,7 +23,7 @@ type Outcome = Result<Reply<Rejection, Awaited>, Unavailable>;
 
 /// The place of the request to the KYC provider that applying sends out: it tells the applicant
 /// first, then asks the provider.
-const ASK_KYC: u64 = 1;
+const ASK_KYC: Place = Place(1);
 
 /// An identifier an actor made as a UUID: all 128 bits are its own.
 const SENT: CommandId = CommandId::Sent(0x0192_5f3a_7c1e_7a4b_9d2e_51c8_03f6_a7b1);
@@ -57,7 +58,7 @@ fn send(store: &mut Store, id: CommandId, actor: Actor, routed: External) -> Out
     port::send(store, id, &actor, &routed, LenderModel::TRIES)
 }
 
-fn answer(store: &mut Store, place: u64, routed: External) -> Outcome {
+fn answer(store: &mut Store, place: Place, routed: External) -> Outcome {
     port::answer_at(store, place, &Actor::System, &routed, LenderModel::TRIES)
 }
 
@@ -78,8 +79,8 @@ fn applied() -> Store {
     );
     assert!(applied.is_ok(), "applying was answered {applied:?}");
     assert_eq!(
-        port::outbox(&mut store)[ASK_KYC as usize],
-        format!("{:?}", Request::AskKyc(APPLICATION))
+        store.entry(ASK_KYC),
+        Some(Outgoing::Request(Request::AskKyc(APPLICATION)))
     );
     port::deliver(&mut store, ASK_KYC);
     store
@@ -168,7 +169,7 @@ fn identifiers_that_differ_only_in_their_first_64_bits_are_two_commands() {
 #[test]
 fn a_sent_identifier_with_the_number_of_a_place_is_not_the_answer_there() {
     let mut store = applied();
-    let sent = CommandId::Sent(u128::from(ASK_KYC));
+    let sent = CommandId::Sent(u128::from(ASK_KYC.0));
     assert_eq!(
         send(&mut store, sent, Actor::System, register(1, 5)),
         Ok(Reply::Done)
@@ -181,10 +182,10 @@ fn a_sent_identifier_with_the_number_of_a_place_is_not_the_answer_there() {
 }
 
 #[test]
-fn delivering_a_place_past_the_end_of_the_outbox_changes_nothing() {
+fn delivering_a_place_the_store_gave_no_entry_changes_nothing() {
     let mut store = reference();
-    port::deliver(&mut store, 0);
-    port::deliver(&mut store, u64::MAX);
+    port::deliver(&mut store, Place(0));
+    port::deliver(&mut store, Place(u64::MAX));
     let applied = send(
         &mut store,
         SENT,
@@ -193,8 +194,8 @@ fn delivering_a_place_past_the_end_of_the_outbox_changes_nothing() {
     );
     assert!(applied.is_ok(), "applying was answered {applied:?}");
     assert_eq!(
-        port::pending(&mut store).map(|(place, _)| place),
-        Some(0),
+        store.undelivered(),
+        Some(Place(0)),
         "the first request is not born delivered"
     );
 }
@@ -235,14 +236,14 @@ fn an_answer_is_carried_out_through_answer_and_a_second_delivery_gets_the_first_
     let first = answer(&mut store, ASK_KYC, kyc(Kyc::Verified));
     assert!(matches!(first, Ok(Reply::Waiting(_))), "{first:?}");
     let happened = journal(&store);
-    let sent = port::sent(&mut store);
+    let sent = port::sent(&store);
     let again = answer(&mut store, ASK_KYC, kyc(Kyc::Verified));
     assert_eq!(
         again, first,
         "the same answer delivered twice gets the first reply"
     );
     assert_eq!(journal(&store), happened, "and is carried out once");
-    assert_eq!(port::sent(&mut store), sent);
+    assert_eq!(port::sent(&store), sent);
     let kept = port::replied(&mut store, CommandId::Answer(ASK_KYC)).unwrap();
     assert_eq!(kept.routed, kyc(Kyc::Verified));
 }
@@ -263,20 +264,20 @@ fn another_answer_to_a_request_already_answered_is_taken() {
 fn a_command_that_does_not_answer_the_request_at_a_place_is_refused() {
     let mut store = applied();
     assert_eq!(
-        port::outbox(&mut store)[0],
-        format!(
-            "{:?}",
-            Request::TellApplicant(APPLICATION, Notice::ApplicationReceived)
-        )
+        store.entry(Place(0)),
+        Some(Outgoing::Request(Request::TellApplicant(
+            APPLICATION,
+            Notice::ApplicationReceived
+        )))
     );
     let happened = journal(&store);
     assert_eq!(
-        answer(&mut store, 0, kyc(Kyc::Verified)),
+        answer(&mut store, Place(0), kyc(Kyc::Verified)),
         Err(Unavailable::NotAnAnswer)
     );
     assert_eq!(journal(&store), happened, "nothing happened");
     assert_eq!(
-        port::replied(&mut store, CommandId::Answer(0)).map(|kept| kept.reply),
+        port::replied(&mut store, CommandId::Answer(Place(0))).map(|kept| kept.reply),
         None,
         "and nothing was kept under the answer's identifier"
     );
@@ -287,7 +288,7 @@ fn a_command_that_does_not_answer_the_request_at_a_place_is_refused() {
 #[test]
 fn an_answer_to_a_place_that_holds_no_request_is_refused() {
     let mut store = applied();
-    let past = port::sent(&mut store);
+    let past = port::beyond(&store, 0);
     assert_eq!(
         answer(&mut store, past, kyc(Kyc::Verified)),
         Err(Unavailable::NoRequest)
