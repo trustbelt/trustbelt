@@ -4131,6 +4131,74 @@ fn only_arm(name: &Ident) -> TokenStream {
     }
 }
 
+/// The most arms of an obligation over every command that one of its lemmas proves (`pieces`).
+const PIECE: usize = 12;
+
+/// The commands of a context in pieces, by their indices: the commands of one table together, in
+/// the order of `commands`, at most `PIECE` in a piece; each with a name of its own, the table's,
+/// and a number after it where the table has more commands than a piece holds.
+///
+/// An obligation over every command (`Chained::step_keeps_steady`, `Sound::command_keeps_sound`,
+/// ..) is proved one piece at a time: a lemma for each piece, whose arms call the lemma of each
+/// command, and the obligation an arm for each piece. One query that holds an arm for every
+/// command grew past the solver's limit at 120 commands; a piece holds the same arms whatever the
+/// size of the context.
+fn pieces(tables: &[&Ident]) -> Vec<(String, Vec<usize>)> {
+    let mut by_table: Vec<(&Ident, Vec<usize>)> = Vec::new();
+    for (index, table) in tables.iter().enumerate() {
+        match by_table.iter_mut().find(|(seen, _)| seen == table) {
+            Some((_, indices)) => indices.push(index),
+            None => by_table.push((table, vec![index])),
+        }
+    }
+    let mut out = Vec::new();
+    for (table, indices) in by_table {
+        let chunks: Vec<&[usize]> = indices.chunks(PIECE).collect();
+        for (at, chunk) in chunks.iter().enumerate() {
+            let name = if chunks.len() == 1 {
+                table.to_string()
+            } else {
+                format!("{table}_{}", at + 1)
+            };
+            out.push((name, chunk.to_vec()));
+        }
+    }
+    out
+}
+
+/// An obligation over every command, proved a piece at a time (`pieces`): for each piece, the
+/// lemma `lemma(piece name)` that `written` writes from the condition that the scrutinee is one of
+/// the piece's commands and the piece's arms, each a pattern and what is proved under it (an `if
+/// let` for each, since a `match` of a piece would need an arm for every other command), and the
+/// obligation's arm that calls it, `call` of the lemma, under the patterns of the piece's commands
+/// joined with `|`.
+fn in_pieces(
+    pieces: &[(String, Vec<usize>)],
+    bare: &[TokenStream],
+    arms: &[(TokenStream, TokenStream)],
+    scrutinee: &TokenStream,
+    lemma: impl Fn(&str) -> Ident,
+    written: impl Fn(&Ident, &TokenStream, &TokenStream) -> TokenStream,
+    call: impl Fn(&Ident) -> TokenStream,
+) -> (Vec<TokenStream>, Vec<TokenStream>) {
+    let mut lemmas = Vec::new();
+    let mut top = Vec::new();
+    for (piece, indices) in pieces {
+        let name = lemma(piece);
+        let patterns: Vec<&TokenStream> = indices.iter().map(|i| &bare[*i]).collect();
+        let piece_arms = indices.iter().map(|i| {
+            let (pattern, proved) = &arms[*i];
+            quote! { if let #pattern = #scrutinee { #proved } }
+        });
+        let within = quote! { #((#scrutinee matches #patterns))||* };
+        let body = quote! { #(#piece_arms)* };
+        lemmas.push(written(&name, &within, &body));
+        let called = call(&name);
+        top.push(quote! { #(#patterns)|* => { #called } });
+    }
+    (lemmas, top)
+}
+
 /// `Working::apply` for one command, a function of the working set of its own, so that Verus proves
 /// the code of each command alone: the function, and the arm of `apply` that calls it.
 fn apply_one(
@@ -6734,10 +6802,9 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
     let as_context = quote! { <#name as #frame::BoundedContext> };
     let implies = crate::formula::implies();
     let mut chained_lemmas = Vec::new();
-    let mut steady_arms = Vec::new();
-    let mut happened_arms = Vec::new();
-    let mut weigh_arms = Vec::new();
-    let mut asked_arms = Vec::new();
+    // Each command's pattern and what each obligation proves under it, cut in pieces below.
+    let (mut steady_by, mut happened_by, mut weigh_by, mut asked_by) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (routed, pattern, parameters, arguments, of_step) in &routes {
         let command_name = &routed.name;
         let snaked = snake(command_name);
@@ -6867,16 +6934,158 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 #(#rows)*
             }
         });
-        steady_arms.push(quote! { #pattern => { self.#steady_lemma(#arguments); } });
-        happened_arms.push(quote! { #pattern => { self.#happened_lemma(#arguments); } });
-        weigh_arms.push(quote! { #pattern => { self.#weigh_lemma(#arguments, index); } });
-        asked_arms.push(quote! { #pattern => { self.#asked_lemma(#arguments, at); } });
+        steady_by.push((pattern.clone(), quote! { self.#steady_lemma(#arguments); }));
+        happened_by.push((pattern.clone(), quote! { self.#happened_lemma(#arguments); }));
+        weigh_by.push((pattern.clone(), quote! { self.#weigh_lemma(#arguments, index); }));
+        asked_by.push((pattern.clone(), quote! { self.#asked_lemma(#arguments, at); }));
     }
     // What each obligation over every command reads, which its arms take from the lemma of each
     // command as it is: hidden in it, so that Verus does not read the step of every command in
     // each arm. (Hiding more, the reaction and the weight too, was measured to cost more than it
     // saves.)
     let hidden = quote! { hide(#as_context::step); };
+    // Each obligation a piece of commands at a time (`pieces`), each piece's lemma with `step`
+    // hidden as the obligation was.
+    let (mut steady_arms, mut happened_arms, mut weigh_arms, mut asked_arms) = {
+        let tables: Vec<&Ident> = routes.iter().map(|route| &route.0.table).collect();
+        let bare: Vec<TokenStream> = routes
+            .iter()
+            .map(|route| {
+                let command_name = &route.0.name;
+                match route.0.kind {
+                    Kind::External => {
+                        quote! { #frame::Routed::External(External::#command_name(..)) }
+                    }
+                    Kind::Internal => {
+                        quote! { #frame::Routed::Internal(Internal::#command_name(..)) }
+                    }
+                }
+            })
+            .collect();
+        let pieces = pieces(&tables);
+        let the_routed = crate::fields::own("routed");
+        let scrutinee = quote! { #the_routed };
+        let step = quote! { #as_context::step(self, #the_routed) };
+        let named = |what: &'static str| {
+            move |piece: &str| Ident::new(&format!("lemma_{what}_{piece}"), Span::call_site())
+        };
+        let (lemmas, top) = in_pieces(
+            &pieces,
+            &bare,
+            &steady_by,
+            &scrutinee,
+            named("steady_in"),
+            |lemma, within, body| {
+                quote! {
+                    /// `Chained::step_keeps_steady` for a piece of the commands.
+                    proof fn #lemma(self, #the_routed: #frame::Routed<External, Internal>)
+                        requires
+                            #as_context::steady(&self),
+                            #frame::true_of(self, #the_routed),
+                            #within,
+                        ensures
+                            #step matches Ok(#the_done) #implies #as_context::steady(&#the_done.0),
+                    {
+                        #hidden
+                        #body
+                    }
+                }
+            },
+            |lemma| quote! { self.#lemma(#the_routed); },
+        );
+        chained_lemmas.extend(lemmas);
+        let steady_arms = top;
+        let (lemmas, top) = in_pieces(
+            &pieces,
+            &bare,
+            &happened_by,
+            &scrutinee,
+            named("happened_in"),
+            |lemma, within, body| {
+                quote! {
+                    /// `Chained::step_is_what_happened` for a piece of the commands.
+                    proof fn #lemma(self, #the_routed: #frame::Routed<External, Internal>)
+                        requires
+                            #within,
+                        ensures
+                            #step matches Ok(#the_done) #implies #the_done.0 == match #the_done.1 {
+                                Some(#the_happened) => #as_context::applied(self, #the_happened),
+                                None => self,
+                            },
+                    {
+                        #hidden
+                        #body
+                    }
+                }
+            },
+            |lemma| quote! { self.#lemma(#the_routed); },
+        );
+        chained_lemmas.extend(lemmas);
+        let happened_arms = top;
+        let (lemmas, top) = in_pieces(
+            &pieces,
+            &bare,
+            &weigh_by,
+            &scrutinee,
+            named("lighter_in"),
+            |lemma, within, body| {
+                quote! {
+                    /// `Chained::issued_commands_weigh_less` for a piece of the commands.
+                    proof fn #lemma(self, #the_routed: #frame::Routed<External, Internal>, index: ::vstd::prelude::int)
+                        requires
+                            #step is Ok,
+                            #step->Ok_0.1 is Some,
+                            0 <= index < #as_context::reaction(#step->Ok_0.1->Some_0).len(),
+                            #within,
+                        ensures
+                            #frame::lighter::<#name>(
+                                #as_context::reaction(#step->Ok_0.1->Some_0)[index],
+                                #as_context::weight(#the_routed),
+                            ),
+                    {
+                        #hidden
+                        #body
+                    }
+                }
+            },
+            |lemma| quote! { self.#lemma(#the_routed, index); },
+        );
+        chained_lemmas.extend(lemmas);
+        let weigh_arms = top;
+        let (lemmas, top) = in_pieces(
+            &pieces,
+            &bare,
+            &asked_by,
+            &scrutinee,
+            named("asked_in"),
+            |lemma, within, body| {
+                let asked = quote! {
+                    #as_context::asked_for(&#step->Ok_0.0, #step->Ok_0.1->Some_0)[at]
+                };
+                quote! {
+                    /// `Chained::waiting_is_asked_for` for a piece of the commands.
+                    proof fn #lemma(self, #the_routed: #frame::Routed<External, Internal>, at: ::vstd::prelude::int)
+                        requires
+                            #step is Ok,
+                            #step->Ok_0.1 is Some,
+                            0 <= at < #as_context::asked_for(&#step->Ok_0.0, #step->Ok_0.1->Some_0).len(),
+                            #within,
+                        ensures
+                            #frame::sends::<#name>(#as_context::reaction(#step->Ok_0.1->Some_0), #asked)
+                                || (#as_context::asked_for(&self, #step->Ok_0.1->Some_0).contains(#asked)
+                                    && !(#the_routed matches #frame::Routed::<External, Internal>::External(#the_sent)
+                                        && #as_context::answers(#asked, #the_sent))),
+                    {
+                        #hidden
+                        #body
+                    }
+                }
+            },
+            |lemma| quote! { self.#lemma(#the_routed, at); },
+        );
+        chained_lemmas.extend(lemmas);
+        (steady_arms, happened_arms, weigh_arms, top)
+    };
     // The unit `Internal` of a context that routes no internal command, which `step` rejects: said
     // by a lemma of its own, which reads `step`, since each obligation over every command hides it.
     if no_internal {
@@ -7074,9 +7283,10 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
             }
             None => quote_spanned! {lemma.span()=> self.#lemma(#arguments); },
         };
-        keeps.push(quote_spanned! {lemma.span()=>
-            External::#command_name(#arguments) => { #call }
-        });
+        keeps.push((
+            quote_spanned! {lemma.span()=> External::#command_name(#arguments) },
+            call,
+        ));
         // The example starts from a context its history reaches from the initial one, which the
         // scenario proves from the endings of the scenarios before it; a context reached is sound
         // by the frame's theorem. The parser reads `shown by` in the row of every external
@@ -7125,10 +7335,95 @@ pub fn expand(context: BoundedContext) -> syn::Result<TokenStream> {
                 #scenario();
             }
         });
-        carried_proofs.push(quote_spanned! {scenario.span()=>
-            ExternalKind::#command_name => { #name::#carried_lemma(); }
-        });
+        carried_proofs.push((
+            quote_spanned! {scenario.span()=> ExternalKind::#command_name },
+            quote_spanned! {scenario.span()=> #name::#carried_lemma(); },
+        ));
     }
+    // `command_keeps_sound` and `example_is_carried` a piece of the external commands at a time
+    // (`pieces`), as the obligations of `Chained`.
+    let (keeps, carried_proofs) = {
+        let tables: Vec<&Ident> = externals.iter().map(|routed| &routed.table).collect();
+        let pieces = pieces(&tables);
+        let the_routed = crate::fields::own("routed");
+        let the_done = crate::fields::own("done");
+        let the_reached = crate::fields::own("context");
+        let frame = quote! { ::trustbelt_domain::context };
+        let as_context = quote! { <#name as #frame::BoundedContext> };
+        let bare: Vec<TokenStream> = externals
+            .iter()
+            .map(|routed| {
+                let command_name = &routed.name;
+                quote! { External::#command_name(..) }
+            })
+            .collect();
+        let (lemmas, keeps) = in_pieces(
+            &pieces,
+            &bare,
+            &keeps,
+            &quote! { #the_routed },
+            |piece| Ident::new(&format!("lemma_sound_in_{piece}"), Span::call_site()),
+            |lemma, within, body| {
+                let routed = quote! { #frame::Routed::External(#the_routed) };
+                quote! {
+                    /// `Sound::command_keeps_sound` for a piece of the external commands.
+                    proof fn #lemma(self, #the_routed: External)
+                        requires
+                            #as_context::sound(&self),
+                            #as_context::truthful(&self, &#the_routed),
+                            #within,
+                        ensures
+                            #frame::carried(self, #routed) matches Ok(#the_done) #implies #as_context::sound(&#the_done.context),
+                            #as_context::step(self, #routed) is Ok #implies #frame::carried(self, #routed) is Ok,
+                    {
+                        #body
+                    }
+                }
+            },
+            |lemma| quote! { self.#lemma(#the_routed); },
+        );
+        carried_lemmas.extend(lemmas);
+        let kinds: Vec<TokenStream> = externals
+            .iter()
+            .map(|routed| {
+                let command_name = &routed.name;
+                quote! { ExternalKind::#command_name }
+            })
+            .collect();
+        // Named as `example_is_carried` names it.
+        let kind = quote! { kind };
+        let (lemmas, carried_proofs) = in_pieces(
+            &pieces,
+            &kinds,
+            &carried_proofs,
+            &quote! { #kind },
+            |piece| Ident::new(&format!("lemma_examples_in_{piece}"), Span::call_site()),
+            |lemma, within, body| {
+                let example = quote! {
+                    <#name as #frame::Sound>::carried_example(#kind)
+                };
+                quote! {
+                    /// `Sound::example_is_carried` for a piece of the kinds of external command.
+                    proof fn #lemma(#kind: ExternalKind)
+                        requires
+                            #within,
+                        ensures
+                            #as_context::permitted(&#example.1, &#example.2),
+                            #as_context::external_kind(&#example.2) == #kind,
+                            #frame::reached::<#name>(#example.0) matches Some(#the_reached)
+                                && #as_context::truthful(&#the_reached, &#example.2)
+                                && (#frame::carried(#the_reached, #frame::Routed::External(#example.2)) matches Ok(#the_done)
+                                    && #the_done.happened.len() > 0),
+                    {
+                        #body
+                    }
+                }
+            },
+            |lemma| quote! { #name::#lemma(#kind); },
+        );
+        carried_lemmas.extend(lemmas);
+        (keeps, carried_proofs)
+    };
     let kind_arms = externals.iter().map(|a| {
         let routed = &a.name;
         quote! { External::#routed(..) => ExternalKind::#routed }

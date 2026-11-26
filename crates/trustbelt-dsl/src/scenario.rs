@@ -1369,11 +1369,15 @@ pub fn expand(scenario: Scenario) -> syn::Result<TokenStream> {
             let acting = crate::fields::own(&format!("command_{level}"));
             let next_context = crate::fields::own(&format!("context_{}", level + 1));
             let next_command = crate::fields::own(&format!("command_{}", level + 1));
-            let step = quote! { <#context as #frame::BoundedContext>::step(#here, #acting) };
-            let first =
-                quote! { <#context as #frame::BoundedContext>::reaction(#step->Ok_0.1->Some_0) };
+            // The step and what its event issues, each named once: Verus keeps a record of every
+            // call that names the context's traits, for each module it proves, so a term written
+            // again at each of its uses costs memory that grows with the context.
+            let step = crate::fields::own(&format!("step_{level}"));
+            let first = crate::fields::own(&format!("issued_{level}"));
             let deeper = line.clone();
             line = quote! {
+                let #step = <#context as #frame::BoundedContext>::step(#here, #acting);
+                let #first = <#context as #frame::BoundedContext>::reaction(#step->Ok_0.1->Some_0);
                 if #step is Ok && #step->Ok_0.1 is Some && #first.len() > 0 && #first[0] is Now
                     && #frame::leads_with::<#context>(#first, #first[0]->Now_0)
                     && <#context as #frame::BoundedContext>::weight(#command_type::Internal(#first[0]->Now_0))
