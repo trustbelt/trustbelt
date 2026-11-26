@@ -150,6 +150,14 @@ fn generate(dir: &Path, groups: usize) -> Result<()> {
              crate::group{g}::record::records{g},\n"
         ));
         let group = src.join(format!("group{g}"));
+        // Each proof by hand reads the arms of its own chain alone, as `docs/proofs.md` tells an
+        // author to; with `TRUSTBELT_SCALE_EVERY_ARM` set, it reads every arm of `step`, to
+        // measure what that costs.
+        let hidden_step = if std::env::var_os("TRUSTBELT_SCALE_EVERY_ARM").is_some() {
+            ""
+        } else {
+            "    hide(<Office as BoundedContext>::step);\n    broadcast use group_context;\n"
+        };
         std::fs::create_dir_all(&group)?;
         // The templates write `verus_by_hand!` for `verus!`, so that verusfmt, which reads
         // every `verus!` in a file, string or not, leaves this file's text alone.
@@ -157,6 +165,7 @@ fn generate(dir: &Path, groups: usize) -> Result<()> {
             template
                 .replace('@', &g.to_string())
                 .replace("verus_by_hand!", "verus!")
+                .replace("HIDDEN_STEP\n", hidden_step)
         };
         std::fs::write(group.join("mod.rs"), at(GROUP))?;
         std::fs::write(group.join("case.rs"), at(CASE))?;
@@ -314,6 +323,31 @@ fn measure() -> Result<()> {
     for row in rows {
         println!("scale: {row}");
     }
+    Ok(())
+}
+
+/// Writes the crate of `TRUSTBELT_SCALE` commands (one size, a multiple of ten) into the copy that
+/// `TRUSTBELT_SCALE_COPY` names, with its imports and its document, and proves nothing: for
+/// running Verus on it by hand, with its own options, when a measurement needs more than `measure`
+/// prints.
+#[test]
+#[ignore = "writes a generated crate into a kept copy of the repository"]
+fn generate_only() -> Result<()> {
+    let size: usize = std::env::var("TRUSTBELT_SCALE")?.trim().parse()?;
+    if size == 0 || size % PER_GROUP != 0 {
+        return Err(format!("TRUSTBELT_SCALE takes a multiple of {PER_GROUP}").into());
+    }
+    if std::env::var_os("TRUSTBELT_SCALE_COPY").is_none() {
+        return Err("TRUSTBELT_SCALE_COPY names the copy to write into".into());
+    }
+    let copy = scratch_copy()?;
+    let dir = copy.path();
+    generate(&dir.join(CRATE), size / PER_GROUP)?;
+    passed("trustbelt fmt", trustbelt(dir, &["fmt"])?)?;
+    passed(
+        "trustbelt document --write",
+        trustbelt(dir, &["document", "-p", PACKAGE, "--write"])?,
+    )?;
     Ok(())
 }
 
@@ -1196,6 +1230,7 @@ pub proof fn lemma_deciding_case@_keeps_the_invariants(
             Routed::External(External::DecideCase@(id, command)),
         ) is Ok,
 {
+HIDDEN_STEP
     let routed = Routed::<External, Internal>::External(External::DecideCase@(id, command));
     lemma_handled_in::<CaseId, DecideCase@, DomainEvent>(office.cases@, id, command);
     if office.cases@.contains_key(id) && office.cases@[id] is Deciding && command.decision is Approve {
@@ -1415,6 +1450,7 @@ pub proof fn lemma_finishing_task@_keeps_the_invariants(
             Routed::External(External::FinishTask@(id, command)),
         ) is Ok,
 {
+HIDDEN_STEP
     let routed = Routed::<External, Internal>::External(External::FinishTask@(id, command));
     lemma_handled_in::<CaseId, FinishTask@, DomainEvent>(office.tasks@, id, command);
     if office.tasks@.contains_key(id) && office.tasks@[id] is Running {
