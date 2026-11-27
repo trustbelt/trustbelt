@@ -296,8 +296,8 @@ fn rules_hold(workspace: &Workspace, proved: &[&Package]) -> Result<bool> {
     if count > 0 {
         println!(
             "verify: refused: {count} findings of the rules; Verus runs once the rules hold, as \
-             in `check`. Fix them (`trustbelt explain <rule>` shows what each rule wants), then \
-             verify again"
+             in `check`. Fix them (the page of each rule found, named above, shows what it \
+             wants), then verify again"
         );
     }
     Ok(count == 0)

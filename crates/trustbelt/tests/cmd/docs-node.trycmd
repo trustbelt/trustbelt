@@ -1,0 +1,30 @@
+```
+$ trustbelt docs proofs lemmas
+# trustbelt docs proofs lemmas
+The frame's lemmas, one for each shape of a command's chain.
+
+A proof splits the cases the business has and, in each, calls the lemma of the shape of the
+command, from the last command of the chain back to the first. None needs a guard: each says what
+holds where the step is carried out, and asks nothing where the step rejects the command, so
+`shop.step(routed)->Ok_0` may name the context the step leaves before anything says it is carried
+out.
+
+Leave the invariants to the lemma's own `ensures`, as the examples do: where a step breaks one,
+Verus says so there, and `trustbelt verify --explain` names it (`paid_orders_are_packed(done.context)
+✘`).
+
+Pages:
+  trustbelt docs proofs lemmas step         `lemma_handled_in`, `lemma_created_in`, `lemma_handled_alone`: the step of each command.
+  trustbelt docs proofs lemmas quiet        `lemma_quiet_command`: a command whose event issues nothing at once.
+  trustbelt docs proofs lemmas one-follows  `lemma_one_command_follows`: an event that issues one command at once, first in its row.
+  trustbelt docs proofs lemmas link         `lemma_carried_reacts`, then `lemma_link`: several things issued at once, or an attempt.
+  trustbelt docs proofs lemmas joined       `lemma_carried_joined`: a row that has an `each`, in stretches.
+  trustbelt docs proofs lemmas each         `lemma_linked_each`, then `lemma_linked_each_keeps`: a stretch for each element of a list.
+  trustbelt docs proofs lemmas fanned       `lemma_each_command_follows`, then `lemma_fanned_keeps`: a command at once for each element.
+  trustbelt docs proofs lemmas walk         `lemma_walk_through`, with `group_walk`: a chain of concrete values, walked depth first.
+
+Next:
+  trustbelt docs proofs one-command  Template: a command whose event issues one command at once.
+  trustbelt docs proofs              When a domain needs a proof by hand, the names and lemmas it reads, and the templates.
+
+```

@@ -4,7 +4,7 @@
 //! It is written in the blocks `value_objects!`, `aggregate!`, `command!`, `bounded_context!` and
 //! `scenario!`. `PlaceOrder` is proved in one step, which the block writes, and `RecordPayment`, a
 //! chain, by hand in `verus!`. Its scenarios are one history, from the shop before anything
-//! happened. `example/lender` is the realistic domain; read this one first.
+//! happened. The lender is the realistic domain; read this one first.
 
 #[cfg(verus_only)]
 use trustbelt_domain::context::{

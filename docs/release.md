@@ -28,13 +28,13 @@ it:
 | Promise | How it is kept |
 |---|---|
 | a word or form of the grammar it renames or removes is still recognised, one release more | the block refuses it at the author's token and says what to write now (as `aggregate!` refuses `rank` and `transitions`); the release after may drop the message |
-| it lists what it changed where an author reads it | `skills/trustbelt-domain/changes.md`, a section for the release, the newest first: each form renamed, removed or added, and what to write now; the tool carries it (`trustbelt explain changes`, and `trustbelt skill --write` writes it beside the skill) |
-| its guides are the ones it was built with | the skill and its pages are carried by the tool, copies under `crates/trustbelt/skill/` that `cargo package` takes, held to their sources by `tests/documents.rs` |
+| it lists what it changed where an author reads it | `docs/changes.md`, a section for the release, the newest first: each form renamed, removed or added, and what to write now; the tool prints it (`trustbelt docs changes`) |
+| its documentation is the one it was built with | every page `trustbelt docs` prints is carried by the tool: the prose of `docs/` as copies under `crates/trustbelt/docs/` that `cargo package` takes, held to their sources by `tests/documents.rs`, and the forms and the rules from its own code |
 
-Before the rehearsal, name the section of `changes.md` that says "The next release" after the
-version, write the copies again (`SKILL=overwrite cargo test -p trustbelt --test documents`), and
-read the diff of the grammar since the last tag (`git diff vX.Y.Z -- crates/trustbelt-dsl`) for a
-form the section leaves out.
+Before the rehearsal, give the section `next` of `docs/changes.md` the version as its name
+(`## 0.3.0: ..`) and start a new `next`, write the copies again (`DOCS=overwrite cargo test -p
+trustbelt --test documents`), and read the diff of the grammar since the last tag (`git diff
+vX.Y.Z -- crates/trustbelt-dsl`) for a form the section leaves out.
 
 ## The rehearsal
 
@@ -51,7 +51,7 @@ export R=$(mktemp -d)                      # everything of the rehearsal, outsid
 cargo package -p trustbelt-dsl -p trustbelt-macros -p trustbelt-domain \
   -p trustbelt-application -p trustbelt-conformance -p trustbelt   # in the repository, from a clean tree
 for c in target/package/*.crate; do tar tzf "$c"; done   # each holds LICENSE, NOTICE, README.md;
-                                           # trustbelt also skill/: SKILL.md, shop.rs and the pages
+                                           # trustbelt also docs/: the prose of its pages, shop.rs
 cargo vendor --versioned-dirs --locked "$R/registry" > /dev/null
 python3 - target/package "$R/registry" <<'EOF'
 import hashlib, json, os, sys, tarfile
@@ -88,10 +88,10 @@ Then, as a user does, in an empty directory:
 ```sh
 mkdir "$R/desk-app" && cd "$R/desk-app"
 cargo install trustbelt --locked           # from the packaged crate, into $R/cargo/bin
-# write Cargo.toml: the root manifest of docs/start.md, "1. Install", as it stands
+# write Cargo.toml: the root manifest `trustbelt docs start install` prints, as it stands
 trustbelt setup
 trustbelt new desk
-trustbelt skill --write                    # skills/trustbelt-domain: SKILL.md and seven files
+trustbelt docs                             # the index, of this release
 trustbelt check                            # check: all 6 gates passed
 trustbelt expand -p desk-domain > /dev/null
 trustbelt document -p desk-domain --check
@@ -104,7 +104,7 @@ manifests to the registry: `vstd = "=<pin>"`, `trustbelt-domain = "=X.Y.Z"`, `tr
 "=X.Y.Z"`, `trustbelt-application = "=X.Y.Z"`, `trustbelt-domain = "=X.Y.Z"` and its `proptest`
 for the conformance run; each with
 `version = "0.1.0"`, `edition = "2024"` and `publish = false` written out, since the root
-manifest of docs/start.md has no `[workspace.package]` to take them from, and `[lints] workspace =
+manifest of `trustbelt docs start install` has no `[workspace.package]` to take them from, and `[lints] workspace =
 true`. `trustbelt check` passes again, and its gate
 `test` runs the conformance run on the packaged `trustbelt-conformance`.
 

@@ -11,8 +11,8 @@ adapter, a crate of tests). A domain crate depends on it, on `trustbelt-macros` 
 each at an exact version; `trustbelt new <name>` writes that manifest. Its proofs hold only when
 Verus checks them: run `trustbelt check`, from the crate `trustbelt`.
 
-The guides come with the tool: `trustbelt skill --write` writes the skill an agent follows to
-write a domain into your repository, and `trustbelt explain <block>` prints every form of a block.
+The documentation comes with the tool, a small page at a time, of the release installed:
+`trustbelt docs`, and every form of a block under `trustbelt docs blocks`.
 The repository, <https://github.com/trustbelt/trustbelt>, holds the design and the examples.
 
 Licensed under the Apache License, Version 2.0: `LICENSE`, `NOTICE`.

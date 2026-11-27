@@ -1,25 +1,24 @@
 ```
 $ trustbelt
-? 2
 TrustBelt is a framework for business applications in Rust whose domain is proved with Verus
 
-Usage: trustbelt <COMMAND>
+Usage: trustbelt [COMMAND]
 
 Commands:
+  docs      Print the documentation of this release, a small page at a time: `trustbelt docs` is the index
   setup     Install the pinned Verus and the pinned Rust toolchain
   verify    Prove the workspace's proved crates with Verus and --no-cheating, from a clean state
   fmt       Format the workspace: the imports of each domain crate, cargo fmt outside `verus!`, verusfmt inside it in each proved crate
   check     Run the six gates of a finished change in order, stopping at the first that fails: format, rules, clippy, document, test, verify
-  rules     Print every rule: its name, the kinds of crate it holds for, and what it holds
-  explain   Print one rule with a case it accepts and a case it rejects, every form of a block, or a page of the skill
   expand    Print what the blocks of a domain crate become, as formatted Rust: what Verus is given
   document  Print the document generated from the blocks of a domain crate: Markdown with Mermaid diagrams of each aggregate, of what happens when each command is sent, and of the whole bounded context
   new       Write a new domain crate that passes every gate as written: `<name>-domain`, in `<name>/domain` under the current directory
-  skill     Print the skill an agent follows to write a domain, or write its directory into the repository
   help      Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help     Print help (see more with '--help')
   -V, --version  Print version
+
+Read `trustbelt docs` first: what TrustBelt is, what to read first, and every form, rule and proof of this release, a small page at a time.
 
 ```

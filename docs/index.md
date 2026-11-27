@@ -5,19 +5,32 @@ the code. It gives a rigid architectural frame and little else: the business is 
 domain layer proved with [Verus](https://github.com/verus-lang/verus), and every technology
 around it stays the user's choice.
 
-- [Start here](start.md): from nothing to a domain that passes every gate, and the skill an
-  agent follows to write one ([`skills/trustbelt-domain`](../skills/trustbelt-domain/SKILL.md)),
-  which the tool carries and writes into an author's repository (`trustbelt skill --write`).
+The tool prints the documentation of its release a small page at a time (`trustbelt docs`). The
+prose of each of its areas stands here, a page of `docs/` whose headings are the tool's pages, and
+the tool carries a copy of each; the forms of the blocks and the rules it writes from its own
+code. An agent with no skill installed starts at `trustbelt docs`; the skill an agent may install,
+[`skills/trustbelt-domain`](../skills/trustbelt-domain/SKILL.md), is one page that sends it there.
+
+- [Start here](start.md) (`trustbelt docs start`): from nothing to a domain that passes every
+  gate, and the loop of a change.
+- [The blocks](blocks.md) (`trustbelt docs blocks`): where each rule of the business is written,
+  and what nothing by default means; the pages of each block and form come from the blocks'
+  reference.
+- [The rules](rules.md) (`trustbelt docs rules`): what a rule of the tool is and which kinds of
+  crate each holds for; the page of each rule comes from the tool's registry.
+- [Writing a proof](proofs.md) (`trustbelt docs proofs`): when a domain needs a proof by hand,
+  and how to write one.
+- [Where Verus refuses a domain](failures.md) (`trustbelt docs failures`): for each obligation
+  that can fail in a domain crate, where Verus points, what it says, what it means and what to do.
+- [What a domain cannot hold](limits.md) (`trustbelt docs limits`): the limits of the release,
+  and what to write instead.
+- [Writing a store](writing-a-store.md) (`trustbelt docs store`): what a store does around a
+  domain, in plain Rust, for the author of an adapter.
+- [The application layer](application.md) (`trustbelt docs application`): what connects the
+  world to a domain, in plain Rust, and what an adapter does.
+- [What each release changed](changes.md) (`trustbelt docs changes`).
 - [The domain layer](domain.md): the five blocks a domain is written in, what each becomes and
-  what Verus proves of it, and a worked example; every form of a block is printed by `trustbelt
-  explain <block>`.
-- [Writing a proof](proofs.md): when a domain needs a proof by hand, and how to write one.
-- [Where Verus refuses a domain](failures.md): for each obligation that can fail in a domain
-  crate, where Verus points, what it says, what it means and what to do.
-- [Writing a store](writing-a-store.md): what a store does around a domain, in plain Rust, for
-  the author of an adapter; the tool carries it (`trustbelt explain store`).
-- [The application layer](application.md): what connects the world to a domain, in plain Rust,
-  and what an adapter does; the tool carries it (`trustbelt explain application`).
+  what Verus proves of it, and a worked example that adds a command to the shop step by step.
 - [Making a release](release.md): for a maintainer, what a release owes the domains written
   with the one before it, and the rehearsal of the six crates as a user meets them, before
   anything is published.
@@ -108,7 +121,7 @@ flowchart TD
 | Application | what connects the world to a domain and holds no decision of the business: a named method for each command an actor sends, each answer that comes later and each step of delivery | plain: the skeleton (`application`: `Said`, `send`, `send_answer`, `Outside`, `deliver_at`, `deliver_next`, `give_up`) in `crates/trustbelt-application`; the lender's written by hand with its controller (`example/lender/application`); its blocks: not built ([application.md](application.md)) |
 | Conformance kit | runs one sequence of operations on a store and on the reference and compares | the store: built (`crates/trustbelt-conformance`, [conformance.md](conformance.md)), run on `Memory` against itself and on the store on demand against `Memory`; others: not built |
 | Adapters, boundary | the user's choice, and their make is not prescribed: a database, HTTP, a queue, a command line | not built; the lender's controller drives its application in memory as an adapter would |
-| CLI | setup, the gates, the rules, every form of a block, what a block becomes, a new domain crate, the guides | built: `crates/trustbelt` |
+| CLI | setup, the gates, what a block becomes, a new domain crate, and its documentation a page at a time (`trustbelt docs`): every form of a block, every rule, the proofs and failures | built: `crates/trustbelt` |
 
 The freedom is at the edge. Inside the proved crates the code is synchronous Rust that Verus
 accepts, and it calls nothing without a specification. That limit is the price of the proof and is
@@ -282,8 +295,8 @@ Its commands, each in a line, are in [its README](../crates/trustbelt/README.md)
   `[replace]` in its root manifest, or a package under a proved crate that does not come from
   crates.io with a checksum is refused.
 - **A rule is an entry of a registry** with a case it accepts and a case it rejects, and a test
-  fails a rule that lacks either. `explain` prints them.
+  fails a rule that lacks either. `trustbelt docs rules` prints them.
 
 The frame's procedural macros are the five blocks, a closed set; a domain declares none of its
-own, and `trustbelt expand` shows what each block writes. No command adds a block to a crate: the
-skill teaches an agent to write one, and `trustbelt explain <block>` shows its forms.
+own, and `trustbelt expand` shows what each block writes. No command adds a block to a crate:
+`trustbelt docs blocks` shows every form of each, and an agent writes it.

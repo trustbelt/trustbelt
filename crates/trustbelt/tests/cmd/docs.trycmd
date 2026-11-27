@@ -1,0 +1,33 @@
+```
+$ trustbelt docs
+# trustbelt docs
+TrustBelt 0.2.0, pinned to Verus 0.2026.11.02.8bf68ee, the Rust toolchain 1.99.1 and vstd 0.0.0-2026-11-01-0251.
+
+TrustBelt is a framework for business applications in Rust. The rules of a business are written
+as statements in the five blocks of a domain crate, and Verus proves that the code keeps them; a
+person reviews the statements, not the code under them. Around the domain (a store, an
+application, the web) is plain Rust of your choice. Every page here is small: one that holds
+others says what its subject is and lists them, each with its command.
+
+Read first, in this order:
+  trustbelt docs start             How a domain is begun and changed: the loop of a change, step by step.
+  trustbelt docs start principles  What binds every domain: the statements, nothing by default, only the blocks.
+  trustbelt docs start loop        The loop of a change, step by step, each step with its command.
+  trustbelt docs blocks            The five blocks a domain is written in: each block, its fields and every form.
+  trustbelt docs example           The shop, a complete domain, a block at a time.
+
+The areas:
+  trustbelt docs start        How a domain is begun and changed: the loop of a change, step by step.
+  trustbelt docs blocks       The five blocks a domain is written in: each block, its fields and every form.
+  trustbelt docs rules        The rules of the tool: what each holds, why, and a case it accepts and one it rejects.
+  trustbelt docs proofs       When a domain needs a proof by hand, the names and lemmas it reads, and the templates.
+  trustbelt docs failures     Where Verus refuses a domain: each obligation, what it means, and what to do.
+  trustbelt docs example      The shop, a complete domain, a block at a time.
+  trustbelt docs limits       What a domain cannot hold in this release, its numbers, and what to write instead.
+  trustbelt docs store        Writing a store around a domain: the port, a command carried out, the outbox, writers.
+  trustbelt docs application  The application layer: what connects the world to a domain, in plain Rust.
+  trustbelt docs changes      What each release changed, the newest first, and what to write now.
+
+Search every page: `trustbelt docs find <words>`.
+
+```

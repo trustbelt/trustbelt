@@ -4,7 +4,7 @@
 //! The crate is `<name>-domain`, in `<name>/domain` under the current directory: one aggregate of
 //! two states, one external command with its event and its error, the bounded context, and a
 //! scenario from `initial`, the template `trustbelt_dsl::reference::TEMPLATE`, whose blocks are
-//! the complete examples `trustbelt explain <block>` prints. It is added to the workspace's
+//! the complete examples `trustbelt docs blocks` prints. It is added to the workspace's
 //! members and its document written. Everything is written, or nothing: a step that fails takes
 //! back what the steps before it wrote.
 //!
@@ -319,8 +319,8 @@ pub fn new(name: &str) -> Result<bool> {
         println!(
             "new: wrote `{package}` in {member}, a member of the workspace, on {frame}, with its \
              document; next: `trustbelt check -p {package}`, then rename its placeholders and \
-             grow its blocks (`trustbelt explain <block>`); the skill an agent follows to write a \
-             domain comes with the tool: `trustbelt skill --write`"
+             grow its blocks, a change at a time (`trustbelt docs start loop`); every form of a \
+             block: `trustbelt docs blocks`"
         );
         Ok(())
     })();

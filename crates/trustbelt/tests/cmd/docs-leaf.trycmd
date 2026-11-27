@@ -1,0 +1,17 @@
+```
+$ trustbelt docs rules patches accepted
+# trustbelt docs rules patches accepted
+A case `patches` accepts.
+
+[workspace]
+    resolver = "3"
+    members = ["desk/domain", "desk/store"]
+
+    [workspace.dependencies]
+    vstd = "=0.0.0-2026-11-01-0251"
+
+Next:
+  trustbelt docs rules patches rejected  A case `patches` rejects.
+  trustbelt docs rules patches           The root manifest has no `[patch]` and no `[replace]`.
+
+```

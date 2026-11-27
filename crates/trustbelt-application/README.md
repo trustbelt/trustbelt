@@ -10,7 +10,7 @@ Who needs it: whoever writes a store or an application above a domain crate, and
 want it. Each piece may be used, replaced or left: nothing in the frame or the tool asks for it,
 and the crate's documentation shows the few lines that carry a command out with none of it.
 
-The guides come with the tool: `trustbelt explain store` and `trustbelt explain application`
-print them, and `trustbelt skill --write` writes them beside the skill.
+The guides come with the tool, of the release installed: `trustbelt docs store` and `trustbelt
+docs application`.
 
 Licensed under the Apache License, Version 2.0: `LICENSE`, `NOTICE`.

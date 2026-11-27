@@ -418,7 +418,7 @@ fn batches(copy: &Path, mistakes: &[&'static Mistake]) -> Vec<Met> {
     met
 }
 
-/// The rules that hold for a domain crate, as `trustbelt rules` lists them.
+/// The rules that hold for a domain crate, as `trustbelt docs rules` lists them.
 fn domain_rules() -> Result<Vec<String>> {
     let printed = trustbelt(&repository(), &["rules"])?;
     let mut rules = Vec::new();

@@ -50,7 +50,8 @@ pub struct Gate {
 }
 
 const RULE_ADVICE: &str = "change the code, not the rule; if the change contradicts a rule, stop \
-                           and report it (`trustbelt explain <rule>` shows what each rule wants)";
+                           and report it (the page of each rule found, named above, shows what \
+                           it wants)";
 
 /// The gates, in the order they run. The rules come before Clippy, so that what the tool knows
 /// of the blocks is said in its own words before the compiler speaks of the code they write; the
@@ -70,7 +71,7 @@ pub const GATES: [Gate; 6] = [
     },
     Gate {
         name: "rules",
-        runs: "the rules of each crate's kind (`trustbelt rules`), on what is written and on \
+        runs: "the rules of each crate's kind (`trustbelt docs rules`), on what is written and on \
                what each block of a domain crate becomes",
         advice: RULE_ADVICE,
         run: rules_gate,
@@ -231,6 +232,25 @@ pub fn print_rules(found: &RulesFound) -> usize {
             findings.len()
         );
         count += findings.len();
+    }
+    let mut named: Vec<&str> = Vec::new();
+    for finding in whole
+        .iter()
+        .chain(crates.iter().flat_map(|(_, _, findings)| findings))
+    {
+        if !named.contains(&finding.rule) {
+            named.push(finding.rule);
+        }
+    }
+    if !named.is_empty() {
+        let pages: Vec<String> = named
+            .iter()
+            .map(|rule| format!("`trustbelt docs rules {rule}`"))
+            .collect();
+        println!(
+            "rules: what each rule found wants, with a case it accepts and one it rejects: {}",
+            pages.join(", ")
+        );
     }
     count
 }

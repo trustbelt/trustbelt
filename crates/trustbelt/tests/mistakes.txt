@@ -536,7 +536,7 @@ rules: an import renamed
     `use vstd::prelude::Seq as List` gives `Seq` another name; the rules and the document know a block, a helper formula and a type by the name it is declared with, so under another name one would be read for another (a decoy `List` shown, the `Seq` it stands for used): import it as it is named, `use vstd::prelude::Seq;`, and write `Seq` where `List` stands
 
 rules: a cfg
-    `#[cfg(...)]` names `test`, so it sets code apart for a test build, which Verus never sees; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt explain scenario` shows its forms)
+    `#[cfg(...)]` names `test`, so it sets code apart for a test build, which Verus never sees; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt docs blocks scenario` shows its forms)
 
 rules: a macro by hand
     a domain crate calls at the top of a file only the frame's blocks (`value_objects!`, `aggregate!`, `command!`, `bounded_context!`, `scenario!`) and `verus!`, and declares no macro of its own; delete this one, and write what it stood for in a block, or by hand inside `verus!`
@@ -545,10 +545,10 @@ rules: a block called in a function
     `value_objects!` is called inside a function written by hand, where no rule and no document reads it; a block stands at the top of a file, outside `verus!` and outside any function: move it there, with `use trustbelt_macros::value_objects;` at the top of the file, as `value_objects! { .. }`
 
 rules: a module written out
-    this test stands outside `verus!`, where Verus does not see it; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt explain scenario` shows its forms)
+    this test stands outside `verus!`, where Verus does not see it; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt docs blocks scenario` shows its forms)
 
 rules: a test in a domain crate
-    this test stands outside `verus!`, where Verus does not see it; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt explain scenario` shows its forms)
+    this test stands outside `verus!`, where Verus does not see it; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt docs blocks scenario` shows its forms)
 
 rules: a Default derived
     this item stands outside `verus!`, where Verus does not see it, and a domain crate declares no type, implementation or constant by hand, inside `verus!` or out: a number, a choice, a record, a text or a list is declared in `value_objects!`, an aggregate and its states in `aggregate!`, a command in `command!` and the bounded context in `bounded_context!`, and nothing is by default (no `Default`): write it in its block
@@ -572,7 +572,7 @@ manifest: a dependency the domain may not have
     depends on `syn`; a domain crate depends only on vstd, trustbelt-domain, trustbelt-macros and the workspace's crates of shared values: let what it needs arrive as a value
 
 manifest: dev-dependencies
-    has `[dev-dependencies]` (trustbelt-domain), which only tests and examples use; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt explain scenario` shows its forms)
+    has `[dev-dependencies]` (trustbelt-domain), which only tests and examples use; a domain crate holds no test: delete it, and state what it would show as a `scenario!`, in which an actor sends a command to a bounded context and the block states the context it ends in, its events, its requests and its reply (`trustbelt docs blocks scenario` shows its forms)
 
 manifest: a key in metadata.verus
     `[package.metadata.verus]` has the key `skip`, which changes what `cargo verus` does with the crate behind the rules' back; delete it: the table holds `verify` alone

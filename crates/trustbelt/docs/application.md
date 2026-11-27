@@ -1,4 +1,6 @@
-# The application layer
+<!-- The tool carries this page and prints it a heading at a time: `trustbelt docs application`. -->
+
+# application: The application layer: what connects the world to a domain, in plain Rust.
 
 The application layer stands between the world and a domain. It takes what someone sent, turns it
 into a command of the domain and sends it; it hands each request of the domain to the system that
@@ -11,10 +13,7 @@ tests, and the domain is consistent given what the application passes in. The to
 one rule, `plain`: it implements no trait of the frame and calls no block, so the domain is
 written once, in the blocks.
 
-`trustbelt explain application` prints this page; `trustbelt skill --write` writes it beside the
-skill.
-
-## The principle
+## principle: The principle: the world reaches a domain through named methods.
 
 The world reaches a domain through named methods that take values of the domain, as a domain
 reaches a store through the named methods of its port. What the domain requires of the world
@@ -32,7 +31,7 @@ Who a sender is, the adapter establishes: a signed token, a session, a key given
 application takes the actor as a value of the domain and checks nothing more than the domain's
 permit.
 
-## The skeleton: `trustbelt-application`
+## skeleton: The skeleton in `trustbelt-application`: `Said`, `send`, `send_answer`, delivery.
 
 `trustbelt-application` holds what every application shares, in plain Rust. Use it, replace a
 piece, or write your own: nothing in the frame or the tool asks for it.
@@ -47,8 +46,10 @@ piece, or write your own: nothing in the frame or the tool asks for it.
 | `deliver_next` | delivers one entry not delivered, which the store chooses; `Idle` when there is none |
 | `give_up` | marks an entry delivered though nothing answered it |
 
+## decided: What sending gives: `Decided`, one of three outcomes, each by its name.
+
 What `send`, `send_answer` and the store's `execute`, `answer` and `send_later` give is
-`Result<Decided, Unavailable>`: `Err` where the domain was not asked (the table below), and
+`Result<Decided, Unavailable>`: `Err` where the domain was not asked (`trustbelt docs application adapter`), and
 otherwise what the domain decided, one of three outcomes, each by its name:
 
 | `Decided` | When | What is written |
@@ -69,6 +70,8 @@ match lending.accept_offer(id, actor, application, by) {
 }
 ```
 
+## delivery: What one step of delivery gives, and when delivery runs.
+
 What one step of delivery gives:
 
 | Outcome | When | What is written |
@@ -84,11 +87,16 @@ Delivery is at least once: a system may be handed the same request again, and th
 one place twice is one command, by its identifier. When delivery runs, which entry it takes and
 which worker takes it are yours: a loop, a timer, a worker per queue.
 
-## An application, written
+## written: An application, written: one command and one answer, from a lender.
 
 One command and one answer, from a lender. The borrower says the application and who accepts;
 the day is read of the world; whether they have a loan open and whether the book has room are
-facts the unit of work reads.
+facts the unit of work reads. A method takes the number the actor chose and sends it as
+`CommandId::Sent`, so no adapter can hand in an identifier kept for the outbox. A clock that wakes
+an application before its due day is told `Decided::Nothing`, and nothing is kept: the place stays
+open for the wake-up that acts.
+
+### said: What the borrower says when they accept an offer: the command as it was said.
 
 ```rust
 use trustbelt_application::application::{Said, send, send_answer};
@@ -126,7 +134,11 @@ impl<W: Working<Context = Lender> + ReadsFacts<AcceptOffer>> Said<W> for Accepti
         External::AcceptOffer(self.application, working.read_facts(&self.application, self.said()))
     }
 }
+```
 
+### methods: The methods of the application: a borrower accepts, and the clock wakes.
+
+```rust
 impl<S: Store<Working = LenderWorking<R>>, R: LenderPort> Lending<S> {
     /// A borrower accepts an offer, under the number they chose for the message.
     pub fn accept_offer(&mut self, id: u128, actor: Actor, application: ApplicationId,
@@ -149,11 +161,7 @@ impl<S: Store<Working = LenderWorking<R>>, R: LenderPort> Lending<S> {
 }
 ```
 
-A method takes the number the actor chose and sends it as `CommandId::Sent`, so no adapter can
-hand in an identifier kept for the outbox. A clock that wakes an application before its due day
-is told `Decided::Nothing`, and nothing is kept: the place stays open for the wake-up that acts.
-
-## An adapter
+## adapter: An adapter, and every outcome it matches by name.
 
 An adapter takes something in its own form (a request over a network, a line typed at a command
 line, a message off a queue), establishes who sent it, calls one method of the application with
@@ -170,12 +178,12 @@ with no wildcard arm, so that a new outcome fails the build there and not in fro
 | `IdentifierTaken` | the identifier names another message, or the same from another sender |
 | `NoRequest`, `NotAnAnswer` | an answer to a place that holds no request, or another request |
 | `Untrue`, `ReservedForAnswers` | never through `send`: it reads the facts itself, and an application sends under `CommandId::Sent` alone |
-| the six of `Delivery` | above |
+| the six of `Delivery` | `trustbelt docs application delivery` |
 
-## What is not built
+## unbuilt: What is not built around a domain.
 
 - The blocks of an application (entry, call out, read): an application is written by hand, as
-  above, and `trustbelt new` writes none.
+  `trustbelt docs application written` shows, and `trustbelt new` writes none.
 - Real adapters: a database, HTTP, a queue. Only the references in memory are built.
 - The frame's code is synchronous: an asynchronous driver wraps it, calling it from a blocking task
   or behind a lock.

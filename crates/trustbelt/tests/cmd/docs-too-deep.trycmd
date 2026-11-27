@@ -1,0 +1,18 @@
+```
+$ trustbelt docs proofs lemmas link more
+? 1
+trustbelt: `trustbelt docs proofs lemmas link more` is no page: a page is named by three words at most: `trustbelt docs proofs lemmas link` holds no `more`.
+
+`trustbelt docs proofs lemmas link` is a page of its own; the pages beside it, under `trustbelt docs proofs lemmas`:
+  trustbelt docs proofs lemmas step         `lemma_handled_in`, `lemma_created_in`, `lemma_handled_alone`: the step of each command.
+  trustbelt docs proofs lemmas quiet        `lemma_quiet_command`: a command whose event issues nothing at once.
+  trustbelt docs proofs lemmas one-follows  `lemma_one_command_follows`: an event that issues one command at once, first in its row.
+  trustbelt docs proofs lemmas link         `lemma_carried_reacts`, then `lemma_link`: several things issued at once, or an attempt.
+  trustbelt docs proofs lemmas joined       `lemma_carried_joined`: a row that has an `each`, in stretches.
+  trustbelt docs proofs lemmas each         `lemma_linked_each`, then `lemma_linked_each_keeps`: a stretch for each element of a list.
+  trustbelt docs proofs lemmas fanned       `lemma_each_command_follows`, then `lemma_fanned_keeps`: a command at once for each element.
+  trustbelt docs proofs lemmas walk         `lemma_walk_through`, with `group_walk`: a chain of concrete values, walked depth first.
+
+Or search them: `trustbelt docs find <words>`.
+
+```

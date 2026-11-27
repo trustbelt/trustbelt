@@ -2,7 +2,7 @@
 $ trustbelt verify --help
 Prove the workspace's proved crates with Verus and --no-cheating, from a clean state.
 
-A proved crate (the frame, a domain crate) sets `[package.metadata.verus] verify = true`. Before anything of Verus runs, it refuses a finding of the rules, as the gate `rules` of `check` does: every rule (`trustbelt rules`) on the crates to prove; unparsed, plain and declared on every other plain crate; declared on every other crate; and patches and provenance on the workspace. Fails unless every crate proved reports a result with something verified and 0 errors. Where a proof the blocks write fails, Verus says what it means, in the block's words, at the author's line.
+A proved crate (the frame, a domain crate) sets `[package.metadata.verus] verify = true`. Before anything of Verus runs, it refuses a finding of the rules, as the gate `rules` of `check` does: every rule (`trustbelt docs rules`) on the crates to prove; unparsed, plain and declared on every other plain crate; declared on every other crate; and patches and provenance on the workspace. Fails unless every crate proved reports a result with something verified and 0 errors. Where a proof the blocks write fails, Verus says what it means, in the block's words, at the author's line.
 
 Usage: trustbelt verify [OPTIONS]
 

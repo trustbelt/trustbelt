@@ -1,19 +1,16 @@
-# Start here
+<!-- The tool carries this page and prints it a heading at a time: `trustbelt docs start`. -->
+
+# start: How a domain is begun and changed: the loop of a change, step by step.
 
 TrustBelt is a framework for business applications in Rust, built for teams where agents write
-the code. The business lives in a domain crate written in five blocks, each a field-by-field
-statement of what the business does, with nothing left to a default. Each block writes the
-implementations of the frame's traits, and Verus proves them, so a change that breaks a rule of
-the business does not verify. A person reads the blocks, or the document generated from them, and
-reviews the statements, not the code under them. Everything around the domain, the store, the
-web, the queue, stays the user's choice.
+the code. A domain crate is one bounded context, written in five blocks and in nothing else but a
+few proofs by hand. Each block writes the implementations of the frame's traits, and Verus proves
+them against obligations the frame states once, so a change that breaks a rule of the business
+does not verify. What you write is read by a person as written, or in the document generated
+from it (`DOMAIN.md`); what they read is what Verus proves. Everything around the domain, the
+store, the web, the queue, stays the user's choice.
 
-An agent that writes a domain reads the skill first. It comes with the tool: `trustbelt skill
---write` writes it into your repository, `skills/trustbelt-domain/` unless you name another
-directory (`--write .claude/skills/trustbelt-domain`), and `trustbelt skill` prints its page. In
-this repository it is [`skills/trustbelt-domain/SKILL.md`](../skills/trustbelt-domain/SKILL.md).
-
-## 1. Install
+## install: Installing the tool, the root manifest of a workspace, and the pinned Verus.
 
 From crates.io, in a repository of your own. It needs `rustup`, and a network connection once.
 
@@ -48,91 +45,107 @@ x86-win = "221f471d5925c4b55362cbd20a1bb15333338962902c2283b3f2b4d4c8930456"
 
 A domain crate takes its lints from the workspace, and the blocks write `#[cfg(verus_only)]` on
 what the plain build erases, so the lint table declares that condition; add any lint of your own
-beside it. The pins are those the frame of the release was proved with, and the tool prints them
-when they are missing. Then:
+beside it. The pins are those the frame of the release was proved with, and any command that
+reads a workspace prints them when they are missing. Then:
 
 ```sh
 trustbelt setup    # the pinned Verus into ~/.trustbelt, checked by sha256, and the pinned toolchain
 ```
 
-In a checkout of this repository the workspace is there already, with the frame and its macros
-among its members: the tool is run as `cargo run -q -p trustbelt --`, and `new` writes a crate
-that depends on them by path. Below, either is written `trustbelt`.
+Next: `trustbelt docs start new`
 
-## 2. A new domain
+## new: A new domain crate that passes every gate as written, and how to grow it.
 
 ```sh
 trustbelt new desk               # writes desk/domain, the crate desk-domain, and adds it to the workspace
-trustbelt skill --write          # writes skills/trustbelt-domain, the skill your agent reads
 trustbelt check -p desk-domain   # the six gates on it: all pass, Verus included
 ```
 
 It holds one aggregate of two states, one external command with its event and its error, the
 bounded context, `Desk`, and a scenario that starts from nothing, each with its doc comment, and
-its document, `DOMAIN.md` and `DOMAIN/item.md`. Every name but `Desk` is a placeholder: rename it
-to what the business calls it.
+its document, `DOMAIN.md` and `DOMAIN/item.md`. Every name but `Desk` is a placeholder (`Item`,
+`Place`, `Customer`, ..): rename it to what the business calls it, a block at a time, and grow it,
+a change at a time (`trustbelt docs start loop`).
 
-## 3. The five blocks
+To change an existing domain, read its `DOMAIN.md` first, then the blocks you will touch.
 
-| Block | What it is for | Its forms |
-|---|---|---|
-| `value_objects!` | every number and text the domain holds, each a type with a name: no bare `u64`, `bool` or `String` anywhere else | `trustbelt explain value_objects` |
-| `aggregate!` | an aggregate: its states, what each holds and its invariant, and which states may follow which | `trustbelt explain aggregate` |
-| `command!` | a command: each event with its arrow from a state to a state, each error, the decision, and an example of each event and error | `trustbelt explain command` |
-| `bounded_context!` | the tables of aggregates, who may send each command, the policy of each event, what each state waits for, the invariants across aggregates; in parts for a large context | `trustbelt explain bounded_context`, `trustbelt explain part` |
-| `scenario!` | one command carried out in a stated context, and all that comes of it, proved: the domain's tests | `trustbelt explain scenario` |
+## loop: The loop of a change, step by step, each step with its command.
 
-`trustbelt explain <block>` prints the block whole, each field in order with what it decides, and
-every other form.
+1. Say the change in the business's words first: which state, which event, which rule. Where each
+   rule is written: `trustbelt docs blocks where`.
+2. Change one block, or one block and what names it, with a doc comment on everything you add.
+   Read the block's pages before you write it (`trustbelt docs blocks`).
+3. `trustbelt fmt`, then `trustbelt document -p <crate> --write`, and read the document: it is
+   what a reviewer reads. Does it say what the business does? A wrong arrow or a missing policy
+   shows there before anywhere else. The gate `document` stands before the tests and Verus, so
+   write the document again before every `check`.
+4. `trustbelt check -p <crate>`. Read the first message only: it stands at your line, in the words
+   of the blocks, says what is wrong and shows what to write (`trustbelt docs start refusal`). Fix
+   that, and run steps 3 and 4 again.
+5. Done when `trustbelt check` (the whole workspace) ends `check: all 6 gates passed`. Report its
+   summary with the `verified` counts; never say "it verifies" without them.
 
-## 4. The loop
+A plain `cargo build` that passes proves nothing: it erases specifications and proofs. Never
+weaken a statement to make a proof pass: an invariant, a decision, an example or a scenario that
+stands in the way is a result to report, not to edit (`trustbelt docs start principles`).
 
-1. Edit a block: one change, said in the business's words, with a doc comment on what you add.
-2. `trustbelt fmt`, then `trustbelt document -p desk-domain --write`, and read `DOMAIN.md`: it is
-   what a reviewer reads. The gate `document` stands before the tests and Verus, so the document
-   is written again before every `check`.
-3. `trustbelt check -p desk-domain`.
-4. Read the first message. It stands at your line, in the words of the blocks, and says what to
-   write. A rule's message names the rule: `trustbelt explain <rule>` shows a case it accepts and
-   one it rejects. Fix it, and go back to step 2.
-5. A change is done when `trustbelt check` ends `check: all 6 gates passed`.
+## principles: What binds every domain: the statements, nothing by default, only the blocks.
 
-Never weaken a statement to make a proof pass: an invariant, a decision, an example or a scenario
-that stands in the way is a result to report, not to edit.
+- **Never weaken a statement to make a proof pass.** A statement is what a block says: the
+  invariants of states and the values they refuse (`invariant`, `refuses`), `handles`, `initial`,
+  `terminal`, `steps left`, `may become`; the `events`, `errors`, `decide` and `examples` of a
+  command; `sent by`, `facts`, `answered by`, `waiting`, `policies`, the invariants of the
+  context and the contexts they refuse; a `scenario!`; and a helper formula (`spec fn`) a block
+  calls. Changing one to get past an error, making an invariant `true`, deleting an example or a
+  scenario, or rejecting a command where it would break an invariant is the failure the framework
+  exists to prevent.
+- **A contradiction is a result.** If the feature asked for breaks an invariant or another
+  statement, stop and report it: "this contradicts `one_open_loan_per_person`", with the case.
+  Changing the statement is a person's decision, never yours.
+- **Nothing by default, and nothing twice.** Every field and row that holds a decision is
+  written, in its order, also when it is nothing (`errors: none`, `waiting: none`, `invariants:
+  none`, `facts: none`, `answered by nothing`, `Paid | Closed => nothing`). What follows from
+  another line, or what Verus proves either way, is not written, and the block refuses it with
+  what to do (`steps left` after `terminal: none`, a row of a terminal state, `later: []`, `rest:
+  as before`). No `_` arm over a state or a value of the domain, no `Default`.
+- **No bare number, `bool` or text.** Each is a type of `value_objects!` (`Quantity(u16)`, a choice
+  `Payment { Succeeded, Failed }`, `Address(Text);`); write a constant (`Quantity::NONE`), an
+  operation (`quantity.at_least_one()`) or a comparison of two values of one number
+  (`after.attempts <= before.attempts`), and never `.0`. Example data writes `ItemId(1)`.
+- **Only the blocks.** By hand, in `verus!`, only a `proof fn`, a `spec fn` (a helper a block or
+  a proof uses) and the code of a formula. No `impl`, type, trait, macro, test, I/O, clock or
+  randomness in a domain crate. Never `assume`, `admit` or `external_body`, and no
+  `#[verifier::..]` attribute but the few the rule `escapes` lists (`trustbelt docs rules
+  escapes`).
+- **What the domain needs arrives as a value; what it wants done leaves as an event, a request
+  (`outside`) or a command.** Time is a value a command carries.
 
-## 5. A worked example
+## refusal: Reading a refusal: the gates in order, the first message, and what Verus says.
 
-[A buyer cancels an order](domain.md#a-worked-example-a-buyer-cancels-an-order) adds a command to
-the shop step by step, with what the tool says at each step. A test replays it on a copy of the
-repository, so it is what the tool prints today.
+The gates run in order: format, the rules, Clippy, the document, the tests, Verus. A message of
+the rules names the rule (`known: path:line: ..`), and the check names the page of each rule it
+found (`trustbelt docs rules known`), with a case it accepts and one it rejects. Fix the earliest
+message first; `reached` (a state, a command or a row of `policies` nothing reaches or shows)
+speaks only once the names are right.
 
-## 6. When a proof is needed
+When Verus refuses, its message stands at the line of your block and says what it means ("the
+example of `Paid` does not walk its arrow"). `trustbelt docs failures` has a page for each
+obligation: what you wrote, where Verus points, what it says, what it means, what to do. Then:
 
-Mostly never: the block writes the proof of an external command whose row in `commands` names no
-lemma, as for one none of whose events issues anything at once. A command whose event issues
-another command at once (`now`, `attempt`) needs a lemma by hand, named in its row after `proved
-by`: [Writing a proof](proofs.md) (`trustbelt explain proofs`), with three templates.
+- `trustbelt verify --explain -p <crate>` opens a failed condition and marks the part that broke.
+- `trustbelt expand -p <crate> <Block>` prints what a block becomes, the names a proof reads.
+- A failure in a scenario's `then:` or `events:` is usually the block being right and the
+  scenario being wrong, or the reverse: decide which from the business, not from the message.
+  `then:` names only what changed (`Order::Open { attempts: Attempts::TWO, ..before }`), an ending
+  states values and calls no operation, and a list too long for a line is written one entry a
+  line.
 
-## 7. When Verus refuses
+## ask: When to stop and ask your person, and when to go on.
 
-Its message stands at your line and says what it means. [Where Verus refuses a
-domain](failures.md) (`trustbelt explain failures`) has a row for every obligation: what you wrote, where Verus points, what it
-says, what it means and what to do. `trustbelt verify --explain -p desk-domain` opens a failed
-condition into its parts.
-
-## 8. After another release
-
-`trustbelt explain changes` lists the forms each release renamed, removed or added, and what to
-write now; a form renamed or removed is still recognised for one release, and refused at your
-token with what to write instead. Write the skill again (`trustbelt skill --write`), then run
-`trustbelt check`.
-
-The rest: [the domain layer](domain.md) says what each block becomes and what Verus proves of it,
-and [the index](index.md) the approach and the architecture. The examples:
-
-| Example | Read it for |
-|---|---|
-| the shop (`example/shop`) | read it first: one of everything |
-| the lender (`example/lender`) | a crate of several files, a context in parts, facts across aggregates |
-| the pair (`example/pair`) | two bounded contexts that share values |
-| the tool hire (`example/grammar`) | not to read through: the forms `trustbelt explain` quotes that no other example writes (`attempt`, `later .. because`, a chain with an attempt) |
+- The feature contradicts a statement (`trustbelt docs start principles`): stop, and say which
+  statement and in which case.
+- A rule of the tool seems wrong for the business: say which and why; do not work around it.
+- The business meets a limit of the release: write what its page says instead, tell your person
+  which limit the business met, and go on (`trustbelt docs limits`).
+- A message says the fault is the block's and not your text's: report it, and change no statement
+  to get past it (`trustbelt docs failures fault`).

@@ -1,0 +1,17 @@
+```
+$ trustbelt docs --help
+Print the documentation of this release, a small page at a time: `trustbelt docs` is the index.
+
+A page is named by up to three words, an area, a topic and a part (`trustbelt docs proofs statement`); a page that holds others lists them, each with the command that prints it, and every page ends with where to go next. `trustbelt docs find <words>` lists the pages that hold the words, the most relevant first.
+
+Usage: trustbelt docs [WORDS]...
+
+Arguments:
+  [WORDS]...
+          The words of the page, or `find` and the words to look for. Example: blocks aggregate
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+```

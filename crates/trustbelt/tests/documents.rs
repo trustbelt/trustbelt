@@ -1,11 +1,12 @@
 //! What `docs/domain.md` and `docs/proofs.md` quote of the example domains, held to them: each
 //! block of Rust a page says is from an example stands in that example as written, and the size
-//! the page gives the shop is the shop's; and the files of the skill, `skills/trustbelt-domain/`,
-//! held to their one source each. Left out of the published package: it names the example domains
-//! of this repository.
+//! the page gives the shop is the shop's; the documents the tool carries, held to their one source
+//! each; the skill's one page, `skills/trustbelt-domain/SKILL.md`; and every command `trustbelt
+//! docs ..` written in the tool, its pages and the skill, each of which prints a page. Left out of
+//! the published package: it names the example domains of this repository.
 //!
-//! For whoever changes a message of `docs/failures.md`: every message quoted in a column "Verus
-//! says" stands between `` and ``, and each piece of it between the marks … is read by a test.
+//! For whoever changes a message of `docs/failures.md`: every message quoted after **Verus says**
+//! stands between `` and ``, and each piece of it between the marks … is read by a test.
 //! `each_message_the_page_of_failures_quotes_is_read_by_a_test` finds it in the files of
 //! `READERS`, which make the mistake and read the message from a run of Verus or of the tool:
 //! `examples.rs` (`a_waiting_state_whose_request_an_event_drops_does_not_verify`,
@@ -77,7 +78,7 @@ fn each_block_quoted_from_an_example_stands_in_it() -> Result<()> {
     for path in QUOTING {
         quoted += quoted_in(path)?;
     }
-    // The forms of the blocks moved to `trustbelt explain <block>`, whose own test holds each
+    // The forms of the blocks are printed by `trustbelt docs blocks`, whose own test holds each
     // form quoted from an example to the block it stands in; the pages keep the proofs' quotes.
     assert!(quoted >= 4, "only {quoted} quoted blocks were found");
     Ok(())
@@ -222,29 +223,32 @@ fn as_strings_read(text: &str) -> String {
         .join(" ")
 }
 
-/// The messages in the column "Verus says" of each table of `docs/failures.md`, each with its
-/// line: every text between `` and `` there, cut at each `…` into the pieces it quotes.
+/// The messages each page of `docs/failures.md` quotes after **Verus says**, each with its line:
+/// every text between `` and `` there, on that line and the lines that continue it, cut at each
+/// `…` into the pieces it quotes.
 fn quoted_failures(page: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    let mut column = None;
-    for (index, line) in page.lines().enumerate() {
-        let Some(row) = line.strip_prefix('|') else {
-            column = None;
+    let lines: Vec<&str> = page.lines().collect();
+    for (index, line) in lines.iter().enumerate() {
+        let Some(said) = line.strip_prefix("- **Verus says**:") else {
             continue;
         };
-        let cells: Vec<&str> = row.split(" | ").map(str::trim).collect();
-        match column {
-            None => column = cells.iter().position(|cell| *cell == "Verus says"),
-            Some(at) => {
-                let Some(cell) = cells.get(at) else { continue };
-                for (span, quoted) in cell.split("``").enumerate() {
-                    if span % 2 == 1 {
-                        for piece in quoted.split('…') {
-                            let piece = piece.split_whitespace().collect::<Vec<_>>().join(" ");
-                            if !piece.is_empty() {
-                                out.push((index + 1, piece));
-                            }
-                        }
+        let mut text = said.to_string();
+        for next in &lines[index + 1..] {
+            match next.strip_prefix("  ") {
+                Some(more) => {
+                    text.push(' ');
+                    text.push_str(more);
+                }
+                None => break,
+            }
+        }
+        for (span, quoted) in text.split("``").enumerate() {
+            if span % 2 == 1 {
+                for piece in quoted.split('…') {
+                    let piece = piece.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !piece.is_empty() {
+                        out.push((index + 1, piece));
                     }
                 }
             }
@@ -256,7 +260,7 @@ fn quoted_failures(page: &str) -> Vec<(usize, String)> {
 /// Each message `docs/failures.md` quotes of a failure, piece by piece, is read by a test that
 /// makes the mistake and reads the message from a run, or is the tool's own refusal with its
 /// cases: a message that changes leaves the page behind, and this test names the piece and its
-/// line. A row of the page without a quote is not read.
+/// line. A page of an obligation without a quote is not read.
 #[test]
 fn each_message_the_page_of_failures_quotes_is_read_by_a_test() -> Result<()> {
     let page = std::fs::read_to_string(repository().join("docs/failures.md"))?;
@@ -286,216 +290,307 @@ fn each_message_the_page_of_failures_quotes_is_read_by_a_test() -> Result<()> {
     Ok(())
 }
 
-/// The skill's directory, and what each of its generated files is written from.
-const SKILL: &str = "skills/trustbelt-domain";
-
-/// The copies of the skill the tool carries, inside its crate so that `cargo package` takes them.
-const CARRIED: &str = "crates/trustbelt/skill";
-
-/// The files of the skill the tool carries as copies; `forms.md` it writes from the blocks'
-/// reference.
-const COPIES: [&str; 7] = [
-    "SKILL.md",
-    "shop.rs",
-    "proofs.md",
-    "failures.md",
-    "changes.md",
-    "store.md",
-    "application.md",
+/// The documents the tool carries, inside its crate so that `cargo package` takes them, each with
+/// its one source: the prose of each area of `trustbelt docs`, a page of `docs/`, and the shop.
+const CARRIED: [(&str, &str); 10] = [
+    ("start.md", "docs/start.md"),
+    ("blocks.md", "docs/blocks.md"),
+    ("rules.md", "docs/rules.md"),
+    ("proofs.md", "docs/proofs.md"),
+    ("failures.md", "docs/failures.md"),
+    ("limits.md", "docs/limits.md"),
+    ("store.md", "docs/writing-a-store.md"),
+    ("application.md", "docs/application.md"),
+    ("changes.md", "docs/changes.md"),
+    ("shop.rs", "example/shop/domain/src/lib.rs"),
 ];
 
-/// The files of the skill, each a page an author reads beside the others.
-const HELD: [&str; 8] = [
-    "SKILL.md",
-    "forms.md",
-    "shop.rs",
-    "proofs.md",
-    "failures.md",
-    "changes.md",
-    "store.md",
-    "application.md",
-];
+/// Where the tool carries them.
+const CARRIES: &str = "crates/trustbelt/docs";
 
-/// A page of `docs/` as the skill holds it beside `SKILL.md`: the same text, with the links
-/// between the pages the skill holds kept, and every other link that leads to a file written as
-/// its text alone, since an author who has the release has no other file.
-fn as_in_the_skill(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(open) = rest.find('[') {
-        let Some(close) = rest[open..].find("](").map(|at| open + at) else {
-            break;
-        };
-        let inner = &rest[open + 1..close];
-        let after = &rest[close + 2..];
-        let end = after.find(')');
-        let leads_out = !inner.contains('[')
-            && !inner.contains(']')
-            && end.is_some()
-            && !HELD
-                .iter()
-                .chain(&["#", "http"])
-                .any(|own| after.starts_with(own));
-        match (leads_out, end) {
-            (true, Some(end)) => {
-                out.push_str(&rest[..open]);
-                out.push_str(inner);
-                rest = &after[end + 1..];
-            }
-            _ => {
-                out.push_str(&rest[..=open]);
-                rest = &rest[open + 1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Each file of the skill that is written from another is that file's text, so that each text
-/// has one source: `shop.rs` the shop's source, and `proofs.md`, `failures.md`, `store.md` and
-/// `application.md` the pages of `docs/`, with their links to a file the skill does not hold written as their text. The tool
-/// carries a copy of each file but `forms.md` under `crates/trustbelt/skill/`, and what
-/// `trustbelt skill --write` writes, `forms.md` from the blocks' reference among it, is the
-/// skill's directory file for file. `SKILL=overwrite` writes them again: run it, then the test
+/// Each document the tool carries is its source as written, and the tool carries no other, so
+/// that each text has one source. `DOCS=overwrite` writes the copies again: run it, then the test
 /// again, since the tool is built with the copies it found.
 #[test]
-fn the_skill_holds_its_sources_as_written() -> Result<()> {
+fn the_tool_carries_its_documents_as_written() -> Result<()> {
     let root = repository();
-    let read = |path: &str| std::fs::read_to_string(root.join(path));
-    let files = [
-        ("shop.rs", read("example/shop/domain/src/lib.rs")?),
-        ("proofs.md", as_in_the_skill(&read("docs/proofs.md")?)),
-        ("failures.md", as_in_the_skill(&read("docs/failures.md")?)),
-        (
-            "store.md",
-            as_in_the_skill(&read("docs/writing-a-store.md")?),
-        ),
-        (
-            "application.md",
-            as_in_the_skill(&read("docs/application.md")?),
-        ),
-    ];
-    let overwrite = std::env::var_os("SKILL").is_some_and(|v| v == "overwrite");
-    for (file, text) in files {
-        let path = root.join(SKILL).join(file);
+    let overwrite = std::env::var_os("DOCS").is_some_and(|v| v == "overwrite");
+    for (copy, source) in CARRIED {
+        let text = std::fs::read_to_string(root.join(source))?;
+        let path = root.join(CARRIES).join(copy);
         if overwrite {
-            std::fs::write(&path, &text)?;
-            continue;
-        }
-        let held = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(
-            held == text,
-            "{SKILL}/{file} is not what it is written from: write it again with `SKILL=overwrite \
-             cargo test -p trustbelt --test documents`, and read the diff"
-        );
-    }
-    for file in COPIES {
-        let source = read(&format!("{SKILL}/{file}"))?;
-        let copy = root.join(CARRIED).join(file);
-        if overwrite {
-            std::fs::write(&copy, &source)?;
-            continue;
-        }
-        assert!(
-            std::fs::read_to_string(&copy).unwrap_or_default() == source,
-            "{CARRIED}/{file}, which the tool carries, is not {SKILL}/{file}: write it again with \
-             `SKILL=overwrite cargo test -p trustbelt --test documents`"
-        );
-    }
-    let written = tempfile::tempdir()?;
-    let directory = written.path().join("trustbelt-domain");
-    let output = Command::new(env!("CARGO_BIN_EXE_trustbelt"))
-        .arg("skill")
-        .arg("--write")
-        .arg(&directory)
-        .output()?;
-    assert!(output.status.success(), "`trustbelt skill --write` failed");
-    let mut names: Vec<String> = std::fs::read_dir(&directory)?
-        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
-        .collect::<std::io::Result<_>>()?;
-    names.sort();
-    let mut held: Vec<String> = HELD.iter().map(|name| name.to_string()).collect();
-    held.sort();
-    assert_eq!(
-        names, held,
-        "`trustbelt skill --write` writes another set of files"
-    );
-    for file in HELD {
-        let text = std::fs::read_to_string(directory.join(file))?;
-        let path = root.join(SKILL).join(file);
-        if overwrite && file == "forms.md" {
             std::fs::write(&path, &text)?;
             continue;
         }
         assert!(
             std::fs::read_to_string(&path).unwrap_or_default() == text,
-            "`trustbelt skill --write` writes another {file} than {SKILL}/{file}: write the skill \
-             again with `SKILL=overwrite cargo test -p trustbelt --test documents`, twice"
+            "{CARRIES}/{copy}, which the tool carries, is not {source}: write it again with \
+             `DOCS=overwrite cargo test -p trustbelt --test documents`, and read the diff"
         );
     }
-    let skill = read(&format!("{SKILL}/SKILL.md"))?;
+    let mut names: Vec<String> = std::fs::read_dir(root.join(CARRIES))?
+        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect::<std::io::Result<_>>()?;
+    names.sort();
+    let mut carried: Vec<String> = CARRIED.iter().map(|(copy, _)| copy.to_string()).collect();
+    carried.sort();
+    assert_eq!(
+        names, carried,
+        "{CARRIES} holds another set of files than its sources"
+    );
+    Ok(())
+}
+
+/// `trustbelt` with these arguments: whether it succeeded, and what it printed on its standard
+/// output and its standard error.
+fn tool(args: &[&str]) -> Result<(bool, String, String)> {
+    let output = Command::new(env!("CARGO_BIN_EXE_trustbelt"))
+        .args(args)
+        .output()?;
+    Ok((
+        output.status.success(),
+        String::from_utf8(output.stdout)?,
+        String::from_utf8(output.stderr)?,
+    ))
+}
+
+/// Every page `trustbelt docs` prints, by its command, reached from the index through the lists
+/// of the pages under each, with what it prints.
+fn every_page() -> Result<Vec<(String, String)>> {
+    let mut pages: Vec<(String, String)> = Vec::new();
+    let mut waiting = vec!["trustbelt docs".to_string()];
+    while let Some(command) = waiting.pop() {
+        if pages.iter().any(|(seen, _)| *seen == command) {
+            continue;
+        }
+        let words: Vec<&str> = command.split_whitespace().skip(1).collect();
+        let (passed, printed, refused) = tool(&words)?;
+        assert!(passed, "`{command}` fails: {refused}");
+        for line in printed.lines() {
+            if let Some(listed) = line.trim_start().strip_prefix("trustbelt docs") {
+                let words: Vec<&str> = listed
+                    .split("  ")
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .collect();
+                let mut next = String::from("trustbelt docs");
+                for word in words {
+                    next.push(' ');
+                    next.push_str(word);
+                }
+                waiting.push(next);
+            }
+        }
+        pages.push((command, printed));
+    }
+    Ok(pages)
+}
+
+/// Each `trustbelt docs ..` written between backticks in `text`, its words joined by single
+/// spaces.
+fn commands_in(text: &str) -> Vec<String> {
+    text.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|span| span.starts_with("trustbelt docs"))
+        .map(|span| span.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
+/// The files of Rust whose strings hold what the tool and the blocks print: the tool's own, and
+/// those of the frame's macros.
+fn printing_sources() -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for dir in [
+        "crates/trustbelt/src",
+        "crates/trustbelt-dsl/src",
+        "crates/trustbelt-macros/src",
+    ] {
+        for entry in walkdir::WalkDir::new(repository().join(dir)) {
+            let entry = entry?;
+            if entry.path().extension().is_some_and(|e| e == "rs") {
+                out.push(entry.path().to_path_buf());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Every command `trustbelt docs ..` written anywhere a reader meets one, in a message of the tool
+/// or of the blocks, a page the tool prints or the skill's page, prints a page: none names a page
+/// that is not there, or a placeholder (`<rule>`) where a page's words belong. A search, `trustbelt
+/// docs find ..`, is taken as written.
+#[test]
+fn every_command_of_the_documentation_prints_a_page() -> Result<()> {
+    let pages = every_page()?;
+    let known: Vec<&str> = pages.iter().map(|(command, _)| command.as_str()).collect();
+    let mut written: Vec<(String, String)> = Vec::new();
+    for (command, printed) in &pages {
+        for found in commands_in(printed) {
+            written.push((command.clone(), found));
+        }
+    }
+    // In the sources a command may stand in a doc comment broken over lines, and a message may
+    // fill its words in (`trustbelt docs rules {rule}`), or a comment write a placeholder.
+    for path in printing_sources()? {
+        let text = as_strings_read(&std::fs::read_to_string(&path)?)
+            .replace("/// ", "")
+            .replace("//! ", "");
+        for found in commands_in(&text) {
+            if !found.contains(['<', '{']) && !found.contains("..") {
+                written.push((path.display().to_string(), found));
+            }
+        }
+    }
+    let skill = std::fs::read_to_string(repository().join("skills/trustbelt-domain/SKILL.md"))?;
+    for found in commands_in(&skill) {
+        written.push(("SKILL.md".to_string(), found));
+    }
+    let broken: Vec<String> = written
+        .iter()
+        .filter(|(_, command)| {
+            !command.starts_with("trustbelt docs find") && !known.contains(&command.as_str())
+        })
+        .map(|(where_, command)| format!("{where_}: `{command}`"))
+        .collect();
+    assert!(
+        broken.is_empty(),
+        "these commands print no page:\n{}",
+        broken.join("\n")
+    );
+    assert!(pages.len() > 100, "{} pages are reached", pages.len());
+    Ok(())
+}
+
+/// The tool's own texts name no command it no longer has (`trustbelt explain`, `trustbelt rules`,
+/// `trustbelt skill`) and no file of the skill: each names the command of the
+/// page that holds the answer. A page printed names no `BACKLOG.md`, no page of `docs/`, no file
+/// of the skill and no link, since an author who has the release has none of them.
+#[test]
+fn the_documentation_needs_nothing_but_the_release() -> Result<()> {
+    let gone = ["trustbelt explain", "trustbelt rules", "trustbelt skill"];
+    let mut found = Vec::new();
+    for path in printing_sources()? {
+        let text = as_strings_read(&std::fs::read_to_string(&path)?);
+        for named in gone.iter().chain(&["SKILL.md", "forms.md"]) {
+            if text.contains(named) {
+                found.push(format!("{}: `{named}`", path.display()));
+            }
+        }
+    }
+    for (command, printed) in every_page()? {
+        let joined = printed.split_whitespace().collect::<Vec<_>>().join(" ");
+        for named in gone
+            .iter()
+            .chain(&["BACKLOG", "docs/", "](", "SKILL.md", "the skill"])
+        {
+            if joined.contains(named)
+                && !(command.ends_with("changes next") && gone.contains(named))
+            {
+                found.push(format!("{command}: `{named}`"));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "names what an author who has the release does not have: say in place what exists, \
+         or name the command of its page\n{}",
+        found.join("\n")
+    );
+    let manifest = std::fs::read_to_string(repository().join("Cargo.toml"))?;
+    let address = manifest
+        .lines()
+        .find_map(|line| line.strip_prefix("repository = \""))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .ok_or("the root Cargo.toml states no `repository`")?;
+    let failures = std::fs::read_to_string(repository().join("docs/failures.md"))?;
+    assert!(
+        failures.contains(&format!("<{address}/issues>")),
+        "docs/failures.md does not give `{address}/issues`, where a fault of a block is reported"
+    );
+    Ok(())
+}
+
+/// The skill is one page, an entry point that holds only what is true of every release: its front
+/// matter, at most 60 lines, no rule, no block's macro, no form, no number of the release and no
+/// file, each command it writes runs, and it sends to `trustbelt docs`. The directory holds it
+/// alone.
+#[test]
+fn the_skill_is_one_page_true_of_every_release() -> Result<()> {
+    let dir = repository().join("skills/trustbelt-domain");
+    let names: Vec<String> = std::fs::read_dir(&dir)?
+        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect::<std::io::Result<_>>()?;
+    assert_eq!(names, ["SKILL.md"], "the skill ships another file");
+    let skill = std::fs::read_to_string(dir.join("SKILL.md"))?;
     assert!(
         skill.starts_with("---\nname: trustbelt-domain\ndescription: "),
         "SKILL.md does not start with its front matter, `name` and `description`"
     );
     assert!(
-        skill.lines().count() <= 160,
-        "SKILL.md is read every time: keep it under about 150 lines"
+        skill.lines().count() <= 60,
+        "SKILL.md is more than 60 lines"
     );
-    Ok(())
-}
-
-/// The sentences of the skill that still name the backlog, each being written again; once one
-/// is, delete it here.
-const PENDING: [&str; 0] = [];
-
-/// An author has the release alone: no checkout of this repository and no backlog. So no file
-/// of the skill names `BACKLOG.md`, a page of `docs/`, a path of `crates/` or a file above the
-/// skill's directory, and each link leads to a page beside it, to a section or to the web. A
-/// fault of a block is reported at the issues of the workspace's `repository`, the address
-/// `docs/failures.md` gives.
-#[test]
-fn the_skill_needs_nothing_but_the_release() -> Result<()> {
-    let root = repository();
-    let mut pending = Vec::new();
-    for file in HELD {
-        let text = std::fs::read_to_string(root.join(SKILL).join(file))?;
-        for (index, line) in text.lines().enumerate() {
-            let joined = line.split_whitespace().collect::<Vec<_>>().join(" ");
-            for named in ["BACKLOG", "docs/", "crates/", "](../"] {
-                if !joined.contains(named) {
-                    continue;
-                }
-                if let Some(sentence) = PENDING.iter().find(|p| joined.contains(*p)) {
-                    pending.push(*sentence);
-                    continue;
-                }
-                panic!(
-                    "{SKILL}/{file}:{}: names `{named}`, which an author who has the release \
-                     does not have: say in place what exists and what to write",
-                    index + 1
-                );
-            }
+    assert!(
+        !skill.chars().any(|c| c.is_ascii_digit()),
+        "SKILL.md writes a number, which belongs to a release"
+    );
+    let (_, rules, _) = tool(&["docs", "rules"])?;
+    for line in rules.lines() {
+        if let Some(rule) = line.trim_start().strip_prefix("trustbelt docs rules ") {
+            let rule = rule.split_whitespace().next().unwrap_or_default();
+            assert!(
+                !skill.contains(&format!("`{rule}`")),
+                "SKILL.md names the rule `{rule}`"
+            );
         }
     }
-    for sentence in PENDING {
-        assert!(
-            pending.contains(&sentence),
-            "the skill no longer says `{sentence}`: delete it from `PENDING`"
-        );
+    for block in [
+        "value_objects",
+        "aggregate!",
+        "command!",
+        "bounded_context",
+        "scenario!",
+        "verus!",
+    ] {
+        assert!(!skill.contains(block), "SKILL.md names the block `{block}`");
     }
-    let manifest = std::fs::read_to_string(root.join("Cargo.toml"))?;
-    let repository = manifest
-        .lines()
-        .find_map(|line| line.strip_prefix("repository = \""))
-        .and_then(|rest| rest.strip_suffix('"'))
-        .ok_or("the root Cargo.toml states no `repository`")?;
-    let failures = std::fs::read_to_string(root.join("docs/failures.md"))?;
+    // What it writes between backticks is the tool, its crates, or a command of it: no form.
+    for (at, span) in skill.split('`').enumerate() {
+        if at % 2 == 1 {
+            assert!(
+                ["trustbelt", "trustbelt-domain", "cargo build"].contains(&span)
+                    || span.starts_with("trustbelt "),
+                "SKILL.md writes `{span}`, which is no command of the tool"
+            );
+        }
+    }
+    for file in [".md", ".rs", ".toml", "/"] {
+        assert!(!skill.contains(file), "SKILL.md names a file: `{file}`");
+    }
+    let mut ran = 0;
+    for line in skill.lines() {
+        let command = line.trim().split('#').next().unwrap_or_default().trim();
+        let Some(args) = command.strip_prefix("trustbelt ") else {
+            continue;
+        };
+        let words: Vec<&str> = args.split_whitespace().collect();
+        let (passed, _, refused) = tool(&words)?;
+        assert!(
+            passed,
+            "SKILL.md writes `{command}`, which fails: {refused}"
+        );
+        ran += 1;
+    }
+    for found in commands_in(&skill) {
+        let words: Vec<&str> = found.split_whitespace().skip(1).collect();
+        assert!(tool(&words)?.0, "SKILL.md writes `{found}`, which fails");
+        ran += 1;
+    }
     assert!(
-        failures.contains(&format!("<{repository}/issues>")),
-        "docs/failures.md does not give `{repository}/issues`, where a fault of a block is \
-         reported"
+        ran >= 2 && skill.contains("    trustbelt docs\n"),
+        "SKILL.md does not send to `trustbelt docs`"
     );
     Ok(())
 }

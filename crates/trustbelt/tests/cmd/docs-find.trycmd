@@ -1,0 +1,27 @@
+```
+$ trustbelt docs find steps left
+The pages that hold `steps left`, the most relevant first:
+  trustbelt docs blocks aggregate steps-left       `steps left`: the most events still to come in each state that is not terminal, above 0 (the block writes 0 for a terminal state).
+  trustbelt docs failures aggregate terminal       The steps left in a state that is not terminal can be 0.
+  trustbelt docs failures aggregate lower          An event of a command does not lower `steps left`.
+  trustbelt docs blocks aggregate lemma            A lemma by hand after a command of `handles` or a row of `steps left`.
+  trustbelt docs blocks aggregate no-process       An aggregate that is no process: no terminal state, no `steps left`.
+  trustbelt docs proofs argument arrow             A lemma of an arrow and of the steps left, from the tool hire.
+  trustbelt docs failures aggregate                Where Verus refuses an `aggregate!`: a state's invariant, `initial`, `may become`, `steps left`.
+  trustbelt docs blocks aggregate process-end      The end of a process said once, in `terminal`, and staying as `itself`.
+  trustbelt docs proofs argument places            Where `proved by` stands, the lemma's parameters, and where the block calls it.
+  trustbelt docs failures                          Where Verus refuses a domain: each obligation, what it means, and what to do.
+  trustbelt docs start principles                  What binds every domain: the statements, nothing by default, only the blocks.
+  trustbelt docs failures value_objects proved-by  `proved by` is written out of its place, or names no lemma.
+  trustbelt docs blocks value_objects operations   A number with constants and operations, each a formula and code proved equal.
+  trustbelt docs proofs                            When a domain needs a proof by hand, the names and lemmas it reads, and the templates.
+  trustbelt docs changes 0.2.0 added               What 0.2.0 added: lemmas for an argument, facts over lists, `each`, any chain.
+  trustbelt docs blocks aggregate whole            The block whole, with a field of each kind.
+  trustbelt docs blocks aggregate may-become       `may become`: what no event changes.
+  trustbelt docs rules literals full               What `literals` holds, in full.
+  trustbelt docs rules literals accepted           A case `literals` accepts.
+  trustbelt docs rules named full                  What `named` holds, in full.
+
+6 more hold it: add a word to narrow the search.
+
+```

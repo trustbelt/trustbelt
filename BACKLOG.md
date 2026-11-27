@@ -194,7 +194,7 @@ Limits of what a domain can say:
 - **A proof by hand reads every arm of `step` unless it says not to.** It costs 0.07 s at 20
   commands and 0.22 s at 140 where it begins `hide(<C as BoundedContext>::step); broadcast use
   group_context;`, and grows with the context where it does not (1.6 s, 4.2 s at worst, at 100);
-  `docs/proofs.md` and the skill say to write it, and the examples do. Proposed, so that it needs
+  `trustbelt docs proofs hidden` says to write it, and the examples do. Proposed, so that it needs
   no line: `step` opaque where the block writes it, and `broadcast use group_context` at the
   module of the declaring block and of each part. And the proof of a command that keeps
   invariants it does not read could be one lemma of the frame
@@ -303,22 +303,24 @@ aggregate, a loan from its application to its closure, on the release 0.1.0):
   request delivered once it is taken (`example/lender/application/src/outside.rs`).
 - **"Sent by the actor this aggregate names" has no form.** `sent by` reads the command and its
   key, not the aggregate. That only the borrower of a loan signs it is a field of the command, an
-  error and a row of `decide`, written again in each such command; the skill has no pattern for it.
+  error and a row of `decide`, written again in each such command; no page of `trustbelt docs` has
+  a pattern for it.
 - **A number takes no range.** A value cannot refuse nothing by its type, so every command that
   takes an amount rejects zero with an error of its own, and every state repeats it as its
   invariant. The forms do not say that a number has no range.
 - **`may become` says what is kept one target state a row.** "A loan never changes its borrower"
   took thirteen rows of one shape; nothing says it once of every way a state may go.
-- **What a command does in a state that does not take it is written row by row, and the skill
-  does not say what to write.** `decide` wants a row for each state; the skill speaks of `nothing`
-  for a late answer only, not of when `nothing` and when an error.
+- **What a command does in a state that does not take it is written row by row, and the pages do
+  not say what to write.** `decide` wants a row for each state; `trustbelt docs blocks command
+  conditions` speaks of `nothing` for a late answer only, not of when `nothing` and when an error.
 - **Which obligation reads every value of an event, and which only what `decide` gives, is not
   said.** `may become` is held of every value an event's fields may take; a state's invariant and
   `steps left` of what `decide` gives. The message of the first stood at `handles`, not at the
   arrow that read the event.
 - **`steps left` where a later command chooses the amount has no pattern.** The author counted
   from the largest number the type holds, by a guess that passed.
-- **Smaller.** `!=` is taken and is not listed among the comparisons of `forms.md`; `trustbelt
+- **Smaller.** `!=` is taken and is not listed among the comparisons of `trustbelt docs blocks
+  value_objects operations`; `trustbelt
   fmt` prints nothing, so it never says what it changed; a request and what an actor is told
   that differ in case alone (`PayOut`, `Payout`), and an event and a state of one name, are taken
   without a word.
@@ -344,10 +346,10 @@ What the same domain met when it grew a ledger (the probe of item 5 of "Importan
   before Verus, so whether a statement over a list proves is learnt only by running Verus by
   hand, outside the gates.
 - **Over a row of two commands the scenario's messages blame each true part of the ending**
-  ("rejected, or carried out otherwise than `events:` says"); `failures.md` explains it, the
-  message alone misleads.
+  ("rejected, or carried out otherwise than `events:` says"); `trustbelt docs failures scenario
+  ending` explains it, the message alone misleads.
 - **The chain lemmas are read in the frame.** For `linked_at`, `joined` and `begun` the author
-  read `context.rs`; `proofs.md` did not carry a chain of this length.
+  read `context.rs`; `trustbelt docs proofs` did not carry a chain of this length.
 
 What an author of a proof by hand, or a person in an editor, meets:
 
@@ -386,6 +388,22 @@ The store, for whoever writes or runs one:
   conflict or panic, or be written without the skeleton.
 
 ## Low: everything else
+
+- **The worked example and the domain layer are not pages of `trustbelt docs`.** `docs/domain.md`
+  says what each block becomes and what Verus proves of it, and adds a command to the shop step
+  by step with what the tool says at each step; the tool carries neither, so an author with the
+  release alone reads the blocks' forms and the shop, not the walk of a change. Proposed: the
+  worked example as an area of its own, a step a page, its source still replayed by its test.
+- **A page split for its size is named by its number.** A text that does not fit one page (the
+  full text or a case of a rule, a block of the shop) is split at its blank lines into `<name>-1`,
+  `<name>-2`, ..; where it grows past a page or shrinks back into one, its pages are named
+  otherwise (`accepted` becomes `accepted-1`), and a command written to the old name no longer
+  prints a page. The test of every command finds each in the repository; an author's notes are
+  not found.
+- **`trustbelt docs find` matches the letters of each word.** A page is found where its words,
+  its summary or its text hold each word as written, so `refusing` does not find `refuses`, and the
+  order is a count of where each word stands. Enough for the words of the blocks; a reader who
+  searches in other words is sent to the index.
 
 - **No `each` inside an `each`.** A row issues one thing for each element of a list its event
   carries, and the closure of an `each` gives no `each` of its own, so a list inside each element
@@ -516,8 +534,8 @@ Do not propose these again without a new reason:
   depends on);
 - a cap on the lines of the frame (what goes in is still only what is proved once for every
   domain, closes a demonstrated hole, or what an author would not get right alone);
-- `trustbelt add`, a command that adds a block to a crate (the skill and `trustbelt explain
-  <block>` show its forms; such a command would only write a placeholder);
+- `trustbelt add`, a command that adds a block to a crate (`trustbelt docs blocks` shows its
+  forms; such a command would only write a placeholder);
 - Value and Measure as blocks, the frame's own notion of time, the frame's own codec: time and
   identifiers arrive in the command;
 - continuous integration of ours: TrustBelt is a framework, a user's own pipeline runs `trustbelt

@@ -24,10 +24,12 @@ use crate::workspace::Kind;
 /// A rule.
 pub struct Rule {
     pub name: &'static str,
-    /// What the rule holds, in one or two sentences: what `trustbelt rules` prints.
+    /// What the rule holds, in a short sentence: the line of `trustbelt docs rules` that lists it.
+    pub summary: &'static str,
+    /// What the rule holds, in one or two sentences: the first lines of its page.
     pub holds: &'static str,
-    /// The rest of what it holds, which `trustbelt explain` alone prints; empty where `holds` says
-    /// it all.
+    /// The rest of what it holds, in paragraphs, its page of its own; empty where `holds` says it
+    /// all.
     pub fine: &'static str,
     /// The kinds of crate the rule holds for; none for a rule of the workspace as a whole.
     pub applies: &'static [Kind],
@@ -121,8 +123,8 @@ pub const TEST_ATTRIBUTES: [&str; 4] = ["bench", "ignore", "should_panic", "test
 /// What a test in a domain crate is written as instead, the end of every refusal of one.
 pub const SCENARIO: &str = "state what it would show as a `scenario!`, in which an actor sends a \
                             command to a bounded context and the block states the context it \
-                            ends in, its events, its requests and its reply (`trustbelt explain \
-                            scenario` shows its forms)";
+                            ends in, its events, its requests and its reply (`trustbelt docs \
+                            blocks scenario` shows its forms)";
 
 /// The refusal of a test in a proved crate, after what is refused: a scenario stands for it.
 fn no_test(_kind: Kind) -> String {
@@ -303,6 +305,7 @@ pub const PROOF_RULES: [&str; 11] = [
 pub const RULES: [Rule; 21] = [
     Rule {
         name: "unparsed",
+        summary: "Every file parses as Verus, and every block expands.",
         holds: "Every .rs file of the crate parses as Verus, and in a domain crate every block \
                 expands into what parses as Verus.",
         fine: "Every .rs file of the crate parses as Verus, inside and outside `verus!`, and in a \
@@ -317,6 +320,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "unverified",
+        summary: "Outside `verus!` only imports, `mod name;`, attributes and the blocks; the compiler reads no file the rules did not.",
         holds: "Outside `verus!` a proved crate holds only `use`, `mod name;`, `extern crate`, \
                 attributes, inner doc comments and the frame's blocks, and the compiler reads no \
                 file the rules did not.",
@@ -341,6 +345,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "blocks",
+        summary: "A domain crate is written in the five blocks, and by hand only in proofs, helpers and the code of a formula.",
         holds: "A domain crate is written in the five blocks, at the top of a file, and by hand \
                 only in proofs, helper formulas and the code of a formula inside `verus!`; each \
                 name a block declares is declared once.",
@@ -383,6 +388,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "taken",
+        summary: "No name a block writes is one the author or another block declares.",
         holds: "No name a block writes is a name the author declares too, or one another block \
                 writes.",
         fine: "Read over all the files of a domain crate, no name a block takes is a name of the \
@@ -422,6 +428,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "conditions",
+        summary: "An implementation of a trait adds no condition.",
         holds: "An implementation of a trait writes no `requires`, `recommends`, `ensures` or \
                 `returns` on its functions.",
         fine: "The frame's traits own every condition. In a domain crate the blocks write every \
@@ -438,6 +445,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "escapes",
+        summary: "No `assume`, `admit`, `axiom fn`, attribute that makes Verus trust, loosened lint or test.",
         holds: "No `assume`, `admit`, `assume_specification` or `axiom fn`, no attribute outside a \
                 short list, no lint loosened, no test, and no `verus!` inside a body.",
         fine: "No `assume`, `admit`, `assume_specification` or `axiom fn`, and no attribute but \
@@ -469,6 +477,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "hidden",
+        summary: "No condition of the build but `#[cfg(verus_only)]` on what the plain build erases.",
         holds: "No condition of the build (`#[cfg]`, `cfg!`, `env!`, `debug_assert!`, ..) but \
                 `#[cfg(verus_only)]` on what the plain build erases, and what it imports stands \
                 only where the plain build erases it.",
@@ -508,6 +517,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "wildcards",
+        summary: "No `match` arm catches every remaining case.",
         holds: "No `match` arm, no position of a tuple an arm matches, and no field of a variant \
                 another arm names a case in, catches every remaining case: `_`, or a plain name.",
         fine: "No `match` has an arm that catches every remaining case: `_`, or a plain name such \
@@ -525,6 +535,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "literals",
+        summary: "No bare number or text outside `value_objects!` and example data.",
         holds: "No bare number or text in a domain crate but in `value_objects!`, where each gets \
                 its type and its name, and where the grammar of the blocks takes one, as in \
                 example data (`OrderId(7)`).",
@@ -554,6 +565,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "inside",
+        summary: "No value taken apart, or built from a bare number, outside `value_objects!`.",
         holds: "Outside `value_objects!` and the proofs, no value is taken apart (`.0`) or built \
                 from a bare number (`OrderId(n)`), but in example data.",
         fine: "Outside `value_objects!`, no value is taken apart or built from a bare number: no \
@@ -576,6 +588,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "named",
+        summary: "What a block names stands in the crate and fits, and every proof and helper by hand is used.",
         holds: "What a block names stands in the crate and fits: a proof after `proved by` is a \
                 `proof fn`, a scenario after `shown by` or `after` a `scenario!` that can stand \
                 there; every proof and helper by hand is used.",
@@ -637,6 +650,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "reached",
+        summary: "Every state, command and aggregate is reached, and every row of `policies` that issues something is shown by a scenario.",
         holds: "Every state, command, internal command and aggregate is reached, no arrow leaves a \
                 terminal state, and every row of `policies` that issues something has its event in \
                 a scenario's `events`.",
@@ -680,6 +694,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "known",
+        summary: "Each name one block uses of another is one the other declares.",
         holds: "Each name one block uses of another is one the other declares, written as it \
                 declares it: an aggregate, a command, an event, a state, a field, a table, an \
                 actor, a request, an operation of a value.",
@@ -703,8 +718,8 @@ pub const RULES: [Rule; 21] = [
                fields and no other (by its name alone when it carries none), and `decide`, a permit or a fact reads only fields of its \
                command; each table holds an `aggregate!` of the crate (in a crate that declares \
                one; in one that declares none, the compiler says it), and each command is routed \
-               to a table of the aggregate it changes; a permit that names its actor by a field of \
-               the command or by its key names one of the type the actor carries, and a field it \
+               to a table of the aggregate it changes.\n\n\
+               A permit that names its actor by a field of the command or by its key names one of the type the actor carries, and a field it \
                names is read by the command's `decide` (in a condition, or in the value of an \
                event) or by the fact on its row, since otherwise the sender names themselves and \
                the permit holds nothing; a command that declares a field `from facts` is routed \
@@ -715,14 +730,16 @@ pub const RULES: [Rule; 21] = [
                parentheses, an arm of a `match` or a branch of `if`, and that on every way \
                through it says once what each equals (no arm `true`, none that leaves out a \
                field another says), `(command.f == Case) == <condition>` only on a field whose \
-               type is a choice of two variants that carry nothing; each state of an aggregate a table holds by key, but its \
+               type is a choice of two variants that carry nothing.\n\n\
+               Each state of an aggregate a table holds by key, but its \
                initial and its terminal ones, has a row of `waiting`, which names what it waits \
                for or says `nothing`, and no row names the initial or a terminal state, which \
                follow from the aggregate; an invariant of \
                the context reads with `.has(..)` and `.at(..)` only tables of the context, and \
                names after `.at(..) is` a state of the table's aggregate; the type of each field \
                of a state, a command, an event and an error is no aggregate, command or bounded \
-               context of the crate; and a scenario's actor is an actor of the context, written \
+               context of the crate.\n\n\
+               A scenario's actor is an actor of the context, written \
                with a value exactly when it carries one, and one of the type it carries, its \
                command an external command of the context, under a key of its table's type, each \
                field of a context it writes out a field of the context, each key of a table of the \
@@ -732,8 +749,8 @@ pub const RULES: [Rule; 21] = [
                request of `sent` a request with one value for each type it holds, each command of \
                `later` an external command with one of the frame's reasons, the error of \
                `rejected` an error of its command with exactly what it carries, and `reply: \
-               Waiting(..)` a row of `waiting` with one value for each type it holds. In any \
-               crate, each operation a block calls on a value whose type the blocks state (a \
+               Waiting(..)` a row of `waiting` with one value for each type it holds.\n\n\
+               In any crate, each operation a block calls on a value whose type the blocks state (a \
                field of the command, a field of a state, in its invariant or through the name a \
                row binds, `self` and a parameter of an operation of `value_objects!`, a closure's \
                parameter written with its type, and the result of such a call where the \
@@ -775,6 +792,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "parts",
+        summary: "Every part is named by its context's `parts`, and every name there is a part.",
         holds: "Every part a `parts` names is a block of the crate in the module it names, every \
                 part is named by its context's `parts`, and no two parts of a context share a \
                 name.",
@@ -796,6 +814,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "unstated",
+        summary: "In what a block becomes, the kinds the frame counts are the things themselves, by name.",
         holds: "In what a block becomes, the kinds the frame counts (of events, arrows, errors and \
                 external commands) are those things by name, and a command `meets` the aggregate \
                 `step` decides it on.",
@@ -840,6 +859,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "manifest",
+        summary: "A domain crate depends on the frame, `vstd` and crates of shared values alone, with one target and the workspace's lints.",
         holds: "A proved crate depends on what its kind may alone (a domain crate on `vstd`, the \
                 frame, its macros and crates of shared values), for every build, has one target \
                 and takes the workspace's lints.",
@@ -873,6 +893,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "declared",
+        summary: "`[package.metadata.verus]` holds `verify` alone, and the line `layer` of a kind of crate that is gone is refused with what to write now.",
         holds: "`[package.metadata.verus]` of a crate's manifest holds `verify` alone, as `true` \
                 or `false`; the frame's sets `verify = true`, and the frame's macros' do not.",
         fine: "`[package.metadata.verus]` of a crate's manifest holds `verify` alone, as `true` or \
@@ -893,6 +914,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "plain",
+        summary: "A plain crate implements no frame trait, and calls no block.",
         holds: "A plain crate implements no trait of the frame, and calls none of the frame's \
                 blocks, under any name or path.",
         fine: "A plain crate, one Verus does not verify that reaches the frame (a store, an \
@@ -923,6 +945,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "patches",
+        summary: "The root manifest has no `[patch]` and no `[replace]`.",
         holds: "The workspace's root manifest has no `[patch]` and no `[replace]`.",
         fine: "",
         applies: &[],
@@ -935,6 +958,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "provenance",
+        summary: "Every package a proved crate builds on is of the workspace or from crates.io with a checksum, and `vstd` is at its pin.",
         holds: "In `Cargo.lock`, every package a proved crate builds on is of the workspace or \
                 from crates.io with a checksum, the frame's macros are of the frame's version, and \
                 `vstd` is at the pinned version.",
@@ -958,6 +982,7 @@ pub const RULES: [Rule; 21] = [
     },
     Rule {
         name: "macros",
+        summary: "The frame's macros are, byte for byte, the ones this tool was built with.",
         holds: "The frame's macros the workspace builds its blocks with are, byte for byte, the \
                 ones this tool was built with; `check`, `verify`, `expand` and `document` refuse \
                 to run otherwise.",
@@ -989,30 +1014,9 @@ pub fn rule(name: &str) -> Option<&'static Rule> {
     RULES.iter().find(|rule| rule.name == name)
 }
 
-/// What `trustbelt rules` prints: every rule, the kinds of crate it holds for and what it holds,
-/// and where the rest is.
-pub fn listing() -> String {
-    let mut out = String::new();
-    for rule in &RULES {
-        let kinds: Vec<&str> = rule.applies.iter().map(|kind| kind.name()).collect();
-        let held = if kinds.is_empty() {
-            "the workspace".to_string()
-        } else {
-            kinds.join(", ")
-        };
-        out.push_str(&format!(
-            "{}\n  for:   {held}\n  holds: {}\n",
-            rule.name, rule.holds
-        ));
-    }
-    out.push_str("\n`trustbelt explain <rule>` says the rest: why, and a case it accepts and one it rejects.\n");
-    out
-}
-
-/// What `trustbelt explain <rule>` prints: the rule, why, the kinds of crate it holds for, what it
-/// reads, and a case it accepts and a case it rejects, each indented by four spaces.
-pub fn explained(rule: &Rule) -> String {
-    let reads = match rule.reads {
+/// What a rule reads, in a sentence of its page.
+pub fn reads(rule: &Rule) -> &'static str {
+    match rule.reads {
         Reads::Source => {
             "every file of the crate, as its `mod`s reach them from the roots of its targets, \
              inside `verus!` too, and in a domain crate what each of the frame's blocks becomes, \
@@ -1040,32 +1044,17 @@ pub fn explained(rule: &Rule) -> String {
              cargo compiles, and the manifest of each as `cargo metadata` reads it; and the files \
              this tool's `trustbelt-dsl` was built from"
         }
-    };
+    }
+}
+
+/// The kinds of crate a rule holds for, in a sentence of its page.
+pub fn held(rule: &Rule) -> String {
     let kinds: Vec<&str> = rule.applies.iter().map(|kind| kind.described()).collect();
-    let held = if kinds.is_empty() {
+    if kinds.is_empty() {
         "the workspace as a whole".to_string()
     } else {
         kinds.join("; ")
-    };
-    let mut out = format!("{}: {}\n\n", rule.name, rule.holds);
-    if !rule.fine.is_empty() {
-        out.push_str(&format!("In full: {}\n\n", rule.fine));
     }
-    out.push_str(&format!(
-        "Why: {}\nHolds for: {held}\nReads: {reads}\n",
-        rule.why
-    ));
-    for (title, case) in [("Accepted", rule.accepted), ("Rejected", rule.rejected)] {
-        out.push_str(&format!("\n{title}:\n\n"));
-        for line in case.lines() {
-            if line.is_empty() {
-                out.push('\n');
-            } else {
-                out.push_str(&format!("    {line}\n"));
-            }
-        }
-    }
-    out
 }
 
 /// A source file of a crate of a kind.
@@ -3537,8 +3526,8 @@ fn layer(package: &Package, _kind: Kind, path: &Path, text: &str) -> Vec<Finding
          only the domain is proved, and an application is a plain crate, which Verus does not \
          verify, above the domain crates it depends on; delete `[package.metadata.trustbelt]`, \
          and in an application crate `[package.metadata.verus] verify = true` too, and write its \
-         code as plain Rust, outside `verus!` (`trustbelt explain changes` says what else \
-         changed, and `trustbelt explain application` how an application is written now)"
+         code as plain Rust, outside `verus!` (`trustbelt docs changes 0.2.0 removed` says what \
+         else changed, and `trustbelt docs application` how an application is written now)"
     );
     vec![Finding {
         rule: "declared",
@@ -5092,7 +5081,7 @@ fn named_proofs(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
                      `handles` or a row of `steps left`, or `self` and each parameter of the \
                      operation, a number as the `int` it holds, after an operation of \
                      `value_objects!`; it ensures what Verus needs to see the obligation there, \
-                     which the block still asserts (`trustbelt explain <block>`)"
+                     which the block still asserts (`trustbelt docs proofs argument`)"
                 ),
             });
         }
@@ -7702,21 +7691,9 @@ pub broadcast proof fn lemma_a_desk_of_one_ticket_holds_it(id: TicketId, ticket:
         }
     }
 
-    /// The case `explain` prints under `title`, without its indentation.
-    fn printed_case(explained: &str, title: &str) -> Option<String> {
-        let start = explained.find(&format!("\n{title}:\n\n"))? + title.len() + 4;
-        let lines: Vec<&str> = explained[start..]
-            .lines()
-            .take_while(|line| line.is_empty() || line.starts_with("    "))
-            .map(|line| line.strip_prefix("    ").unwrap_or(line))
-            .collect();
-        let case = lines.join("\n").trim_end().to_string();
-        (!case.is_empty()).then(|| format!("{case}\n"))
-    }
-
     /// The help of `verify` and its row in the tool's README say that it runs every rule on the
     /// crates to prove, and name each rule it runs on every other plain crate, so neither says it
-    /// runs less than it does; and the README has a row for each rule.
+    /// runs less than it does.
     #[test]
     fn the_help_and_the_readme_of_verify_name_every_rule_it_refuses_on() -> Result<()> {
         let main = include_str!("main.rs");
@@ -7731,18 +7708,6 @@ pub broadcast proof fn lemma_a_desk_of_one_ticket_holds_it(id: TicketId, ticket:
             .find(|line| line.starts_with("| `trustbelt verify"))
             .context("no row of `verify` in the README")?;
         assert!(help.contains("every rule") && row.contains("every rule on the crates to prove"));
-        // Its table of the rules has a row of each, and no other.
-        let rows: Vec<&str> = readme
-            .lines()
-            .filter_map(|line| line.strip_prefix("| `")?.split_once("` |"))
-            .map(|(name, _)| name)
-            .filter(|name| !name.starts_with("trustbelt"))
-            .collect();
-        assert_eq!(
-            rows,
-            RULES.map(|rule| rule.name),
-            "the README's rows of the rules"
-        );
         let on_plain = PROOF_RULES
             .into_iter()
             .filter(|name| rule(name).is_some_and(|r| r.applies.contains(&Kind::Plain)));
@@ -7759,42 +7724,31 @@ pub broadcast proof fn lemma_a_desk_of_one_ticket_holds_it(id: TicketId, ticket:
         Ok(())
     }
 
-    /// Every rule `trustbelt rules` lists is explained with a case it accepts and a case it
-    /// rejects, as `trustbelt explain` prints them: the first has no finding at all, the second a
-    /// finding of that rule and of no other. A rule added without both cases fails here.
+    /// Every rule has a case it accepts and a case it rejects, which its pages print (`trustbelt
+    /// docs rules <name> accepted`): the first has no finding at all, the second a finding of that
+    /// rule and of no other. A rule added without both cases fails here.
     #[test]
     fn every_rule_accepts_its_accepted_case_and_rejects_its_rejected_case() -> Result<()> {
-        let listing = listing();
-        let listed: Vec<&str> = listing
-            .lines()
-            .take_while(|line| !line.is_empty())
-            .filter(|line| !line.starts_with(' '))
-            .map(str::trim)
-            .collect();
-        assert_eq!(listed, RULES.map(|rule| rule.name), "{listing}");
         let mut names = BTreeSet::new();
-        for name in listed {
-            assert!(names.insert(name), "{name} is listed twice");
-            let rule = rule(name).with_context(|| format!("{name} cannot be explained"))?;
-            let explained = explained(rule);
-            assert!(
-                explained.starts_with(&format!("{name}: {}", rule.holds)),
-                "{explained}"
-            );
-            for text in [rule.holds, rule.why] {
+        for rule in &RULES {
+            let name = rule.name;
+            assert!(names.insert(name), "{name} is a rule twice");
+            for text in [
+                rule.summary,
+                rule.holds,
+                rule.why,
+                rule.accepted,
+                rule.rejected,
+            ] {
                 assert!(!text.trim().is_empty(), "{name} lacks a text");
             }
-            // What `rules` prints of a rule is a sentence or two; the rest is `fine`.
+            // The first lines of a rule's page are a sentence or two; the rest is `fine`.
             assert!(
                 rule.holds.len() <= 220 && rule.holds.matches(". ").count() <= 1,
                 "{name}: `holds` is more than two short sentences: put the rest in `fine`"
             );
-            let accepted = printed_case(&explained, "Accepted")
-                .with_context(|| format!("{name} is explained with no accepted case"))?;
-            let rejected = printed_case(&explained, "Rejected")
-                .with_context(|| format!("{name} is explained with no rejected case"))?;
-            assert_eq!(accepted.trim_end(), rule.accepted.trim_end(), "{name}");
-            assert_eq!(rejected.trim_end(), rule.rejected.trim_end(), "{name}");
+            let accepted = format!("{}\n", rule.accepted.trim_end());
+            let rejected = format!("{}\n", rule.rejected.trim_end());
             let found = findings_of(rule, &accepted)?;
             assert!(
                 found.is_empty(),
@@ -9177,7 +9131,7 @@ impl<R: DeskPort> ReadsFacts<Reopen> for DeskWorking<R> {}
             );
             assert!(found[0].contains(gone), "{found:?}");
             assert!(
-                found[0].contains("`trustbelt explain changes`"),
+                found[0].contains("`trustbelt docs changes 0.2.0 removed`"),
                 "{found:?}"
             );
         }

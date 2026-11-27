@@ -761,19 +761,24 @@ fn a_step_that_changes_what_no_event_says_does_not_verify() -> Result<()> {
     )
 }
 
-/// The row of `docs/failures.md` that starts with `row` quotes, where Verus points, the `piece` a
-/// run of its failure prints, so that a formula the block no longer writes is not quoted there.
+/// The obligation of `docs/failures.md` broken by hand that starts with `row` quotes, where Verus
+/// points, the `piece` a run of its failure prints, so that a formula the block no longer writes
+/// is not quoted there.
 fn page_points_at(row: &str, piece: &str) -> Result<()> {
     let page = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/failures.md"),
     )?;
-    let line = page
-        .lines()
-        .find(|line| line.starts_with(&format!("| {row}")))
-        .ok_or(format!("docs/failures.md has no row `{row}`"))?;
+    let start = page
+        .find(&format!("- **Broken by hand**: {row}"))
+        .ok_or(format!(
+            "docs/failures.md breaks no obligation by hand that starts `{row}`"
+        ))?;
+    let told = page[start..].split("\n\n").next().unwrap_or_default();
+    let told = told.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        line.contains(piece),
-        "the row `{row}` of docs/failures.md does not quote `{piece}`, which the run prints: {line}"
+        told.contains(piece),
+        "the obligation `{row}` of docs/failures.md does not quote `{piece}`, which the run \
+         prints: {told}"
     );
     Ok(())
 }

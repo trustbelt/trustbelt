@@ -1,4 +1,6 @@
-# Writing a store
+<!-- The tool carries this page and prints it a heading at a time: `trustbelt docs store`. -->
+
+# store: Writing a store around a domain: the port, a command carried out, the outbox, writers.
 
 A store keeps a bounded context for its domain: the aggregates, what happened (the journal), the
 outbox, and the reply to each command. Only the domain is proved. A store is plain Rust: nothing
@@ -6,9 +8,7 @@ proves it, it rests on Rust's types and on you, and the conformance run compares
 reference store in memory. The domain is consistent given that what the store hands it was written
 by the domain's own chains.
 
-`trustbelt explain store` prints this page; `trustbelt skill --write` writes it beside the skill.
-
-## What the domain gives you
+## given: What the domain gives a store: the port, the working set, and what each method answers.
 
 `bounded_context!` writes two things a store uses: the port, whose conditions your store keeps,
 and the working set over it, proved in the domain crate:
@@ -31,7 +31,7 @@ The working set carries a command out in memory, with everything its policies is
 condition. The conditions are proved of the port that holds the context in memory
 (`ShopInMemory`); your port is trusted to keep them, and the conformance run tests it.
 
-## A command carried out, with nothing else
+## carry: A command carried out, with nothing but the frame.
 
 A store needs no crate but the frame. These are the lines that carry a command out:
 
@@ -61,10 +61,10 @@ match carry(&mut working, &Routed::External(command)) {
 }
 ```
 
-That is all the domain asks. Everything below is one way to do the rest, which you may take,
-change or leave.
+That is all the domain asks. The pages after this one (`trustbelt docs store skeleton` on) are
+one way to do the rest, which you may take, change or leave.
 
-## The skeleton: `trustbelt-application`
+## skeleton: The skeleton of a store in `trustbelt-application`, and the reference in memory.
 
 `trustbelt-application` holds a skeleton of a store in plain Rust: `store::Store`, a shape of a
 store, and `execute`, `answer` and `send_later`, which carry a command out against one; and
@@ -119,6 +119,8 @@ impl Store for Database {
 }
 ```
 
+## execute: What `execute`, `answer` and `send_later` give and write, case by case.
+
 `execute`, `answer` and `send_later` give `Result<Decided, Unavailable>`: what the domain
 decided, one of three outcomes by its name (`Decided::Rejected`, `Nothing`, `Happened`), or why the
 domain was not asked. What `execute` does with it:
@@ -140,7 +142,7 @@ domain was not asked. What `execute` does with it:
 only an answer that changed something is kept: one the domain rejected, or decided as nothing, is
 told to its sender and not kept, so the request stays open for a later answer.
 
-## The outbox
+## outbox: The outbox: a place for each entry, never given again, and delivery.
 
 | Rule | Why |
 |---|---|
@@ -150,7 +152,7 @@ told to its sender and not kept, so the request stays open for a later answer.
 | `entry` gives what stands at a place, never something else later | `answer` checks the request at the place before it carries the answer out |
 | `undelivered` gives one entry not delivered, any one | which, and who takes it among several workers, is yours |
 
-## One writer or many
+## writers: One writer or many: each command takes effect on everything before it.
 
 The commands written to your store take effect one after another, each on everything before it.
 `commit` and `reject` take effect right after the `open` that handed out the unit of work, or fail
@@ -167,7 +169,7 @@ stored. Every unit of work `open` hands out ends in exactly one of `commit`, `re
 Let nothing but the domain's chain write the tables of a context: the domain's invariants hold of
 what its chains wrote, and of nothing else.
 
-## How a store is held to it
+## conformance: How a store is held to the reference store in memory.
 
 `trustbelt-conformance` runs the same random operations on your store and on `Memory`, and
 compares after each: the answers, the aggregates, the replies, the journal, and the outbox, each

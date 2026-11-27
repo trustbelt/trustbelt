@@ -45,16 +45,16 @@ them, and the gate `format` fails while a file's imports are not what it writes.
 gate parses each file as the rule `unparsed` does, and a file that does not parse is reported in
 that rule's words and given to no formatter. By hand a file
 imports only what a proof by hand names of `vstd` and the frame (under `#[cfg(verus_only)]` where only proofs use it; `trustbelt
-explain hidden`). A part of a bounded context is read where the declaring block stands, so its
+docs rules hidden`). A part of a bounded context is read where the declaring block stands, so its
 names are imported there.
 
 ## The forms of the blocks
 
-`trustbelt explain <block>` prints every form of a block: what it is for, the block whole as
-`trustbelt new` writes it, each field in order with what it decides and how it is written, and
-every other form, each quoted from an example where one writes it (`value_objects`, `aggregate`,
-`command`, `bounded_context`, `part`, `scenario`). A test expands every form it prints with the
-block's own macro. The same text is the skill's [`forms.md`](../skills/trustbelt-domain/forms.md).
+`trustbelt docs blocks <block>` prints every form of a block, a page each: what it is for, the
+block whole as `trustbelt new` writes it, each field in order with what it decides and how it is
+written, and every other form, each quoted from an example where one writes it (`value_objects`,
+`aggregate`, `command`, `bounded_context`, `part`, `scenario`). A test expands every form it
+prints with the block's own macro.
 The sections below say what each block becomes and what Verus proves of it. What a block refuses,
 it says at the line, with what to write.
 
@@ -192,7 +192,7 @@ Each is refused where it is written, with what to write instead:
 An aggregate is a container of its states. Its head holds its name and its states, and `handles`,
 the commands that change it, is the first field after them, as the tables stand in the head of a
 bounded context. Each state says what it holds and the invariant that holds there, and a state
-with an invariant gives a value of it that the invariant refuses (`refuses`; `trustbelt explain
+with an invariant gives a value of it that the invariant refuses (`refuses`; `trustbelt docs blocks
 aggregate`). An aggregate with `terminal` states is a process, and each command that changes it is
 a step of it; `terminal: none` says it is not one, and it then writes no `steps left`.
 
@@ -234,7 +234,7 @@ refuses nothing of its state does not verify. The full statement is the row of `
 ## A command
 
 A command is a request to do something, and it can be rejected. Its block says what can come of
-it (`trustbelt explain command`). Each line of `events` is an arrow of the aggregate, and the
+it (`trustbelt docs blocks command`). Each line of `events` is an arrow of the aggregate, and the
 events of an aggregate are those of the commands that change it. `decide` is a tree of conditions
 over the states, written for every state; an event is decided only in a state it has an arrow
 from. Who may send a command is not said here: the bounded context says it, once, for each
@@ -358,7 +358,7 @@ no input gives does not verify, and is deleted.
 ## The bounded context
 
 `bounded_context!` holds the aggregates in tables, says who may do what, the policy of each event,
-what each state waits for and the invariants across the aggregates (`trustbelt explain
+what each state waits for and the invariants across the aggregates (`trustbelt docs blocks
 bounded_context`). The key of a table, each value a request or a thing awaited holds, and what an
 actor carries are values of `value_objects!`; a command binds its key by its name alone,
 `PlaceOrder(id)`, as `policies` binds `Order(id)`, and its type is its table's, said once. A type
@@ -697,7 +697,7 @@ table](#the-frames-blocks-behind-them).
 ### A bounded context in parts
 
 A large context may be written in parts, in other files of its crate, each beside its aggregate
-(`trustbelt explain part`). The block that declares the context names each part in `parts`, which
+(`trustbelt docs blocks part`). The block that declares the context names each part in `parts`, which
 only a context in parts writes; the tables, `parts` and `actors` stand there alone.
 A crate is still one bounded context: one declaring block.
 
@@ -727,7 +727,7 @@ and for a part the `macro_rules!` it becomes.
 ## A scenario
 
 A scenario is one command carried out in a stated bounded context, and all that comes of it,
-proved on concrete values (`trustbelt explain scenario`). A domain crate holds no test: what a test
+proved on concrete values (`trustbelt docs blocks scenario`). A domain crate holds no test: what a test
 would show is proved as a scenario. It starts from one of three contexts, written in `given`:
 
 | `given` | The context | What is proved of it |
@@ -880,8 +880,8 @@ after.
 A block is a macro and sees only its own text. What one block names of another (an aggregate a
 command `changes`, a state `decide` or `waiting` names and what it holds, a row of `policies` for
 each event, the actor of a scenario and what it carries) the rule `known` reads over every block of
-the crate, before the compiler, and says at the author's line what to write; `trustbelt explain
-known` says it in full. A state is spelled the same in every block: `Open` where nothing of it is
+the crate, before the compiler, and says at the author's line what to write; `trustbelt docs
+rules known` says it in full. A state is spelled the same in every block: `Open` where nothing of it is
 read, `Open(order)` where it is. While a block names another wrongly, the rule
 `reached` says nothing: what it would find unreached is then most often that mistake.
 
@@ -1093,8 +1093,8 @@ nothing, and a rule of the tool now refuses each:
 The tool runs these rules on what is written by hand and on what each block becomes, expanded by
 its own copy of the macros; it refuses to run on a workspace whose macros are not that copy, byte
 for byte (the rule `macros`), so what the rules read of a block is what the compiler builds.
-`trustbelt rules` lists every rule, and `trustbelt explain <rule>` shows a case it accepts and a
-case it rejects.
+`trustbelt docs rules` lists every rule, and the page of each shows a case it accepts and a case it
+rejects.
 
 One thing nothing refuses: a caller in plain Rust. `work::carry` requires a steady context and a
 command whose facts are true of it; a store, an application or a test can call it on a context

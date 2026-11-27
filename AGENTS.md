@@ -23,8 +23,8 @@ author, before anything else:
   only makes shorter what could already be written.
 - **A limit that remains is told at the author's line**, with its number and what to write
   instead, never met as a bare failure of the solver or of the compiler.
-- **What an author reads stands alone**: a message, `trustbelt explain`, the skill, a document a
-  release ships. It never names `BACKLOG.md`, never says to change the frame or to wait for it,
+- **What an author reads stands alone**: a message, a page of `trustbelt docs`, the skill, a
+  document a release ships. It never names `BACKLOG.md`, never says to change the frame or to wait for it,
   and never sends the reader to a file only this repository has.
 - **What is said to you here is not said to them.** "The frame is missing a lemma: say so" and
   "a person decides" below are for whoever works in this repository. To an author the same case
@@ -78,8 +78,8 @@ application, and we trust them with it.
    across a chain, the frame is missing a lemma: say so. A domain crate depends on `vstd`, the
    frame, its macros and crates of shared values only, and the frame names no technology.
 
-What else binds a domain crate is a rule of the tool: `trustbelt rules` lists them, and
-`trustbelt explain <rule>` shows a case each accepts and a case it rejects.
+What else binds a domain crate is a rule of the tool: `trustbelt docs rules` lists them, and the
+page of each shows a case it accepts and a case it rejects.
 
 ## Working here
 
@@ -90,16 +90,23 @@ What else binds a domain crate is a rule of the tool: `trustbelt rules` lists th
 - A new form of a block, or a new rule, comes with a message that names what is missing and shows
   an example, spans on the author's text, and a test that refuses it so.
 - A document says what exists and marks what is not built. Generated files are never edited by
-  hand: `DOMAIN.md` and `DOMAIN/` of a domain (`trustbelt document -p <crate> --write`), and
-  `forms.md`, `shop.rs`, `proofs.md` and `failures.md` of the skill, and the copies the tool
-  carries under `crates/trustbelt/skill/` (`SKILL=overwrite cargo test -p trustbelt --test
-  documents`, which writes them from `docs/`, the shop and `skills/trustbelt-domain/`).
+  hand: `DOMAIN.md` and `DOMAIN/` of a domain (`trustbelt document -p <crate> --write`), and the
+  copies the tool carries under `crates/trustbelt/docs/` (`DOCS=overwrite cargo test -p trustbelt
+  --test documents`, which writes them from `docs/` and the shop).
+- The tool's documentation is `trustbelt docs`, a tree of pages of at most 60 lines and 4,500
+  bytes, each named by three words at most. Its prose is the pages of `docs/` whose first line is
+  `# <area>: <summary>`: each heading `## <topic>: ..` and `### <part>: ..` is a page, and a line
+  `Next:` names where to go next. The forms of the blocks come from `trustbelt-dsl`'s
+  `reference`, the rules from `RULES`, the example from the shop. A message that sends a reader
+  somewhere names the exact `trustbelt docs ..` command; a test resolves each one.
+- The skill, `skills/trustbelt-domain/SKILL.md`, is one page, true of every release, that sends
+  an agent to `trustbelt docs`: what belongs to a release goes into a page of the tool, never
+  there.
 - A release owes the domains written with the one before it: a word or form of the grammar it
   renames or removes is still recognised for one release, refused at the author's token with what
-  to write now, and `skills/trustbelt-domain/changes.md` lists what it changed, which the tool
-  carries (`trustbelt explain changes`; [docs/release.md](docs/release.md), "What a release owes
-  its users"). Add to its section "The next release" in the change that renames, removes or adds
-  a form.
+  to write now, and `docs/changes.md` lists what it changed, which the tool prints (`trustbelt docs
+  changes`; [docs/release.md](docs/release.md), "What a release owes its users"). Add to its
+  section `next` in the change that renames, removes or adds a form.
 - `BACKLOG.md` holds everything open, in three groups by how likely a user of the framework is to
   meet the item: important (nine users in ten or more), medium (one in ten or more), low (the
   rest). Take work from the top. An item that says "the maintainers decide" waits for a person:
@@ -120,10 +127,11 @@ What else binds a domain crate is a rule of the tool: `trustbelt rules` lists th
 | `example/shop` | read it first: one of everything |
 | `example/lender`, `example/pair` | a crate of several files with facts across aggregates; two bounded contexts that share values |
 | `example/lender/application` | a plain crate: the lender's application layer ([docs/application.md](docs/application.md)), and its controller, which drives it in memory as an adapter does, every outcome named, with the tests of the layer end to end |
-| `example/grammar` | the forms `trustbelt explain` quotes that no other example writes |
+| `example/grammar` | the forms `trustbelt docs blocks` quotes that no other example writes |
 | `example/*/conformance` | plain crates: a domain's model for the conformance run, and the tests a domain crate cannot hold |
-| `skills/trustbelt-domain` | the skill an agent follows to write a domain; `SKILL.md` and `changes.md` are written by hand |
-| `crates/trustbelt/skill` | the copies of the skill the tool carries, for `trustbelt skill` and `trustbelt explain proofs\|failures\|changes` |
+| `docs` | the documents of the repository, and the prose of each area of `trustbelt docs` |
+| `crates/trustbelt/docs` | the copies the tool carries of that prose and of the shop, for `trustbelt docs` |
+| `skills/trustbelt-domain` | the skill an agent may install: one page, `SKILL.md`, that sends it to `trustbelt docs` |
 
 ## Commands
 
@@ -134,12 +142,10 @@ trustbelt setup               # the pinned Verus into ~/.trustbelt, checked by s
 trustbelt check               # the six gates in order: format, the rules, Clippy, the document, the tests, Verus
 trustbelt verify [--explain]  # the rules, then Verus with --no-cheating on every proved crate, from a clean state
 trustbelt fmt                 # the imports of a domain crate, cargo fmt, and verusfmt inside `verus!`
-trustbelt rules               # every rule: what it holds and why
-trustbelt explain <rule>      # one rule, with a case it accepts and a case it rejects; or every form of a block
 trustbelt expand -p <crate>   # what each block of a domain crate becomes, as plain Rust
 trustbelt document -p <crate> # the document generated from its blocks; --write writes it, --check checks it
 trustbelt new <name>          # a new domain crate that passes every gate as written
-trustbelt skill [--write]     # the skill: its page printed, or its directory written
+trustbelt docs [<words>]      # the documentation, a page at a time; `find <words>` searches it
 ```
 
 ## Working with Verus
@@ -148,7 +154,8 @@ trustbelt skill [--write]     # the skill: its page printed, or its directory wr
   `Cargo.toml`, `vstd` again as a dependency there, and the toolchain in `rust-toolchain.toml`:
   change them together.
 - `trustbelt fmt` writes the imports; by hand only what a proof by hand names of `vstd` and the
-  frame (`trustbelt explain hidden`). A proof by hand follows a template of `docs/proofs.md`.
+  frame (`trustbelt docs rules hidden`). A proof by hand follows a template of `trustbelt docs
+  proofs`.
 - `verusfmt` breaks `a matches P || b matches Q`: write `(a matches P) || (b matches Q)`.
 - `cargo verus` does not prove a crate again when it thinks nothing changed; `trustbelt verify`
   cleans the proved crates first.

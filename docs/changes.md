@@ -1,14 +1,28 @@
-# What each release changed
+<!-- The tool carries this page and prints it a heading at a time: `trustbelt docs changes`. A
+release adds what it changed to the section `next`, which becomes its own when it is made. -->
 
-The forms of the blocks each release renamed, removed or added, and what to write now; the newest
-first. A word or form a release renames or removes is still recognised by the next release: the
-block refuses it at your token and says what to write instead. After installing another release,
-read the releases since yours here, write the skill again (`trustbelt skill --write`), and run
-`trustbelt check`: each message stands at a line to change.
+# changes: What each release changed, the newest first, and what to write now.
 
-## The next release, after 0.2.0
+The forms of the blocks each release renamed, removed or added, what else changed for an author,
+and what to write now; the newest first. A word or form of the blocks a release renames or removes
+is still recognised by the next release: the block refuses it at your token and says what to
+write instead.
+
+## next: The next release, after 0.2.0: `trustbelt docs`, and a context of 150 commands.
 
 Changed:
+
+- **`trustbelt docs` prints all the documentation**, a small page at a time, from the release
+  installed: the index, then the areas, each topic and each part, each page named by its words
+  (`trustbelt docs blocks aggregate states`), and `trustbelt docs find <words>`. It replaces
+  `trustbelt explain`, `trustbelt rules` and `trustbelt skill`, which are gone: what `trustbelt
+  explain escapes` printed is `trustbelt docs rules escapes`, what `trustbelt explain aggregate`
+  printed is `trustbelt docs blocks aggregate`, and what `trustbelt explain proofs` printed is
+  `trustbelt docs proofs`. Each message of the tool and of the blocks names the page that holds
+  its answer.
+- **The skill `trustbelt-domain` is one page**: what is true of every release, and how to install
+  the tool and reach `trustbelt docs`. The tool no longer writes or prints it, and it ships no
+  other file: the forms, the shop, the proofs and the failures are pages of `trustbelt docs`.
 
 - **A bounded context holds at most 150 commands**, where 0.2.0 refused more than 100, and a
   context past it is written all the same beside its refusal, so the compiler says the refusal
@@ -25,9 +39,9 @@ Changed:
   each back its own name: `a_paid_order::given()` names it as before. A name of your own that
   ends in `_of_<scenario>` may now be taken: the rules say which.
 
-## 0.2.0
+## 0.2.0: The release 0.2.0: facts on every way, rejections by name, only the domain proved.
 
-Changed:
+### changed: What 0.2.0 changed in the blocks and the frame.
 
 - **A fact says what each field `from facts` equals on every way through it**, in each arm of a
   `match` and each branch of an `if`, and the application reads the field's value from it. Refused
@@ -53,17 +67,16 @@ Changed:
   `rejected: NotFound`, `rejected: AlreadyExists` or `rejected: ChainRejected`. A scenario that
   ends in a rejection now proves the exact `Rejection` its chain gives, with the error's value.
 
-Added:
+### added: What 0.2.0 added: lemmas for an argument, facts over lists, `each`, any chain.
 
 - **A lemma by hand gives Verus an argument where it does not find one alone**: `, proved by
   lemma_..` after an arrow of `command!`, a command of `handles` or a row of `steps left` of
   `aggregate!`, and `proved by lemma_..` after what an operation of `value_objects!` gives. The
-  block calls the lemma and still asserts its own obligation ([proofs.md](proofs.md), "An argument
-  for a proof a block writes").
+  block calls the lemma and still asserts its own obligation (`trustbelt docs proofs argument`).
 - **A fact may read a table for each element of a list the command carries**
   (`command.members.all(|member: MemberId| match members.get(member) { .. })`), **or name a
   question written by hand**: a helper formula `spec_<name>` over the tables and its code `<name>`
-  (`trustbelt explain bounded_context`).
+  (`trustbelt docs blocks bounded_context fact-question`).
 - **A list reads one element by a condition**, `first(|x: T| .., otherwise)`; an arrow of an event
   may write a closure over a list (`rack.tools.without(|held: Tool| held.id == command.tool)`,
   `replacing(..)`); and the application makes a list with `new(&[..])`, which refuses more
@@ -72,9 +85,10 @@ Added:
   <Type>| now <Command>(..)` issues a command at once for each element of a list the row's event
   carries; the closure may give `attempt`, `outside` or `later` as well, and an `each` stands
   beside fixed things in any order: `each attendees, |attendee: MemberId| now Certify(attendee),
-  outside PrintCertificates(attendees)` (`trustbelt explain bounded_context`). A command whose row
-  has an `each` that issues `now` or `attempt` is proved by hand with `lemma_carried_joined`, `lemma_linked_each` and
-  `lemma_linked_each_keeps` ([proofs.md](proofs.md)).
+  outside PrintCertificates(attendees)` (`trustbelt docs blocks bounded_context each`). A command
+  whose row has an `each` that issues `now` or `attempt` is proved by hand with
+  `lemma_carried_joined`, `lemma_linked_each` and `lemma_linked_each_keeps` (`trustbelt docs proofs
+  each`).
 - **`scenario!` walks a chain of any shape.** Beside the line and the things one event issues, a
   chain of another shape (a fan after a line, a fan whose commands lead on, a row of two commands
   at once that each lead on) is walked depth first, in the order its events happen, as far as 7
@@ -82,18 +96,20 @@ Added:
   long for the walk of its shape ``), with what to write.
 - **A scenario takes `proved by <lemma>`**, after `reply:`, where no walk takes its chain: a lemma
   by hand ensures `carried(<scenario>::given(), Routed::External(<scenario>::command())) ==
-  Ok(<scenario>::ended())`, and the block asserts each part of the ending from it
-  ([proofs.md](proofs.md), "A scenario proved by hand").
-- **The guides come with the tool.** `trustbelt skill` prints this skill and `trustbelt skill
-  --write` writes its directory; `trustbelt explain proofs`, `failures`, `changes`, `store` and
-  `application` print its pages.
+  Ok(<scenario>::ended())`, and the block asserts each part of the ending from it (`trustbelt docs
+  proofs scenario`).
+- **The guides come with the tool.** The skill of an agent that writes a domain, writing a proof,
+  where Verus refuses a domain, what each release changed, writing a store and writing an
+  application are printed by the tool, from the release installed (in the next release, by
+  `trustbelt docs`).
 - **`trustbelt-application`**, a crate of plain Rust around a domain: a skeleton of a store
   (`store::Store`, `execute`, `answer`, `send_later`), the reference store in memory
   (`memory::Memory`), and a skeleton of an application (`application::Said`, `send`,
   `send_answer`, `Outside`, `deliver_at`, `deliver_next`, `give_up`). Each may be used, replaced
-  or left; `trustbelt explain store` shows the few lines that carry a command out with none of it.
+  or left; `trustbelt docs store carry` shows the few lines that carry a command out with none of
+  it.
 
-Removed:
+### removed: What 0.2.0 removed: the proved store and application, and the application crate.
 
 - **Only the domain is proved.** The frame keeps the blocks and a chain carried out in memory
   (`work`); its `store`, `memory` and `application` moved to `trustbelt-application` as plain
@@ -110,7 +126,7 @@ Removed:
   `complete`; `Outside` keeps `hand`, takes `sends_later` for the commands the domain put off,
   and drops `answers_to`. The rule `application` is gone; `plain` holds an application.
 
-Changed, in `trustbelt-application`:
+### application: What 0.2.0 changed in `trustbelt-application`: outcomes, places, delivery.
 
 - **What carrying a command out gives names three outcomes.** `execute`, `answer`, `send_later`,
   `send` and `send_answer` give `Result<Decided, Unavailable>` where they gave a `Reply`:
@@ -131,6 +147,6 @@ Changed, in `trustbelt-application`:
 - `commit` and `reject` fail with `store::Conflict`; the conformance run's `Inspect` gives the
   outbox with places (`outbox`), and compares a store's places matched to the reference's.
 
-## 0.1.0
+## 0.1.0: The first release.
 
 The first release.

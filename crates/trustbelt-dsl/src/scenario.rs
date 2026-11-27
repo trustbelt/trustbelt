@@ -1978,7 +1978,7 @@ fn written(scenario: Scenario) -> syn::Result<(TokenStream, Vec<(Ident, Ident)>)
                              (a command that decides nothing, an attempt rejected) than the walk \
                              takes: write fewer of them in the scenario's data. Where the chain is as \
                              `events:` says, prove the ending by hand and name the lemma after the \
-                             ending, `proved by lemma_..,` (`trustbelt explain proofs`)"
+                             ending, `proved by lemma_..,` (`trustbelt docs proofs scenario`)"
                         ),
                         &walked,
                     );
@@ -2012,7 +2012,7 @@ fn written(scenario: Scenario) -> syn::Result<(TokenStream, Vec<(Ident, Ident)>)
                              walked as far as 20 events; or prove the ending by hand and name the \
                              lemma after the ending, `proved by lemma_..,`, which ensures \
                              `carried({name}::given(), Routed::External({name}::command())) == \
-                             Ok({name}::ended())` (`trustbelt explain proofs`)"
+                             Ok({name}::ended())` (`trustbelt docs proofs scenario`)"
                         ),
                         &quote_spanned! {name.span()=> !#depth_first },
                     );
