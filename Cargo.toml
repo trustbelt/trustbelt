@@ -42,6 +42,16 @@ x86-linux = "f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c"
 x86-macos = "c43dc9bac0a35a7551ffd56c838abe6145b85867b50506200631eccf221acd2e"
 x86-win = "221f471d5925c4b55362cbd20a1bb15333338962902c2283b3f2b4d4c8930456"
 
+# Debugging information was half of what a build wrote under `target/`, and nobody reads it with a
+# debugger here. The crates of the workspace keep their line tables, so a backtrace still names
+# the file and the line; a dependency keeps nothing. For a debugger, once:
+# `cargo build --config 'profile.dev.debug=true'`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # verusfmt, which the format gate and `trustbelt expand` run, is built optimised in the dev profile
 # too: unoptimised, it took a minute to format what the shop's blocks become.
 [profile.dev.package.verusfmt]
