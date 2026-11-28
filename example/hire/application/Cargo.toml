@@ -1,0 +1,23 @@
+[package]
+name = "hire-application"
+description = "The tool hire's application layer, driven in memory: a command that crosses contexts, a fact turned away, and the conformance run"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hire.workspace = true
+hire-values.workspace = true
+bookings.workspace = true
+courses.workspace = true
+racks.workspace = true
+members.workspace = true
+trustbelt-application.workspace = true
+trustbelt-conformance.workspace = true
+trustbelt-domain.workspace = true
+
+[dev-dependencies]
+proptest = "=1.12.0"
+
+[lints]
+workspace = true

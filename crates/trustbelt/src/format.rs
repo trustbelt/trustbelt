@@ -198,6 +198,19 @@ pub fn format(
     // The imports first, so that rustfmt sorts what the tool writes.
     let mut imported = true;
     for package in domains.iter().filter(|p| read(p)) {
+        // What a tie or a `joins` of the crate names, as the compiler gathers it.
+        let dependencies: Vec<&Package> = domains
+            .iter()
+            .copied()
+            .filter(|d| {
+                d.id != package.id
+                    && package
+                        .dependencies
+                        .iter()
+                        .any(|dep| dep.name == d.name.as_str())
+            })
+            .collect();
+        crate::blocks::show_dependencies(&dependencies)?;
         imported &= crate::imports::imports(package, root, check)?;
     }
     let mut formatted = imported && refused.is_empty();

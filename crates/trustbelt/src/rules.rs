@@ -58,6 +58,8 @@ pub enum Reads {
     Expansion,
     /// The files of the frame's macros the workspace builds on, where cargo builds them from.
     Macros,
+    /// The heads of the blocks of every domain crate of the workspace, together.
+    Workspace,
 }
 
 /// Where a rule is broken, and what to write instead.
@@ -223,7 +225,7 @@ fn inclusion_reason(name: &str) -> String {
 /// neither rename an item to or from one of these names nor declare an item of its own so named.
 /// A test of the tool reads the frame's source and fails when a trait of the frame is missing
 /// here, or a name here is no trait of the frame.
-pub const FRAME_TRAITS: [&str; 30] = [
+pub const FRAME_TRAITS: [&str; 31] = [
     "Aggregate",
     "Asks",
     "BoundedContext",
@@ -242,6 +244,7 @@ pub const FRAME_TRAITS: [&str; 30] = [
     "Key",
     "Knit",
     "Link",
+    "Locates",
     "Meets",
     "NoFieldFromFacts",
     "Open",
@@ -312,7 +315,7 @@ pub const PROOF_RULES: [&str; 11] = [
     "provenance",
 ];
 
-pub const RULES: [Rule; 21] = [
+pub const RULES: [Rule; 22] = [
     Rule {
         name: "unparsed",
         summary: "Every file parses as Verus, and every block expands.",
@@ -1017,7 +1020,81 @@ pub const RULES: [Rule; 21] = [
         accepted: MACROS_ACCEPTED,
         rejected: MACROS_REJECTED,
     },
+    Rule {
+        name: "tied",
+        summary: "Each row of a `joins` names its context's tie, no tie is left out, and ties run to contexts after their own.",
+        holds: "Each row of a `joins` names the tie of its context, no tie of a context joined is \
+                left out, and each context a tie ties to stands after its own.",
+        fine: "Read over the blocks of every domain crate of the workspace together: each row of a \
+               `joins` that says `tied by <tie>` names the tie of that row's context, \
+               `<Context>Tie`; no context joined is `untied` where a tie of it stands in the \
+               workspace, nor where a command of it says `facts: tied`; each context a tie names \
+               after `to` stands after the tie's own in the `joins`; every context joined writes \
+               `open`; a context stands in one `joins` at most; and every entry a context opens \
+               is issued `now` by a tie of a context tied to it.",
+        applies: &[],
+        why: "What a tie states holds only where the contexts are joined with it: a tie left out \
+              of the `joins` would leave its facts unchecked and its invariants unproved, and an \
+              entry no tie issues never happens. Ties run one way, as crates depend one way, so \
+              that each context is proved alone; the compiler would refuse the rest too, in \
+              words of its own, and the rule says it at the author's row.",
+        reads: Reads::Workspace,
+        accepted: TIED_ACCEPTED,
+        rejected: TIED_REJECTED,
+    },
 ];
+
+const TIED_ACCEPTED: &str = r#"bounded_context! {
+    /// The bookings, by their number.
+    Bookings { bookings: Booking by BookingId, }
+    open: nothing,
+}
+
+bounded_context! {
+    /// The members, by their number.
+    Members { members: Member by MemberId, }
+    open: nothing,
+}
+
+bounded_context! {
+    /// What ties the bookings to the members.
+    tie of Bookings to Members;
+}
+
+bounded_context! {
+    /// The hire shop: its bookings and its members as one bounded context.
+    Hire joins {
+        Bookings tied by BookingsTie,
+        Members,
+    }
+}
+"#;
+
+const TIED_REJECTED: &str = r#"bounded_context! {
+    /// The bookings, by their number.
+    Bookings { bookings: Booking by BookingId, }
+    open: nothing,
+}
+
+bounded_context! {
+    /// The members, by their number.
+    Members { members: Member by MemberId, }
+    open: nothing,
+}
+
+bounded_context! {
+    /// What ties the bookings to the members.
+    tie of Bookings to Members;
+}
+
+bounded_context! {
+    /// The hire shop: its bookings and its members as one bounded context.
+    Hire joins {
+        Bookings untied,
+        Members,
+    }
+}
+"#;
 
 /// The rule of that name.
 pub fn rule(name: &str) -> Option<&'static Rule> {
@@ -1047,6 +1124,11 @@ pub fn reads(rule: &Rule) -> &'static str {
             "what each block of a domain crate becomes, expanded by the frame's own \
              `trustbelt-dsl`, a bounded context written in parts gathered with its parts, as \
              `trustbelt expand` prints it"
+        }
+        Reads::Workspace => {
+            "the `bounded_context!` blocks of every domain crate of the workspace together: the \
+             head of each, what a context opens and which of its commands a tie states the fact \
+             of, and what each tie issues"
         }
         Reads::Macros => {
             "the manifest and the `.rs` files of each `trustbelt-macros` and `trustbelt-dsl` the \
@@ -1202,7 +1284,10 @@ pub fn scan(source: &Source) -> Scanned {
                                 scan.read_block(&name, macro_, Reading::Whole);
                             }
                         }
-                        Head::Declaring { .. } | Head::Unread => {
+                        Head::Declaring { .. }
+                        | Head::Unread
+                        | Head::Tie { .. }
+                        | Head::Joins { .. } => {
                             scan.read_block(&name, macro_, Reading::Whole);
                         }
                     }
@@ -1457,6 +1542,15 @@ pub fn is_verus(path: &verus_syn::Path) -> bool {
 
 /// Whether an item is, or holds, a test: a module named `tests` or `test`, or an item that
 /// carries `#[test]` or one of its kin, or a condition of the build that names `test`.
+/// Whether an item is the macro a block writes of the name of what it declares, exported from
+/// the crate, to carry its text to a tie or a `joins` in another crate: a `macro_rules!` with
+/// `#[macro_export]`, which no author writes, since a domain crate declares no macro.
+fn carries_a_block(item: &Item) -> bool {
+    matches!(item, Item::Macro(call)
+        if call.mac.path.is_ident("macro_rules")
+            && call.attrs.iter().any(|attr| attr.path().is_ident("macro_export")))
+}
+
 fn marks_a_test(item: &Item) -> bool {
     struct Marks(bool);
     impl<'ast> Visit<'ast> for Marks {
@@ -1784,7 +1878,7 @@ impl Scan<'_> {
             self.blocks_read.push(first);
             return;
         }
-        let file = match verus_syn::parse2::<File>(expanded) {
+        let mut file = match verus_syn::parse2::<File>(expanded) {
             Ok(file) => file,
             Err(error) => {
                 let (at, message) = placed.told(
@@ -1796,6 +1890,9 @@ impl Scan<'_> {
                 return;
             }
         };
+        // The macro a context, a tie or a `joins` writes of its name, which carries its text to
+        // a tie and a `joins` in another crate: the frame's own, read where it is called.
+        file.items.retain(|item| !carries_a_block(item));
         // `value_objects!`, `aggregate!` and `command!` write the author's text twice, as formula
         // and as code: a finding in both is told once.
         let mut told: Vec<(&'static str, usize, String)> = Vec::new();
@@ -2426,7 +2523,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if !is_verus(&node.path) {
             macros_in(node.tokens.clone(), &mut called);
             let line = node.span().start().line;
-            self.names_proved_only(node.tokens.clone(), line, "this macro");
+            self.names_proved_only(traits_in(node.tokens.clone()), line, "this macro");
         }
         // Inside a body written by hand, a block of the frame, by any path, or a part's macro,
         // also inside the tokens of another macro, where a call is a name, `!` and a group.
@@ -3055,6 +3152,75 @@ fn use_names(tree: &verus_syn::UseTree, out: &mut Vec<String>) {
         }
         verus_syn::UseTree::Glob(_) => {}
     }
+}
+
+/// What in the tokens of a macro names a trait: the path between `impl` and `for`, a bound after
+/// `:` or `+` inside `<..>` or after `where`, `dyn` and `impl` in a type, and each path through the
+/// frame's crate (`trustbelt_domain::both::Open`); not a name the tokens use otherwise, such as a
+/// command of the author's that shares a trait's name (`External::Open(TillId(2), Open)`). A macro
+/// that writes an implementation of a frame trait names it so.
+fn traits_in(tokens: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+    use proc_macro2::TokenTree;
+    let trees: Vec<TokenTree> = tokens.into_iter().collect();
+    let mut out: Vec<TokenTree> = Vec::new();
+    let mut at = 0;
+    let (mut depth, mut bounded) = (0usize, false);
+    let is_ident = |tree: &TokenTree, word: &str| matches!(tree, TokenTree::Ident(i) if i == word);
+    let is_punct =
+        |tree: &TokenTree, c: char| matches!(tree, TokenTree::Punct(p) if p.as_char() == c);
+    while at < trees.len() {
+        match &trees[at] {
+            TokenTree::Group(group) => {
+                if group.delimiter() == proc_macro2::Delimiter::Brace {
+                    bounded = false;
+                }
+                out.extend(traits_in(group.stream()));
+            }
+            // `impl .. for`: everything between names a trait.
+            tree if is_ident(tree, "impl") => {
+                let end = (at + 1..trees.len()).find(|&i| {
+                    is_ident(&trees[i], "for")
+                        || matches!(&trees[i], TokenTree::Group(g) if g.delimiter() == proc_macro2::Delimiter::Brace)
+                });
+                if let Some(end) = end
+                    && is_ident(&trees[end], "for")
+                {
+                    out.extend(trees[at + 1..end].iter().cloned());
+                    at = end + 1;
+                    continue;
+                }
+            }
+            tree if is_punct(tree, '<') => depth += 1,
+            tree if is_punct(tree, '>') => depth = depth.saturating_sub(1),
+            tree if is_ident(tree, "where") => bounded = true,
+            // A bound, `T: Trait` or `+ Trait` among generics or after `where`, and `dyn Trait`.
+            tree if (is_punct(tree, ':') || is_punct(tree, '+')) && (depth > 0 || bounded)
+                || is_ident(tree, "dyn") =>
+            {
+                let colons = is_punct(tree, ':')
+                    && (at > 0 && is_punct(&trees[at - 1], ':')
+                        || trees.get(at + 1).is_some_and(|t| is_punct(t, ':')));
+                if !colons && let Some(next) = trees.get(at + 1) {
+                    out.push(next.clone());
+                }
+            }
+            // A path through the frame's crate.
+            tree if is_ident(tree, "trustbelt_domain") => {
+                let mut end = at + 1;
+                while end < trees.len()
+                    && (matches!(&trees[end], TokenTree::Ident(_)) || is_punct(&trees[end], ':'))
+                {
+                    end += 1;
+                }
+                out.extend(trees[at..end].iter().cloned());
+                at = end;
+                continue;
+            }
+            TokenTree::Ident(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+        }
+        at += 1;
+    }
+    out.into_iter().collect()
 }
 
 fn idents_in(tokens: proc_macro2::TokenStream, out: &mut Vec<String>) {
@@ -3822,6 +3988,25 @@ pub fn check_crate(
         return Ok(found);
     }
     let files = crate::modules::files(package)?;
+    // The domain crates it depends on, whose values it uses as its own, and whose contexts and
+    // ties a tie or a `joins` of it reads.
+    let dependencies_read = if kind == Kind::Domain {
+        dependencies
+            .iter()
+            .map(|dependency| read_dependency(dependency, root))
+            .collect::<anyhow::Result<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
+    crate::blocks::unshow();
+    for dependency in &dependencies_read {
+        let texts: Vec<&crate::blocks::Text> = dependency
+            .files
+            .iter()
+            .flat_map(|(_, facts)| facts.texts.iter())
+            .collect();
+        crate::blocks::show(&dependency.name, &texts);
+    }
     let show = |path: &Path| path.strip_prefix(root).unwrap_or(path).to_path_buf();
     let read = |path: &Path| -> anyhow::Result<(PathBuf, String, Scanned)> {
         let text = std::fs::read_to_string(path)?;
@@ -3852,15 +4037,6 @@ pub fn check_crate(
         .iter()
         .map(|(shown, _, found)| (shown.as_path(), &found.facts))
         .collect();
-    // The domain crates it depends on, whose values it uses as its own.
-    let dependencies_read = if kind == Kind::Domain {
-        dependencies
-            .iter()
-            .map(|dependency| read_dependency(dependency, root))
-            .collect::<anyhow::Result<Vec<_>>>()?
-    } else {
-        Vec::new()
-    };
     let dependencies = dependencies_read;
     let shared = Shared {
         crates: dependencies
@@ -3897,7 +4073,11 @@ pub fn check_crate(
     match kind {
         Kind::Frame | Kind::Domain | Kind::Macros => {
             manifest_findings.extend(manifest(package, kind, domain));
-            manifest_findings.extend(crossing(package, &dependencies));
+            let own: Vec<&crate::blocks::Text> = scanned
+                .iter()
+                .flat_map(|(_, _, found)| found.facts.texts.iter())
+                .collect();
+            manifest_findings.extend(crossing(package, &dependencies, &own));
         }
         Kind::Plain => manifest_findings.extend(plain_dependencies(package)),
     }
@@ -3985,11 +4165,47 @@ fn read_dependency(package: &Package, root: &Path) -> anyhow::Result<Dependency>
 /// The findings of `manifest` about the domain crates a domain crate depends on: each is a crate
 /// of shared values. A bounded context does not read another's aggregates, commands or context,
 /// and a scenario of another crate proves nothing here.
-fn crossing(package: &Package, dependencies: &[Dependency]) -> Vec<Finding> {
+fn crossing(
+    package: &Package,
+    dependencies: &[Dependency],
+    own: &[&crate::blocks::Text],
+) -> Vec<Finding> {
+    use crate::blocks::Head;
     let path = package.manifest_path.as_std_path();
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let mut findings = Vec::new();
+    // What a tie names, the contexts it ties; and what a `joins` names, its contexts and ties:
+    // the crates that declare them are the ones it reads.
+    let mut named: Vec<String> = Vec::new();
+    for text in own {
+        match &text.head {
+            Some(Head::Tie { left, to }) => {
+                named.push(left.0.clone());
+                named.extend(to.iter().map(|c| c.0.clone()));
+            }
+            Some(Head::Joins { rows, .. }) => {
+                for (context, tie) in rows {
+                    named.push(context.0.clone());
+                    named.extend(tie.iter().map(|t| t.0.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
     for dependency in dependencies {
+        let declares: Vec<String> = dependency
+            .files
+            .iter()
+            .flat_map(|(_, facts)| facts.texts.iter())
+            .filter_map(|text| match &text.head {
+                Some(Head::Declaring { name, .. }) => Some(name.0.clone()),
+                Some(Head::Tie { left, .. }) => Some(format!("{}Tie", left.0)),
+                _ => None,
+            })
+            .collect();
+        if !declares.is_empty() && declares.iter().all(|d| named.contains(d)) {
+            continue;
+        }
         let held: Vec<String> = dependency
             .files
             .iter()
@@ -4215,14 +4431,19 @@ fn block_called(text: &crate::blocks::Text) -> String {
         Some(Head::Part { name, of }) => {
             format!("`bounded_context!` part `{}` of `{}`", name.0, of.0)
         }
-        Some(Head::Declaring { .. } | Head::Gathered | Head::Unread) | None => {
-            match text.declares.first() {
-                Some((name, _)) if text.block != "value_objects" => {
-                    format!("`{}!` `{name}`", text.block)
-                }
-                Some(_) | None => format!("`{}!`", text.block),
+        Some(
+            Head::Declaring { .. }
+            | Head::Gathered
+            | Head::Unread
+            | Head::Tie { .. }
+            | Head::Joins { .. },
+        )
+        | None => match text.declares.first() {
+            Some((name, _)) if text.block != "value_objects" => {
+                format!("`{}!` `{name}`", text.block)
             }
-        }
+            Some(_) | None => format!("`{}!`", text.block),
+        },
     }
 }
 
@@ -4532,14 +4753,22 @@ fn parts_named(files: &[(&Path, &Facts)]) -> Vec<Finding> {
         .iter()
         .filter_map(|(path, _, head)| match head {
             Head::Declaring { name, parts } => Some((*path, name, parts)),
-            Head::Part { .. } | Head::Gathered | Head::Unread => None,
+            Head::Part { .. }
+            | Head::Gathered
+            | Head::Unread
+            | Head::Tie { .. }
+            | Head::Joins { .. } => None,
         })
         .collect();
     let parts: Vec<(&Path, Option<&Vec<String>>, &Named, &Named)> = heads
         .iter()
         .filter_map(|(path, module, head)| match head {
             Head::Part { name, of } => Some((*path, *module, name, of)),
-            Head::Declaring { .. } | Head::Gathered | Head::Unread => None,
+            Head::Declaring { .. }
+            | Head::Gathered
+            | Head::Unread
+            | Head::Tie { .. }
+            | Head::Joins { .. } => None,
         })
         .collect();
     let mut findings = Vec::new();
@@ -7648,6 +7877,10 @@ pub broadcast proof fn lemma_a_desk_of_one_ticket_holds_it(id: TicketId, ticket:
                 let path = Path::new("crates/trustbelt-macros/src/lib.rs");
                 return Ok(crate::macros::shim(path, case, "`trustbelt-macros`", ""));
             }
+            Reads::Workspace => {
+                let blocks = crate::tied::blocks_of(Path::new("src/lib.rs"), case);
+                return Ok(crate::tied::tied(&blocks));
+            }
             Reads::Expansion => {
                 let file = verus_syn::parse_file(case)?;
                 let mut found = scan_emitted(Path::new("src/lib.rs"), Kind::Domain, &file);
@@ -7695,9 +7928,11 @@ pub broadcast proof fn lemma_a_desk_of_one_ticket_holds_it(id: TicketId, ticket:
                 }
                 Ok(found)
             }
-            Reads::RootManifest | Reads::Lockfile | Reads::Expansion | Reads::Macros => {
-                Ok(Vec::new())
-            }
+            Reads::RootManifest
+            | Reads::Lockfile
+            | Reads::Expansion
+            | Reads::Macros
+            | Reads::Workspace => Ok(Vec::new()),
         }
     }
 

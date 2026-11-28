@@ -48,13 +48,16 @@ pub mod document;
 mod fact;
 mod fields;
 mod formula;
+mod joins;
 mod names;
+mod open;
 mod operations;
 mod port;
 mod read;
 pub mod reference;
 mod scenario;
 mod state;
+mod tie;
 mod told;
 mod tree;
 mod value_objects;
@@ -289,12 +292,14 @@ pub fn shape(name: &str, input: TokenStream) -> syn::Result<Option<Shape>> {
         Parsed::Headless(error) => return Err(error),
         Parsed::Declaring { read, .. } => {
             let declaring = read?;
-            Some(Shape::BoundedContext(bounded_context::shape_of(
+            let mut shape = bounded_context::shape_of(
                 &declaring.name,
                 &declaring.tables,
                 &declaring.entries.commands,
                 &declaring.entries.policies,
-            )))
+            );
+            shape.issued.extend(open::entries(declaring.open.as_ref()));
+            Some(Shape::BoundedContext(shape))
         }
         Parsed::Part { read, .. } => {
             let part = read?;
@@ -307,6 +312,14 @@ pub fn shape(name: &str, input: TokenStream) -> syn::Result<Option<Shape>> {
         }
         Parsed::Gathered(whole) => Some(Shape::BoundedContext(bounded_context::shape(&*whole?))),
         Parsed::ValueObjects(_) | Parsed::Other => None,
+        Parsed::Tie(tie) => {
+            tie?;
+            None
+        }
+        Parsed::Joins(joins) => {
+            joins?;
+            None
+        }
     })
 }
 
@@ -324,8 +337,20 @@ pub enum ContextBlock {
         of: proc_macro2::Ident,
     },
     /// `@gathered [..] { .. }`: the form the blocks write to carry the parts of a context to the
-    /// block that declares it. An author never writes it.
+    /// block that declares it, or `@shown [..] { .. }`, to carry the contexts a tie or a `joins`
+    /// names to it. An author never writes either.
     Gathered,
+    /// A tie, `tie of Bookings to Members;`: the context it ties, and those it ties it to.
+    Tie {
+        left: proc_macro2::Ident,
+        to: Vec<proc_macro2::Ident>,
+    },
+    /// Several contexts joined into one, `Hire joins { .. }`: its name, and each row's context
+    /// with its tie, none where the row is `untied` or the last.
+    Joins {
+        name: proc_macro2::Ident,
+        rows: Vec<(proc_macro2::Ident, Option<proc_macro2::Ident>)>,
+    },
 }
 
 /// A part as `parts` names it, `crate::application::context::applications`: the modules after
@@ -362,7 +387,7 @@ pub fn gathered(declaring: &TokenStream, parts: &[TokenStream]) -> TokenStream {
 /// files, read where cargo builds it from, with these, byte for byte, so that the two are one
 /// text: a file that differs, is missing or is added refuses the workspace. A test of this crate
 /// holds the list to every `.rs` file of its directory.
-pub const FILES: [(&str, &str); 30] = [
+pub const FILES: [(&str, &str); 34] = [
     ("Cargo.toml", include_str!("../Cargo.toml")),
     ("src/across.rs", include_str!("across.rs")),
     ("src/aggregate.rs", include_str!("aggregate.rs")),
@@ -385,12 +410,15 @@ pub const FILES: [(&str, &str); 30] = [
     ),
     ("src/document/tests.rs", include_str!("document/tests.rs")),
     ("src/document/text.rs", include_str!("document/text.rs")),
+    ("src/document/tied.rs", include_str!("document/tied.rs")),
     ("src/document/write.rs", include_str!("document/write.rs")),
     ("src/fact.rs", include_str!("fact.rs")),
     ("src/fields.rs", include_str!("fields.rs")),
     ("src/formula.rs", include_str!("formula.rs")),
+    ("src/joins.rs", include_str!("joins.rs")),
     ("src/lib.rs", include_str!("lib.rs")),
     ("src/names.rs", include_str!("names.rs")),
+    ("src/open.rs", include_str!("open.rs")),
     ("src/operations.rs", include_str!("operations.rs")),
     ("src/port.rs", include_str!("port.rs")),
     ("src/probe.rs", include_str!("probe.rs")),
@@ -399,6 +427,7 @@ pub const FILES: [(&str, &str); 30] = [
     ("src/scenario.rs", include_str!("scenario.rs")),
     ("src/state.rs", include_str!("state.rs")),
     ("src/tests.rs", include_str!("tests.rs")),
+    ("src/tie.rs", include_str!("tie.rs")),
     ("src/told.rs", include_str!("told.rs")),
     ("src/tree.rs", include_str!("tree.rs")),
     ("src/value_objects.rs", include_str!("value_objects.rs")),

@@ -1,7 +1,7 @@
 //! A pair of bounded contexts carried out in memory: the working set of a pair (`BothWorking`),
 //! made of the working sets of its two contexts and the code of what ties them (`Knit`), and the
 //! code of a question about one context wherever it stands in a whole of several (`Asks`,
-//! `Reaches`).
+//! `Reaches`, `Locates`).
 //!
 //! The working set of a pair is a working set like any other (`Working`, `Over`, `Whole`), so a
 //! store, the reference store in memory and `work::carry` take it as they take the working set of
@@ -11,7 +11,7 @@
 
 use crate::both::{
     Both, Either, EventOfBoth, ExternalOfBoth, Finds, Here, InternalOfBoth, Last, Link, Open,
-    RejectionOfBoth, ThenOf, ThenOfBoth, There,
+    RejectionOfBoth, ThenOf, ThenOfBoth, There, Untied,
 };
 #[cfg(verus_only)]
 use crate::both::{then_left, then_right, thens_left, thens_right};
@@ -67,6 +67,26 @@ pub trait Reaches<WC: Working, WT: Working>: Finds<WC::Context, WT::Context> whe
     ;
 }
 
+/// The working set a locator (`Last`, `Here`, `There`) finds in the working set of a whole: what
+/// the code of a tie asks its questions of, named by the locator and the whole alone, so that a
+/// tie's code is written for the working set of the context it reads over any port of it.
+pub trait Locates<WT> {
+    /// The working set found.
+    type Found;
+}
+
+impl<WC> Locates<WC> for Last {
+    type Found = WC;
+}
+
+impl<WA, WB, K> Locates<BothWorking<WA, WB, K>> for Here {
+    type Found = WA;
+}
+
+impl<WA, WB, K, F: Locates<WB>> Locates<BothWorking<WA, WB, K>> for There<F> {
+    type Found = F::Found;
+}
+
 /// The code of a tie between two contexts (`both::Tie`), each part proved equal to its formula:
 /// what an event of the left issues into the right, and the facts a command of the left carries
 /// about the right, checked against what the store of the right showed and read there.
@@ -102,6 +122,25 @@ pub trait Knit<WA: Completes, WB: Working>: Link<WA::Context, WB::Context> where
             final(right).view() == old(right).view(),
             final(right).opened_on() == old(right).opened_on(),
     ;
+}
+
+/// The code of two contexts side by side that nothing ties: nothing issued into the right, no
+/// fact of the left about it, and each command of the left completed by the left alone.
+impl<WA: Completes, WB: Working> Knit<WA, WB> for Untied where
+    WA::Context: Open,
+    WB::Context: Open,
+ {
+    fn issues(_happened: &DomainEventOf<WA>) -> (then: Vec<ThenOfWorking<WB>>) {
+        Vec::new()
+    }
+
+    fn checks(_right: &mut WB, _routed: &ExternalOf<WA>) -> (truthful: bool) {
+        true
+    }
+
+    fn completes(left: &mut WA, _right: &mut WB, routed: ExternalOf<WA>) -> (read: ExternalOf<WA>) {
+        left.complete(routed)
+    }
 }
 
 /// The ports of two contexts side by side: what the working set of a pair is made over.

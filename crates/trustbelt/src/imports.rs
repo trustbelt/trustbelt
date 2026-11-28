@@ -202,7 +202,11 @@ fn read(text: &str, gathered: Option<&File>) -> Option<Read> {
                     declared_in(&part.items, &mut read.declared);
                     continue;
                 }
-                Head::Declaring { .. } | Head::Gathered | Head::Unread => {}
+                Head::Declaring { .. }
+                | Head::Gathered
+                | Head::Unread
+                | Head::Tie { .. }
+                | Head::Joins { .. } => {}
             }
         }
         let piece = expanded(&name, call.mac.tokens.clone())?;

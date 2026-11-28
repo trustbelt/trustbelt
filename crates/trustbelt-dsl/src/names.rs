@@ -457,6 +457,9 @@ fn of_written(input: TokenStream) -> syn::Result<Vec<Taken>> {
             of_context(&syn::parse2::<BoundedContext>(input)?)
         }
         Written::Gathered { .. } => Vec::new(),
+        Written::Tie(tie) => of_tie(&tie),
+        Written::Joins(joins) => of_joins(&joins),
+        Written::Shown(_) => Vec::new(),
     })
 }
 
@@ -544,6 +547,49 @@ fn of_invariants(context: &Ident, invariants: &[crate::bounded_context::Invarian
 fn of_context(context: &BoundedContext) -> Vec<Taken> {
     let mut out = of_head(&context.name);
     out.extend(of_invariants(&context.name, &context.invariants));
+    out.extend(of_open(
+        &context.name,
+        &context.tables,
+        context.open.as_ref(),
+    ));
+    out
+}
+
+const OPEN_EXAMPLE: &str = "the tool hire's members open the table `members`, and write `MembersRead`, \
+                            the question a tie asks of it";
+
+/// A context that writes `open` takes the question a tie asks of each table it opens by key,
+/// `<Table>Read`, and of each question it opens, `<Question>Asked`.
+fn of_open(
+    context: &Ident,
+    tables: &[crate::bounded_context::Table],
+    open: Option<&crate::open::Opened>,
+) -> Vec<Taken> {
+    let Some(crate::open::Opened::Opens(opens)) = open else {
+        return Vec::new();
+    };
+    let from = || Some(format!("the context `{context}`"));
+    let mut out: Vec<Taken> = opens
+        .tables
+        .iter()
+        .filter(|table| tables.iter().any(|t| t.name == **table && t.key.is_some()))
+        .map(|table| {
+            made(
+                crate::open::read_question(table),
+                format!("the question a tie asks of `{table}` of `{context}`"),
+                from(),
+                OPEN_EXAMPLE,
+            )
+        })
+        .collect();
+    for asked in &opens.questions {
+        out.push(made(
+            crate::open::asked_question(&asked.code()),
+            format!("the question `{}` a tie asks of `{context}`", asked.name),
+            from(),
+            OPEN_EXAMPLE,
+        ));
+    }
     out
 }
 
@@ -551,6 +597,11 @@ fn of_context(context: &BoundedContext) -> Vec<Taken> {
 fn of_declaring(declaring: &Declaring) -> Vec<Taken> {
     let mut out = of_head(&declaring.name);
     out.extend(of_entries(&declaring.name, &declaring.entries));
+    out.extend(of_open(
+        &declaring.name,
+        &declaring.tables,
+        declaring.open.as_ref(),
+    ));
     out
 }
 
@@ -580,4 +631,91 @@ fn of_scenario_block(scenario: &Scenario) -> Vec<Taken> {
         ),
         SCENARIO_EXAMPLE,
     )]
+}
+
+const TIE_EXAMPLE: &str = "the tie of the tool hire's bookings to its members writes `BookingsTie`, \
+                           `BookingsAcross` and the module `bookings_tie`";
+
+/// A tie takes the names it writes at the top of the module: its type, which is the macro that
+/// carries it to a `joins` too, the enum of its invariants across, its module, and each invariant
+/// across, a name of the author's.
+fn of_tie(tie: &crate::tie::Tie) -> Vec<Taken> {
+    let left = &tie.left;
+    let from = || Some(format!("the context `{left}`"));
+    let mut out = vec![
+        made(
+            joined(left.span(), &[left, &"Tie"]),
+            format!("the type of the tie of `{left}`, and the macro that carries it to a `joins`"),
+            from(),
+            TIE_EXAMPLE,
+        ),
+        made(
+            crate::apart::named(left, "tie"),
+            format!("the module of what the tie of `{left}` writes"),
+            from(),
+            TIE_EXAMPLE,
+        ),
+    ];
+    if !tie.invariants.is_empty() {
+        out.push(made(
+            joined(left.span(), &[left, &"Across"]),
+            format!("the enum of the invariants across of the tie of `{left}`"),
+            from(),
+            TIE_EXAMPLE,
+        ));
+    }
+    for invariant in &tie.invariants {
+        out.push(own(
+            &invariant.name,
+            None,
+            format!(
+                "the invariant across `{}` of the tie of `{left}`",
+                invariant.name
+            ),
+            TIE_EXAMPLE,
+        ));
+    }
+    out
+}
+
+const JOINS_EXAMPLE: &str = "the tool hire's `Hire joins { .. }` writes `Hire`, `HireWorking`, \
+                             `HireExternal` and the aliases `T1` to `T4`";
+
+/// A `joins` takes the joined context's name, the macro of that name, its working set and ports,
+/// the enum of each kind of thing, and an alias for each row.
+fn of_joins(joins: &crate::joins::Joins) -> Vec<Taken> {
+    let name = &joins.name;
+    let mut out = vec![own(
+        name,
+        None,
+        format!("the joined bounded context `{name}`, and the macro of its name"),
+        JOINS_EXAMPLE,
+    )];
+    let from = || Some(format!("the joined context `{name}`"));
+    for (suffix, what) in [
+        ("Working", "its working set"),
+        ("Ports", "the port of its working set"),
+        ("External", "the enum of its external commands"),
+        ("Event", "the enum of what happens in it"),
+        ("Request", "the enum of its requests"),
+        ("Rejection", "the enum of its rejections"),
+        ("Actor", "the enum of its actors"),
+        ("Waiting", "the enum of what its actors wait for"),
+    ] {
+        out.push(made(
+            joined(name.span(), &[name, &suffix]),
+            format!("{what}, of `{name}`"),
+            from(),
+            JOINS_EXAMPLE,
+        ));
+    }
+    for at in 0..joins.rows.len() {
+        out.push(made(
+            Ident::new(&format!("T{}", at + 1), joins.rows[at].context.span()),
+            format!("the alias of row {} of `{name}`", at + 1),
+            from(),
+            JOINS_EXAMPLE,
+        ));
+    }
+    out
 }

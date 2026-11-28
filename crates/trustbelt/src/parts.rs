@@ -295,7 +295,11 @@ pub fn gatherings(files: &[(&Path, &str)]) -> Vec<Gathering> {
                     Head::Part { name, of } => {
                         format!("`bounded_context!` part `{}` of `{}`", name.0, of.0)
                     }
-                    Head::Declaring { .. } | Head::Gathered | Head::Unread => {
+                    Head::Declaring { .. }
+                    | Head::Gathered
+                    | Head::Unread
+                    | Head::Tie { .. }
+                    | Head::Joins { .. } => {
                         format!("`bounded_context!` {}", name.0)
                     }
                 };

@@ -488,6 +488,11 @@ pub enum Shape {
     Context(usize),
     /// A crate with no bounded context: one of values a context shares, or the frame.
     Other,
+    /// A crate of a tie: generic in what follows its left, so of about the same size whatever
+    /// the contexts it ties.
+    Tie,
+    /// A crate of a `joins`, whose contexts hold this many commands together.
+    Joined(usize),
 }
 
 impl Shape {
@@ -505,9 +510,21 @@ impl Shape {
         match self {
             Shape::Context(commands) => format!("a context of {commands} commands"),
             Shape::Other => "a crate with no bounded context".to_string(),
+            Shape::Tie => "a tie".to_string(),
+            Shape::Joined(commands) => {
+                format!("contexts joined, of {commands} commands together")
+            }
         }
     }
 }
+
+/// What Verus holds, in GB, to prove the crate of a tie, whose proofs are generic in what follows
+/// its left: measured on 28 November at about 0.35 GB for the tool hire's ties, and taken higher.
+const MEMORY_TIE: f64 = 0.5;
+
+/// What Verus holds, in GB, to prove the crate of a `joins`, by the commands of its contexts
+/// together: the frame's theorems instantiated for the whole, a fixed part and one per command.
+const MEMORY_JOINED: (f64, f64) = (0.3, 0.004);
 
 /// What Verus needs, in GB, to prove a crate of `shape` with `threads` threads, `MEMORY_MARGIN`
 /// included.
@@ -525,6 +542,8 @@ pub fn memory_needed(shape: Shape, threads: usize) -> f64 {
             one + second + more
         }
         Shape::Other => MEMORY_OTHER,
+        Shape::Tie => MEMORY_TIE,
+        Shape::Joined(commands) => MEMORY_JOINED.0 + MEMORY_JOINED.1 * commands as f64,
     };
     fitted * (1.0 + MEMORY_MARGIN)
 }
@@ -891,8 +910,20 @@ fn shapes_of(workspace: &Workspace, crates: &[&Package]) -> Result<BTreeMap<Pack
         crates
             .iter()
             .map(|package| {
-                crate::document::commands_of(workspace, package)
-                    .map(|commands| (package.id.clone(), Shape::of(commands)))
+                let shape = match crate::document::tied_of(workspace, package)? {
+                    Some(crate::document::Tied::Tie) => Shape::Tie,
+                    Some(crate::document::Tied::Joins) => {
+                        let mut commands = 0;
+                        for context in workspace.domain_dependencies(package) {
+                            if crate::document::tied_of(workspace, context)?.is_none() {
+                                commands += crate::document::commands_of(workspace, context)?;
+                            }
+                        }
+                        Shape::Joined(commands)
+                    }
+                    None => Shape::of(crate::document::commands_of(workspace, package)?),
+                };
+                Ok((package.id.clone(), shape))
             })
             .collect()
     })

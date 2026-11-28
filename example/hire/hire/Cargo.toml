@@ -1,0 +1,24 @@
+[package]
+name = "hire"
+description = "The tool hire: its bookings, its course, its racks and its members as one bounded context"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros.workspace = true
+hire-values.workspace = true
+bookings.workspace = true
+bookings-tie.workspace = true
+courses.workspace = true
+courses-tie.workspace = true
+racks.workspace = true
+members.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

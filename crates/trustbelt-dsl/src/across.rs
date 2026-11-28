@@ -149,6 +149,8 @@ pub fn across(blocks: &[Block]) -> Vec<Crossed> {
         let parsed = match crate::read::block(&block.macro_name, &block.tokens) {
             Parsed::ValueObjects(values) => values.map(|v| read.values.extend(v.items)),
             Parsed::Other => Ok(()),
+            Parsed::Tie(tie) => tie.map(|_| ()),
+            Parsed::Joins(joins) => joins.map(|_| ()),
             Parsed::Aggregate(aggregate) => aggregate.map(|a| read.aggregates.push((at, *a))),
             Parsed::Command(command) => command.map(|c| read.commands.push((at, *c))),
             Parsed::Scenario(scenario) => scenario.map(|s| read.scenarios.push((at, *s))),
@@ -656,7 +658,12 @@ pub fn undeclared_types(blocks: &[Block], shared: &[String]) -> Vec<Crossed> {
             Parsed::Declaring {
                 name, read: Ok(_), ..
             } => blocks_named.push(name.to_string()),
-            Parsed::Part { read: Ok(_), .. } | Parsed::Scenario(Ok(_)) | Parsed::Other => {}
+            Parsed::Part { read: Ok(_), .. }
+            | Parsed::Scenario(Ok(_))
+            | Parsed::Other
+            | Parsed::Tie(Ok(_))
+            | Parsed::Joins(Ok(_)) => {}
+            Parsed::Tie(Err(_)) | Parsed::Joins(Err(_)) => return Vec::new(),
             Parsed::ValueObjects(Err(_))
             | Parsed::Aggregate(Err(_))
             | Parsed::Command(Err(_))
@@ -2105,6 +2112,11 @@ fn fields_from_facts(read: &Crate<'_>, context: &Context<'_>, found: &mut Findin
                 }
                 continue;
             };
+            // A tie states the fact of a row that says `tied`: of another context's tables, which
+            // the tie's own block reads, and where the tie's fact is told.
+            if routed.tied.is_some() && routed.kind == Kind::External {
+                continue;
+            }
             let name = &routed.name;
             let declared = format!(
                 "`{name}` declares {} `from facts` (`command!` at {}): its value is read from the \

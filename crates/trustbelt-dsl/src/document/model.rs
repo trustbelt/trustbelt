@@ -1197,6 +1197,8 @@ pub fn model(package: &str, blocks: &[Block], by_hand: &ByHand) -> Result<Option
                 scenario.documented().map_err(fail)?;
                 read.scenarios.push(scenario_of(&scenario));
             }
+            // A tie and a `joins` have a document of their own (`tied`).
+            Parsed::Tie(_) | Parsed::Joins(_) => {}
             Parsed::Other => {
                 let other = &block.macro_name;
                 return Err(Refusal {

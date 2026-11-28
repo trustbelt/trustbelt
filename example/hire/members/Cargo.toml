@@ -1,0 +1,18 @@
+[package]
+name = "members"
+description = "The members of the tool hire: whom staff enrol, and whom the other contexts reward and certify"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros.workspace = true
+hire-values.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "racks"
+description = "The racks of the tool hire: the tools in stock, at their rate"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros.workspace = true
+hire-values.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

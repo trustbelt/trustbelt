@@ -38,6 +38,10 @@ pub(crate) enum Parsed {
     /// `@gathered [..] { .. }`, the form only the blocks write, read as the whole context; refused
     /// while a part is still to visit.
     Gathered(syn::Result<Box<BoundedContext>>),
+    /// A tie, `tie of Bookings to Members;`, read whole.
+    Tie(syn::Result<Box<crate::tie::Tie>>),
+    /// Several contexts joined, `Hire joins { .. }`, read whole.
+    Joins(syn::Result<Box<crate::joins::Joins>>),
     /// A macro that is none of the frame's blocks.
     Other,
 }
@@ -64,6 +68,10 @@ pub(crate) fn block(macro_name: &str, tokens: &TokenStream) -> Parsed {
             },
             Ok(crate::ContextBlock::Gathered) => {
                 Parsed::Gathered(syn::parse2(tokens).map(Box::new))
+            }
+            Ok(crate::ContextBlock::Tie { .. }) => Parsed::Tie(syn::parse2(tokens).map(Box::new)),
+            Ok(crate::ContextBlock::Joins { .. }) => {
+                Parsed::Joins(syn::parse2(tokens).map(Box::new))
             }
         },
         _ => Parsed::Other,

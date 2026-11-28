@@ -59,6 +59,121 @@ pub struct Readable<'a> {
     pub key: Option<&'a syn::Type>,
     pub read: Ident,
     pub singular: String,
+    /// Where the table is another context's, read by a fact of a tie: how the tie reads it.
+    pub across: Option<&'a Across>,
+}
+
+/// How a fact of a tie reads a table of another context: as a formula, in the context found in
+/// what stands after the tie's own (`part`, `F1::part(right)`); as code, by a question asked of
+/// that context's working set through the locator (`ask`, `F1`) on the working set of what stands
+/// after (`right`): `question` for one aggregate by its key, and each question the context opens.
+pub struct Across {
+    pub part: TokenStream,
+    pub ask: TokenStream,
+    pub right: TokenStream,
+    pub question: TokenStream,
+    pub opened: Vec<OpenedQuestion>,
+}
+
+/// A question another context opens, as a tie's fact asks it: its helper formula, the tables it
+/// reads, the names of the values it takes, and the question's type.
+#[derive(Clone)]
+pub struct OpenedQuestion {
+    pub formula: Ident,
+    pub tables: Vec<Ident>,
+    pub values: Vec<Ident>,
+    pub question: TokenStream,
+}
+
+/// The table and the question a call names, where it calls a question another context opens.
+fn opened_call<'a>(
+    call: &syn::ExprCall,
+    tables: &'a [Readable<'a>],
+) -> Option<(&'a Readable<'a>, &'a OpenedQuestion)> {
+    let Expr::Path(func) = call.func.as_ref() else {
+        return None;
+    };
+    let name = func.path.get_ident()?;
+    tables.iter().find_map(|table| {
+        let asked = table.across?.opened.iter().find(|q| q.formula == *name)?;
+        Some((table, asked))
+    })
+}
+
+/// A question another context opens, as `how` writes it: its formula over the context found, or
+/// asked of its working set; the tables it reads come first among the arguments, the values
+/// after.
+fn opened_written(
+    call: &syn::ExprCall,
+    table: &Readable<'_>,
+    asked: &OpenedQuestion,
+    tables: &[Readable<'_>],
+    how: How<'_>,
+) -> syn::Result<TokenStream> {
+    let across = table
+        .across
+        .expect("an opened question is of another context");
+    let arguments: Vec<&Expr> = call.args.iter().collect();
+    if arguments.len() != asked.tables.len() + asked.values.len() {
+        return Err(syn::Error::new_spanned(
+            call,
+            format!(
+                "`{}` takes {} and then {}, as its context opens it",
+                asked.formula,
+                asked
+                    .tables
+                    .iter()
+                    .map(|t| format!("`{t}`"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                asked
+                    .values
+                    .iter()
+                    .map(|v| format!("`{v}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
+    }
+    for (argument, table) in arguments.iter().zip(&asked.tables) {
+        let named = matches!(argument, Expr::Path(path) if path.path.is_ident(table));
+        if !named {
+            return Err(syn::Error::new_spanned(
+                argument,
+                format!(
+                    "`{}` reads `{table}` here, by its name, as its context opens it",
+                    asked.formula
+                ),
+            ));
+        }
+    }
+    let values = arguments[asked.tables.len()..]
+        .iter()
+        .map(|value| written_in(value, tables, how))
+        .collect::<syn::Result<Vec<_>>>()?;
+    let formula = &asked.formula;
+    match how {
+        How::Formula(_) => {
+            let part = &across.part;
+            let read = asked.tables.iter().map(|t| quote! { (#part).#t });
+            Ok(quote_spanned! {formula.span()=> #formula(#(#read,)* #(#values),*) })
+        }
+        How::Port(_, _) => {
+            let (ask, right, question) = (&across.ask, &across.right, &asked.question);
+            let fields = asked
+                .values
+                .iter()
+                .zip(&values)
+                .map(|(f, v)| quote! { #f: #v });
+            Ok(quote_spanned! {formula.span()=>
+                #ask::ask(#right, #question { #(#fields),* })
+            })
+        }
+        How::Held | How::HeldCode | How::Local(_) => Err(syn::Error::new_spanned(
+            call,
+            "a question another context opens is asked by a fact of a tie alone",
+        )),
+    }
 }
 
 pub(crate) const FORMS: &str = "a fact reads a table in one of three ways: one aggregate by its key, \
@@ -90,6 +205,30 @@ pub struct Question {
     pub ensures: TokenStream,
     /// The body of the method in the port that holds the context in memory.
     pub held: TokenStream,
+}
+
+impl Question {
+    /// A question a context opens to the contexts tied to it, which no fact of its own asks: a
+    /// method of its port, with what it takes, its `ensures` and its body in the port that holds
+    /// the context in memory.
+    pub(crate) fn opened(
+        name: Ident,
+        doc: String,
+        parameters: TokenStream,
+        arguments: TokenStream,
+        ensures: TokenStream,
+        held: TokenStream,
+    ) -> Question {
+        Question {
+            call: std::ptr::null(),
+            name,
+            doc,
+            parameters,
+            arguments,
+            ensures,
+            held,
+        }
+    }
 }
 
 /// The answer of a question, as its signature and its `ensures` name it.
@@ -857,6 +996,12 @@ fn read_in(
             let key = twin(&alone_read(&key.to_token_stream(), tables, how), how.mode());
             let method = &table.read;
             let name = table.name;
+            if let Some(across) = table.across {
+                let (ask, right, question) = (&across.ask, &across.right, &across.question);
+                return Ok(quote_spanned! {name.span()=>
+                    match (#ask::ask(#right, #question { key: #key })) { #(#arms)* }
+                });
+            }
             Ok(quote_spanned! {name.span()=> match (self.port.#method(#key)) { #(#arms)* } })
         }
         Expr::If(branch) => {
@@ -918,6 +1063,9 @@ fn written_in(expr: &Expr, tables: &[Readable<'_>], how: How<'_>) -> syn::Result
                 },
                 _ => Err(syn::Error::new(call.method.span(), FORMS)),
             }
+        }
+        Expr::Call(call) if let Some((table, asked)) = opened_call(call, tables) => {
+            opened_written(call, table, asked, tables, how)
         }
         Expr::Call(call) if let Some(found) = by_hand(call, tables) => {
             let (code, arguments) = found?;
@@ -1074,6 +1222,7 @@ fn walks<'e>(
                 });
             }
         }
+        Expr::Call(call) if opened_call(call, tables).is_some() => {}
         Expr::Call(call) if by_hand(call, tables).is_some() => out.push(Walk {
             over: Over::Hand(call),
             around: around.clone(),
@@ -1617,32 +1766,44 @@ fn by_key(
     }
     let key = twin(&alone_read(&key.to_token_stream(), tables, how), how.mode());
     let found = Ident::new("found", proc_macro2::Span::mixed_site());
-    let read = match how {
-        How::Formula(at) => quote_spanned! {name.span()=>
-            if #at.#name.contains_key(#key) { Some(#at.#name[#key]) } else { None }
-        },
-        How::Held => quote_spanned! {name.span()=>
-            if self.#name@.contains_key(#key) { Some(self.#name@[#key]) } else { None }
-        },
-        How::HeldCode => quote_spanned! {name.span()=>
-            match self.#name.get(&#key) { Some(#found) => Some(*#found), None => None }
-        },
-        How::Port(_, _) => {
-            let method = &table.read;
-            quote_spanned! {name.span()=> self.port.#method(#key) }
-        }
-        How::Local(Mode::Formula) => {
-            let own = local(name);
+    let read = match (how, table.across) {
+        (How::Formula(_), Some(across)) => {
+            let part = &across.part;
             quote_spanned! {name.span()=>
-                if #own@.contains_key(#key) { Some(#own@[#key]) } else { None }
+                if (#part).#name.contains_key(#key) { Some((#part).#name[#key]) } else { None }
             }
         }
-        How::Local(Mode::Code) => {
-            let own = local(name);
-            quote_spanned! {name.span()=>
-                match #own.get(&#key) { Some(#found) => Some(*#found), None => None }
-            }
+        (How::Port(_, _), Some(across)) => {
+            let (ask, right, question) = (&across.ask, &across.right, &across.question);
+            quote_spanned! {name.span()=> #ask::ask(#right, #question { key: #key }) }
         }
+        (how, _) => match how {
+            How::Formula(at) => quote_spanned! {name.span()=>
+                if #at.#name.contains_key(#key) { Some(#at.#name[#key]) } else { None }
+            },
+            How::Held => quote_spanned! {name.span()=>
+                if self.#name@.contains_key(#key) { Some(self.#name@[#key]) } else { None }
+            },
+            How::HeldCode => quote_spanned! {name.span()=>
+                match self.#name.get(&#key) { Some(#found) => Some(*#found), None => None }
+            },
+            How::Port(_, _) => {
+                let method = &table.read;
+                quote_spanned! {name.span()=> self.port.#method(#key) }
+            }
+            How::Local(Mode::Formula) => {
+                let own = local(name);
+                quote_spanned! {name.span()=>
+                    if #own@.contains_key(#key) { Some(#own@[#key]) } else { None }
+                }
+            }
+            How::Local(Mode::Code) => {
+                let own = local(name);
+                quote_spanned! {name.span()=>
+                    match #own.get(&#key) { Some(#found) => Some(*#found), None => None }
+                }
+            }
+        },
     };
     Ok(quote! { (match (#read) { #(#written_arms)* }) })
 }

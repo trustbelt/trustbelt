@@ -10,14 +10,15 @@
 
 use crate::fields::Field;
 
-/// The blocks the reference describes, as `trustbelt docs blocks` names them: the five blocks,
-/// and a part of a bounded context.
-pub const BLOCKS: [&str; 6] = [
+/// The blocks the reference describes, as `trustbelt docs blocks` names them: the five blocks, a
+/// part of a bounded context, and a tie with the forms of a domain of several contexts.
+pub const BLOCKS: [&str; 7] = [
     "value_objects",
     "aggregate",
     "command",
     "bounded_context",
     "part",
+    "tie",
     "scenario",
 ];
 
@@ -211,9 +212,54 @@ fn example_of(name: &str) -> String {
     let template = template(EXAMPLE_NAME.0, EXAMPLE_NAME.1);
     match name {
         "part" => PART_EXAMPLE.to_string(),
+        "tie" => TIE_EXAMPLE.to_string(),
         _ => inside(&template, name).map_or_else(String::new, str::to_string),
     }
 }
+
+/// The complete example of a tie: the tool hire's bookings tied to its members, as
+/// `example/hire/bookings-tie/src/lib.rs` writes it (a test holds it there).
+pub(crate) const TIE_EXAMPLE: &str = "    /// What ties the bookings to the members.
+    tie of Bookings to Members;
+
+    facts {
+        /// Whether the member asking joined, as the command says: the fact reads one member by
+        /// their key.
+        Ask(id): (command.membership == Membership::Member) == match members.get(command.member) {
+            Some(Joined) | Some(Rewarded) => true,
+            Some(NotJoined) | None => false,
+        };
+    }
+
+    policies {
+        Booking(id) {
+            Collect::Collected { member } => now Reward(member);
+        }
+    }
+
+    invariants {
+        /// Whoever asked for a booking joined.
+        asked_by_members: forall |id: BookingId| #![trigger bookings.has(id)]
+            bookings.has(id) ==> match bookings.at(id) {
+                Asked(booking) => spec_has_joined(members, booking.member),
+                Collected(booking) => spec_has_joined(members, booking.member),
+                NotAsked => true,
+            }
+            refuses { bookings: { BookingId(1) => Booking::Asked { member: MemberId(1) } }, rest: empty },
+        /// The member of a booking collected is rewarded.
+        collected_are_rewarded: forall |id: BookingId| #![trigger bookings.has(id)]
+            bookings.has(id) ==> match bookings.at(id) {
+                Collected(booking) => members.has(booking.member) && match members.at(booking.member) {
+                    Rewarded => true,
+                    NotJoined | Joined => false,
+                },
+                NotAsked | Asked => true,
+            }
+            refuses { bookings: { BookingId(1) => Booking::Collected { member: MemberId(1) } }, rest: empty },
+    }
+
+    proofs: none,
+";
 
 /// The complete example of a part: the lender's book, as `example/lender/domain/src/ledger.rs`
 /// writes it (a test holds it there).
@@ -588,6 +634,71 @@ const CONTEXT_FORMS: &[Form] = &[
     },
 ];
 
+const TIE_FORMS: &[Form] = &[
+    Form {
+        name: "fact-read",
+        title: "A fact of a tie: a table read by key, or a question the other context opens.",
+        says: "The facts of the left's commands that say `facts: tied`, each with its doc comment: the command, its key by name, `:` and a condition in the language of a fact, over the command, its key and the tables the contexts after the left open. A table is read by key alone; a wider read is a question the other context opens, called as its helper formula (`spec_has_joined(members, command.member)`). The unit of work checks each against the other context's store; and each command of the left's examples must state a true fact wherever the other context stands as its `stands` says.",
+        written: "facts {\n    /// Whether the member asking joined, as the command says: the fact reads one member by\n    /// their key.\n    Ask(id): (command.membership == Membership::Member) == match members.get(command.member) {\n        Some(Joined) | Some(Rewarded) => true,\n        Some(NotJoined) | None => false,\n    };\n}",
+        host: Host::Quoted(HIRE_BOOKINGS_TIE),
+    },
+    Form {
+        name: "now",
+        title: "What an event of the left issues into another context at once.",
+        says: "The rows of the left's events that issue into the contexts after it, as rows of `policies` are written, each issuing `now` one or several entries they open, in the same unit of work: a rejection there rejects the whole command. Only `now`: for `attempt`, give the entry an event for the case where nothing changes and issue it `now`; for `each`, issue one entry that carries the list and fan it out inside its context; for `later`, issue an entry whose own policy puts the command off. A row's other things stay in the left's own `policies`.",
+        written: "policies {\n    Booking(id) {\n        Collect::Collected { member } => now Reward(member);\n    }\n}",
+        host: Host::Quoted(HIRE_BOOKINGS_TIE),
+    },
+    Form {
+        name: "across",
+        title: "An invariant across the left and one context after it.",
+        says: "An invariant across, written as an invariant of a context is, over the left's tables and those of one context after it, with the context it refuses after `refuses`, whose tables are of both. One across three contexts is stated pairwise, or the contexts merged. The block proves that every command of the left, every command and entry of the other, and every entry, keeps it; where an example relies on something the entries do not keep, `stands` says it, or the rule belongs to the context that owns the table.",
+        written: "invariants {\n    /// Every member on a seat joined.\n    seats_are_taken_by_members: forall |id: SeatId| #![trigger seats.has(id)]\n        seats.has(id) ==> match seats.at(id) {\n            Taken(seat) => spec_has_joined(members, seat.member),\n            Finished(seat) => spec_has_joined(members, seat.member),\n            Awarded(seat) => spec_has_joined(members, seat.member),\n            NotTaken => true,\n        }\n        refuses { seats: { SeatId(1) => Seat::Taken { member: MemberId(1) } }, rest: empty },\n}",
+        host: Host::Quoted(HIRE_COURSES_TIE),
+    },
+    Form {
+        name: "proved-by",
+        title: "The lemmas written by hand where the tie's own proof does not go.",
+        says: "The block proves a command of the left whose chain stays in it and is its one step, and a direct crossing: the command's own event issues one entry and nothing at once in the left. Any other names its lemma: `<Command> proved by lemma_..;`, generic in what follows (`<T: Open, F1: Finds<Members, T>>`), taking the pair `Both<Left, T, LeftTie<F1>>`, the key and the command, requiring `both.sound()` and its facts true, ensuring the frame's `faithful(both, ..)`. A chain that crosses at its end walks `lemma_left_command_follows` to the command that crosses, then `lemma_left_crosses`; it shows the entry admitted (`F1::part`, `F1::entry_lifts`, `F1::enters`, `Open::entered`, `lemma_issued_one`) and the invariants across kept (`F1::kept_by_entry` with the lemma the block writes, `lemma_<other>_keeps_<left>_across`). A command of another context that leads on at once is named `<Context>::<Command> proved by ..;`. The frame's lemmas are public.",
+        written: "proofs {\n    Finish proved by lemma_finishing_certifies_the_member;\n}",
+        host: Host::Quoted(HIRE_COURSES_TIE),
+    },
+    Form {
+        name: "open",
+        title: "What a context opens to the contexts tied to it, written last.",
+        says: "The last field of a context joined with others, in a domain of several each its own crate (`trustbelt docs blocks tie joins`). `tables` are the tables a tie may read, in a fact or an invariant across; `questions` the questions written by hand a fact of a tie may ask of the store (the helper formula `spec_<name>` over the tables named, each value with its type, and its code `<name>` written in `verus!`), each a method of the context's port; `entries` the internal commands a tie issues into the context at once, each with where it is taken; `stage` the scenario after which `stands` holds, what the examples of the contexts tied to it suppose of it, which every entry keeps. Each is written, `none` where empty and `stands: nothing`; a context joined that opens nothing writes `open: nothing,`. The block proves each entry: taken where admitted, it is carried out whole, leaves the context sound and keeps what stands. A context without `open` is not joined.",
+        written: "open {\n    tables: members,\n    questions {\n        /// Whether a member joined, rewarded or not.\n        spec_has_joined(members, member: MemberId);\n    }\n    entries {\n        /// Rewards a member who joined.\n        Reward(id) where match members.get(id) {\n            Some(Joined) | Some(Rewarded) => true,\n            Some(NotJoined) | None => false,\n        };\n        /// Certifies a member who joined.\n        Certify(id) where match members.get(id) {\n            Some(Joined) | Some(Rewarded) => true,\n            Some(NotJoined) | None => false,\n        }, proved by lemma_certifying_a_member_keeps_the_members;\n    }\n    stage: after a_member_joins,\n    stands: match members.get(MemberId(1)) {\n        Some(Joined) | Some(Rewarded) => true,\n        Some(NotJoined) | None => false,\n    },\n}",
+        host: Host::Quoted(HIRE_MEMBERS),
+    },
+    Form {
+        name: "open-entry",
+        title: "An entry another context issues at once, proved by hand.",
+        says: "An entry: an internal command of the context, its key by name, `where` and the condition, in the language of a fact over the tables, the key and `command`, under which a tie may issue it. The block proves an entry whose events issue nothing at once; another names its lemma after `proved by`, whose `ensures` is the frame's `Open::entered` over the context and the command's key and command: `carried(..) matches Ok(done) && done.context.sound() && (members.stands() ==> done.context.stands())`. An entry's chain stays in its context: a further command is issued from the context that issues the entry, or put off inside the entered one.",
+        written: "/// Certifies a member who joined.\nCertify(id) where match members.get(id) {\n    Some(Joined) | Some(Rewarded) => true,\n    Some(NotJoined) | None => false,\n}, proved by lemma_certifying_a_member_keeps_the_members;",
+        host: Host::Quoted(HIRE_MEMBERS),
+    },
+    Form {
+        name: "fact-tied",
+        title: "A fact a tie states of another context: `facts: tied`.",
+        says: "A command whose fact is about another context's tables says `facts: tied`, and the tie of its context states it (`trustbelt docs blocks tie fact-read`); one that says something of its own tables too writes `facts: <condition> and tied`. Alone, in its context, the field `from facts` the tie holds true is free; in the joined context the unit of work reads it in the other context's store. A command put off carries none. The row has a doc comment only where it states a fact of its own.",
+        written: "external Ask(id) creates bookings, sent by Customer(command.member), facts: tied,\n    shown by a_member_asks;",
+        host: Host::Quoted(HIRE_BOOKINGS),
+    },
+    Form {
+        name: "joins",
+        title: "Several contexts joined into one bounded context, in order.",
+        says: "Contexts, each its own crate proved alone, joined into one bounded context, in a crate that depends on them and their ties: in order, each tied only to contexts listed after it. Every row but the last says by which tie (`tied by <Context>Tie`) or `untied`; the last says neither. Every context writes `open`; a tie of a context joined is never left out. At most 60 contexts; a `joins` of joins is not built, merge two contexts instead. The block writes the whole as the frame's pairs, the three theorems of the whole, its working set over each context's port (`<Name>Working`), and an enum of each kind of thing, a variant for each context, with its conversions. A crate starts as `trustbelt new <name> --joins <crate>,..`.",
+        written: "/// The tool hire: its bookings, its safety course, its racks and its members as one bounded\n/// context.\nHire joins {\n    Bookings tied by BookingsTie,\n    Courses tied by CoursesTie,\n    Racks untied,\n    Members,\n}",
+        host: Host::Quoted(HIRE_JOINED),
+    },
+];
+
+const HIRE_MEMBERS: &str = "example/hire/members/src/lib.rs";
+const HIRE_BOOKINGS: &str = "example/hire/bookings/src/lib.rs";
+const HIRE_BOOKINGS_TIE: &str = "example/hire/bookings-tie/src/lib.rs";
+const HIRE_COURSES_TIE: &str = "example/hire/courses-tie/src/lib.rs";
+const HIRE_JOINED: &str = "example/hire/hire/src/lib.rs";
+
 const PART_FORMS: &[Form] = &[Form {
     name: "named",
     title: "Where the block that declares the context names the part.",
@@ -738,7 +849,7 @@ pub(crate) fn reference(name: &str) -> Option<Reference> {
             crate::bounded_context::FIELDS,
             4,
             CONTEXT_FORMS,
-            "A context written in parts writes `parts:` after its tables, and in this block and its parts each field only where it holds something: `trustbelt docs blocks part`. Each external command names its scenario after `shown by`: `trustbelt docs blocks scenario`.",
+            "A context written in parts writes `parts:` after its tables, and in this block and its parts each field only where it holds something: `trustbelt docs blocks part`. A domain of several contexts ties and joins them: `trustbelt docs blocks tie`. Each external command names its scenario after `shown by`: `trustbelt docs blocks scenario`.",
         ),
         "part" => (
             "bounded_context",
@@ -749,6 +860,19 @@ pub(crate) fn reference(name: &str) -> Option<Reference> {
             4,
             PART_FORMS,
             "Where no block of the context holds anything in a field, the block that declares it writes `<field>: none,` once. The fields are written as in the declaring block: `trustbelt docs blocks bounded_context`.",
+        ),
+        "tie" => (
+            "bounded_context",
+            "A tie of a context to contexts after it, and the forms of a domain of several contexts.",
+            "A tie, in a crate that depends on the crates of the contexts it names: the head `tie of <Left> to <Context>, ..;`, then `facts`, `policies`, `invariants` and `proofs`, each written, `none` where empty. It reads what the contexts after the left open, and only that; tables are named bare, and two contexts that hold a table of one name are refused at `to`. Ties run one way: the contexts after `to` stand after the left in the `joins`. The block writes the tie's type, `<Left>Tie`, generic in where each context stands, its proofs and its code, and a crate imports the contexts it names (`use members::Members;`), which brings the macro each writes of its name. A crate starts as `trustbelt new <name> --tie-of <crate> --to <crate>`.",
+            Some((
+                "head",
+                "its doc comment and `tie of <Left> to <Context>, ..;`",
+            )),
+            crate::tie::TIE_FIELDS,
+            4,
+            TIE_FORMS,
+            "A context joined writes `open` last (`trustbelt docs blocks tie open`), and the contexts are joined by `joins` (`trustbelt docs blocks tie joins`); every other field of a context is written as in `trustbelt docs blocks bounded_context`.",
         ),
         "scenario" => (
             "scenario",
@@ -871,6 +995,8 @@ fn quoted_from(path: &str) -> &'static str {
         "the shop"
     } else if path.starts_with("example/grammar/") {
         "the tool hire"
+    } else if path.starts_with("example/hire/") {
+        "the tool hire of several contexts"
     } else {
         "the lender"
     }
@@ -901,6 +1027,8 @@ pub fn explained(name: &str) -> Option<Explained> {
     let mut parts = Vec::new();
     let whole = if reference.name == "part" {
         "This part, the lender's book:".to_string()
+    } else if reference.name == "tie" {
+        "This tie, of the tool hire's bookings to its members:".to_string()
     } else {
         "As `trustbelt new desk` writes it:".to_string()
     };
@@ -1031,6 +1159,16 @@ mod tests {
                 .any(|block| spaced(block) == spaced(PART_EXAMPLE)),
             "the part the reference shows is no longer the lender's `book`, as \
              `example/lender/domain/src/ledger.rs` writes it"
+        );
+        let tie =
+            std::fs::read_to_string(repository().join("example/hire/bookings-tie/src/lib.rs"))
+                .expect("the tool hire's tie of its bookings");
+        assert!(
+            blocks(&tie, "bounded_context")
+                .iter()
+                .any(|block| spaced(block) == spaced(TIE_EXAMPLE)),
+            "the tie the reference shows is no longer the tool hire's of its bookings, as \
+             `example/hire/bookings-tie/src/lib.rs` writes it"
         );
         assert!(
             !template("Desk", "desk").contains("__"),

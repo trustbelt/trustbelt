@@ -24,6 +24,7 @@ mod record;
 mod rules;
 mod run;
 mod setup;
+mod tied;
 mod verify;
 mod workspace;
 
@@ -193,7 +194,29 @@ enum Command {
     New {
         /// The bounded context, in small words joined by `-`. Example: desk
         name: String,
+        /// Write the crate `<name>` of a tie instead, of the context of this crate, to those of
+        /// `--to`: `trustbelt new bookings-tie --tie-of bookings --to members`
+        #[arg(long, value_name = "CRATE", requires = "to", conflicts_with = "joins")]
+        tie_of: Option<String>,
+        /// The crates of the contexts the tie ties to, joined by `,`
+        #[arg(long, value_name = "CRATE,..", requires = "tie_of")]
+        to: Option<String>,
+        /// Write the crate `<name>` that joins the contexts of these crates instead, in this
+        /// order, each tied by the tie of it the workspace holds: `trustbelt new hire --joins
+        /// bookings,courses,members`
+        #[arg(long, value_name = "CRATE,..")]
+        joins: Option<String>,
     },
+}
+
+/// The crates of an option, joined by `,`.
+fn listed(crates: &str) -> Vec<String> {
+    crates
+        .split(',')
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 fn main() -> ExitCode {
@@ -254,7 +277,16 @@ fn main() -> ExitCode {
             workspace::Workspace::here()
                 .and_then(|workspace| document::document(&workspace, &package, mode))
         }
-        Command::New { name } => new::new(&name),
+        Command::New {
+            name,
+            tie_of,
+            to,
+            joins,
+        } => match (tie_of, to, joins) {
+            (Some(left), Some(to), None) => new::tie(&name, &left, &listed(&to)),
+            (None, None, Some(joins)) => new::joins(&name, &listed(&joins)),
+            _ => new::new(&name),
+        },
     };
     match outcome {
         Ok(true) => ExitCode::SUCCESS,

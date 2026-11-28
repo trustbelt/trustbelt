@@ -1,0 +1,18 @@
+[package]
+name = "bookings"
+description = "The bookings of the tool hire: what members ask for and staff collect"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros.workspace = true
+hire-values.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

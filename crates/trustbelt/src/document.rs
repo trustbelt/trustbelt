@@ -105,6 +105,30 @@ pub fn commands_of(workspace: &Workspace, package: &Package) -> Result<usize> {
     Ok(count)
 }
 
+/// What a crate ties: the crate of a tie, or of a `joins`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tied {
+    Tie,
+    Joins,
+}
+
+/// Whether a crate holds a tie or a `joins`, from the heads of its blocks; `None` for any other.
+pub fn tied_of(workspace: &Workspace, package: &Package) -> Result<Option<Tied>> {
+    for (shown, text) in texts_of(workspace, package)? {
+        for block in blocks_in(&shown, &text)? {
+            if block.macro_name != "bounded_context" {
+                continue;
+            }
+            match crate::blocks::head_of(&block.tokens) {
+                crate::blocks::Head::Tie { .. } => return Ok(Some(Tied::Tie)),
+                crate::blocks::Head::Joins { .. } => return Ok(Some(Tied::Joins)),
+                _ => {}
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// The rows of the `commands { .. }` of a block's tokens.
 fn rows_of_commands(tokens: &proc_macro2::TokenStream) -> usize {
     use proc_macro2::{Delimiter, TokenTree};
@@ -189,6 +213,10 @@ fn document_of(
     }
     let cannot = |refusal| anyhow::anyhow!("the document cannot be written: {refusal}");
     if let Some(pages) = document::values_document(package, &all, &by_hand).map_err(cannot)? {
+        return Ok(Some(pages));
+    }
+    // A crate of a tie, or of a `joins`: a document of its own, and each context keeps its own.
+    if let Some(pages) = document::tied::document(package, &all).map_err(cannot)? {
         return Ok(Some(pages));
     }
     for crate_ in shared {

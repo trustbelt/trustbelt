@@ -237,7 +237,7 @@ pub fn missing_operations(blocks: &[Block]) -> Vec<Crossed> {
                 routed.push((at, read.entries.commands));
                 policies.push((at, read.entries.policies));
             }
-            Parsed::Scenario(Ok(_)) | Parsed::Other => {}
+            Parsed::Scenario(Ok(_)) | Parsed::Other | Parsed::Tie(_) | Parsed::Joins(_) => {}
             Parsed::ValueObjects(Err(_))
             | Parsed::Aggregate(Err(_))
             | Parsed::Command(Err(_))

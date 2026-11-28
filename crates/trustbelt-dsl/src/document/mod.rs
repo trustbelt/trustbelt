@@ -19,6 +19,7 @@ pub mod mermaid;
 pub mod model;
 pub mod process;
 pub(crate) mod text;
+pub mod tied;
 mod write;
 
 pub use model::{

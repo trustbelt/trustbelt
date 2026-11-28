@@ -333,6 +333,212 @@ pub fn new(name: &str) -> Result<bool> {
     }
 }
 
+/// The context a crate of the workspace declares, and the tie whose left it is, if any: each by
+/// the head of its blocks.
+fn declared_in(workspace: &Workspace, package: &str) -> Result<(String, Option<String>)> {
+    let found = workspace
+        .members()
+        .into_iter()
+        .find(|p| p.name.as_str() == package)
+        .with_context(|| format!("no crate `{package}` stands in this workspace"))?;
+    let mut context = None;
+    let mut tie = None;
+    for path in crate::modules::files(found)?.files {
+        let text = std::fs::read_to_string(&path)?;
+        for (_, _, tokens) in crate::tied::blocks_of(&path, &text) {
+            match crate::blocks::head_of(&tokens) {
+                crate::blocks::Head::Declaring { name, .. } => context = Some(name.0),
+                crate::blocks::Head::Tie { left, .. } => tie = Some(left.0),
+                _ => {}
+            }
+        }
+    }
+    match (context, tie) {
+        (Some(context), _) => Ok((context, None)),
+        (None, Some(left)) => Ok((format!("{left}Tie"), Some(left))),
+        (None, None) => bail!(
+            "`{package}` declares no bounded context: `--tie-of`, `--to` and `--joins` name the              crates of contexts"
+        ),
+    }
+}
+
+/// The ties of the workspace, by the context each ties, with its crate.
+fn ties_in(workspace: &Workspace) -> Result<Vec<(String, String)>> {
+    let mut ties = Vec::new();
+    for package in workspace.members() {
+        if let Ok((_, Some(left))) = declared_in(workspace, package.name.as_str()) {
+            ties.push((left, package.name.to_string()));
+        }
+    }
+    Ok(ties)
+}
+
+/// A crate of a tie or a `joins` written beside the workspace's others: its manifest, which
+/// depends on the crates it names, and its one file; added to the members, its document written.
+fn write_tied(name: &str, depends: &[String], lib: String, what: &str) -> Result<bool> {
+    let found = Root::here()?;
+    let root_manifest = found.dir.join("Cargo.toml");
+    let before = found.text.clone();
+    let mut root: toml_edit::DocumentMut = before
+        .parse()
+        .with_context(|| format!("cannot read {}", root_manifest.display()))?;
+    let (from, packages) = frame_of(&root, &found.dir)?;
+    if packages.iter().any(|p| p == name) {
+        bail!("a package `{name}` already stands in this workspace: choose another name");
+    }
+    let workspace = Workspace::at(&found.dir)?;
+    let cwd = std::env::current_dir().context("cannot read the current directory")?;
+    let dir = cwd.join(name);
+    if dir.exists() {
+        bail!(
+            "{} already exists: `new` writes the crate in a directory of its own",
+            dir.display()
+        );
+    }
+    let mut written = Written {
+        dir: None,
+        manifest: None,
+    };
+    let outcome = (|| -> Result<()> {
+        std::fs::create_dir_all(dir.join("src"))
+            .with_context(|| format!("cannot write {}", dir.display()))?;
+        written.dir = Some(dir.clone());
+        let mut text = manifest(&root, &found.settings.verus.vstd, &from, name, &dir)?;
+        let mut named = String::new();
+        for depend in depends {
+            let member = workspace
+                .members()
+                .into_iter()
+                .find(|p| p.name.as_str() == depend)
+                .with_context(|| format!("no crate `{depend}` stands in this workspace"))?;
+            let at = member
+                .manifest_path
+                .parent()
+                .context("a manifest with no directory")?
+                .as_std_path()
+                .to_path_buf();
+            named.push_str(&format!(
+                "{depend} = {{ path = \"{}\" }}\n",
+                relative(&at, &dir)?
+            ));
+        }
+        text = text.replacen(
+            "\n[package.metadata.verus]",
+            &format!("{named}\n[package.metadata.verus]"),
+            1,
+        );
+        std::fs::write(dir.join("Cargo.toml"), text)?;
+        std::fs::write(dir.join("src/lib.rs"), lib)?;
+        let member = relative(&dir, &found.dir)?;
+        let table = root
+            .get_mut("workspace")
+            .and_then(toml_edit::Item::as_table_like_mut)
+            .context("the root Cargo.toml's `workspace` is not a table")?;
+        let members = table
+            .entry("members")
+            .or_insert(toml_edit::value(toml_edit::Array::new()))
+            .as_array_mut()
+            .context("the root Cargo.toml's `[workspace] members` is not a list")?;
+        members.push(member.as_str());
+        std::fs::write(&root_manifest, root.to_string())?;
+        written.manifest = Some((root_manifest.clone(), before.clone()));
+        let workspace = Workspace::here()?;
+        if !document::document(&workspace, name, document::Mode::Write)? {
+            bail!("the document of `{name}` was not written");
+        }
+        println!(
+            "new: wrote `{name}` in {member}, {what}, a member of the workspace, with its \
+             document; next: `trustbelt check -p {name}`, then write what it states \
+             (`trustbelt docs blocks tie`, `trustbelt docs blocks tie joins`)"
+        );
+        Ok(())
+    })();
+    match outcome {
+        Ok(()) => Ok(true),
+        Err(error) => {
+            written.take_back();
+            Err(error.context(format!("`new` wrote nothing: `{name}` was not created")))
+        }
+    }
+}
+
+/// `trustbelt new <name> --tie-of <crate> --to <crate>,..`: the crate of a tie of the context of
+/// the first crate to those of the others, that states nothing yet.
+pub fn tie(name: &str, left: &str, to: &[String]) -> Result<bool> {
+    let workspace = Workspace::here()?;
+    let (left_context, _) = declared_in(&workspace, left)?;
+    let mut others = Vec::new();
+    for crate_ in to {
+        others.push(declared_in(&workspace, crate_)?.0);
+    }
+    let mut uses: Vec<String> = std::iter::once((left, &left_context))
+        .chain(to.iter().map(String::as_str).zip(others.iter()))
+        .map(|(crate_, context)| format!("use {}::{context};", crate_.replace('-', "_")))
+        .chain(["use trustbelt_macros::bounded_context;".to_string()])
+        .collect();
+    // In the order `cargo fmt` writes them, so that the format gate passes as written.
+    uses.sort();
+    let lib = format!(
+        "//! What ties `{left_context}` to {}: the facts its commands state of them, what its \
+         events issue into them at once, and the invariants across.\n\n{}\n\n\
+         bounded_context! {{\n    /// What ties `{left_context}` to the contexts after it.\n    tie of {left_context} to {};\n\n    \
+         facts: none,\n\n    policies: none,\n\n    invariants: none,\n\n    proofs: none,\n}}\n",
+        others
+            .iter()
+            .map(|o| format!("`{o}`"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        uses.join("\n"),
+        others.join(", "),
+    );
+    let mut depends = vec![left.to_string()];
+    depends.extend(to.iter().cloned());
+    write_tied(name, &depends, lib, "a tie")
+}
+
+/// `trustbelt new <name> --joins <crate>,..`: the crate that joins the contexts of these crates,
+/// in this order, each tied by the tie of it the workspace holds, or `untied`.
+pub fn joins(name: &str, crates: &[String]) -> Result<bool> {
+    if crates.len() < 2 {
+        bail!("`--joins` names the crates of two contexts or more, joined by `,`, in order");
+    }
+    let (joined, words) = context_of(name)?;
+    let workspace = Workspace::here()?;
+    let ties = ties_in(&workspace)?;
+    let mut uses = Vec::new();
+    let mut rows = Vec::new();
+    let mut depends = Vec::new();
+    for (at, crate_) in crates.iter().enumerate() {
+        let (context, _) = declared_in(&workspace, crate_)?;
+        uses.push(format!("use {}::{context};", crate_.replace('-', "_")));
+        depends.push(crate_.clone());
+        let last = at + 1 == crates.len();
+        match ties.iter().find(|(left, _)| *left == context) {
+            Some((_, tie_crate)) if !last => {
+                uses.push(format!(
+                    "use {}::{context}Tie;",
+                    tie_crate.replace('-', "_")
+                ));
+                depends.push(tie_crate.clone());
+                rows.push(format!("        {context} tied by {context}Tie,"));
+            }
+            Some(_) | None if last => rows.push(format!("        {context},")),
+            Some(_) | None => rows.push(format!("        {context} untied,")),
+        }
+    }
+    uses.push("use trustbelt_macros::bounded_context;".to_string());
+    // In the order `cargo fmt` writes them, so that the format gate passes as written.
+    uses.sort();
+    let lib = format!(
+        "//! The {words}: its contexts as one bounded context, in order, each tied only to \
+         contexts after it.\n\n{}\n\n\
+         bounded_context! {{\n    /// The {words}: its contexts as one bounded context.\n    {joined} joins {{\n{}\n    }}\n}}\n",
+        uses.join("\n"),
+        rows.join("\n"),
+    );
+    write_tied(name, &depends, lib, "the contexts joined")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

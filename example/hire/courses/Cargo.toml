@@ -1,0 +1,18 @@
+[package]
+name = "courses"
+description = "The safety course of the tool hire: members enrol on a seat, finish, and are certified"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros.workspace = true
+hire-values.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

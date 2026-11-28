@@ -4,13 +4,22 @@ Write a new domain crate that passes every gate as written: `<name>-domain`, in 
 
 One aggregate of two states, one external command with its event and its error, the bounded context, named for `<name>`, and a scenario from `initial`, each with its doc comments; every other name is a placeholder to rename. Its manifest sets `[package.metadata.verus] verify = true`; the crate is added to the workspace's members and its document (`DOMAIN.md`, `DOMAIN/`) written. Everything is written, or nothing. In a checkout of the TrustBelt repository the crate depends on the frame, `trustbelt-domain`, and its macros, `trustbelt-macros`, by path; in any other workspace on their release from crates.io at this tool's version, and on `vstd` at the workspace's pin. The root manifest must state the pins of Verus (`[workspace.metadata.trustbelt.verus]`) and a lint table that declares `cfg(verus_only)`: `new` shows both when one is missing. It writes no store and no application, which are plain Rust around the domain (`trustbelt docs store`, `trustbelt docs application`).
 
-Usage: trustbelt new <NAME>
+Usage: trustbelt new [OPTIONS] <NAME>
 
 Arguments:
   <NAME>
           The bounded context, in small words joined by `-`. Example: desk
 
 Options:
+      --tie-of <CRATE>
+          Write the crate `<name>` of a tie instead, of the context of this crate, to those of `--to`: `trustbelt new bookings-tie --tie-of bookings --to members`
+
+      --to <CRATE,..>
+          The crates of the contexts the tie ties to, joined by `,`
+
+      --joins <CRATE,..>
+          Write the crate `<name>` that joins the contexts of these crates instead, in this order, each tied by the tie of it the workspace holds: `trustbelt new hire --joins bookings,courses,members`
+
   -h, --help
           Print help (see a summary with '-h')
 

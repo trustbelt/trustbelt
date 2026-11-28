@@ -207,6 +207,7 @@ pub(crate) const PART_EXAMPLE: &str = "bounded_context! {\n        /// What the 
 /// A field of the context: a table of aggregates by key (`orders: Order by OrderId`), with the
 /// list of its keys in the order they were created when it has one (`, listed in opened`), or
 /// one aggregate alone (`book: Book`).
+#[derive(Clone)]
 pub(crate) struct Table {
     pub(crate) docs: Vec<Attribute>,
     pub(crate) name: Ident,
@@ -312,6 +313,9 @@ pub(crate) struct CommandDecl {
     /// The fact an external command carries about other aggregates, or `None` where it carries
     /// none.
     pub(crate) facts: Option<Expr>,
+    /// The word `tied` where a tie states a fact of the command too, of another context: `facts:
+    /// tied` alone, or `facts: <condition> and tied`.
+    pub(crate) tied: Option<Ident>,
     pub(crate) creates: bool,
     pub(crate) table: Ident,
     /// Who may send it; an empty list for an internal command.
@@ -1349,6 +1353,12 @@ pub(crate) struct BoundedContext {
     pub(crate) idle: Vec<Idle>,
     pub(crate) policies: Vec<Policies>,
     pub(crate) invariants: Vec<Invariant>,
+    /// What the context opens to the contexts tied to it (`open`), the last field; none where the
+    /// block does not write it.
+    pub(crate) open: Option<crate::open::Opened>,
+    /// The block's text as written, or the gathered form of a context in parts, which the macro
+    /// that carries it to a tie holds.
+    pub(crate) text: TokenStream,
 }
 
 /// The body of `requests`: each request with the types it holds, then `answered by` and the
@@ -2105,6 +2115,7 @@ fn command_of(inside: ParseStream<'_>, place: &Place) -> syn::Result<CommandDecl
     let how = if creates { "creates" } else { "on" };
     let mut sent_by = SentBy::Listed(Vec::new());
     let mut facts = None;
+    let mut tied = None;
     let mut facts_said = false;
     let mut proved = None;
     let mut shown = None;
@@ -2129,6 +2140,7 @@ fn command_of(inside: ParseStream<'_>, place: &Place) -> syn::Result<CommandDecl
             key,
             key_type: None,
             facts,
+            tied,
             creates,
             table,
             sent_by,
@@ -2203,6 +2215,11 @@ fn command_of(inside: ParseStream<'_>, place: &Place) -> syn::Result<CommandDecl
             1 => {
                 let _colon: Token![:] = place.token(inside, "`:` after `facts`")?;
                 facts_said = true;
+                if crate::open::tied_alone(inside) {
+                    tied = Some(inside.parse::<Ident>()?);
+                    last = Some(at);
+                    continue;
+                }
                 if is_word(inside, "none") {
                     let _none: Ident = inside.parse()?;
                     last = Some(at);
@@ -2214,6 +2231,7 @@ fn command_of(inside: ParseStream<'_>, place: &Place) -> syn::Result<CommandDecl
                 );
                 read_as_an_invariant(inside)?;
                 facts = Some(facts_at.expr(inside)?);
+                tied = crate::open::tied(inside)?;
             }
             2 => {
                 word(
@@ -2297,6 +2315,7 @@ fn command_of(inside: ParseStream<'_>, place: &Place) -> syn::Result<CommandDecl
         key,
         key_type: None,
         facts,
+        tied,
         creates,
         table,
         sent_by,
@@ -2477,7 +2496,7 @@ fn actors_of(input: ParseStream<'_>) -> syn::Result<Vec<ActorDecl>> {
 }
 
 /// The body of `policies`.
-fn policies_of(input: ParseStream<'_>) -> syn::Result<Vec<Policies>> {
+pub(crate) fn policies_of(input: ParseStream<'_>) -> syn::Result<Vec<Policies>> {
     let place = Place::new(
         "bounded_context",
         "in `policies`",
@@ -2691,7 +2710,7 @@ fn read_fields(
 
 /// The pattern of the event of a row of `policies` after its name: the fields the row reads and
 /// `..` for the rest, which fits an event that carries something and one that carries nothing.
-fn row_fields(fields: &TokenStream) -> TokenStream {
+pub(crate) fn row_fields(fields: &TokenStream) -> TokenStream {
     let names: Vec<proc_macro2::TokenTree> = fields
         .clone()
         .into_iter()
@@ -2708,7 +2727,10 @@ fn row_fields(fields: &TokenStream) -> TokenStream {
 }
 
 /// The body of `invariants`, of the context `context`.
-fn invariants_of(input: ParseStream<'_>, context: &Ident) -> syn::Result<Vec<Invariant>> {
+pub(crate) fn invariants_of(
+    input: ParseStream<'_>,
+    context: &Ident,
+) -> syn::Result<Vec<Invariant>> {
     let place = Place::new("bounded_context", "in `invariants`", INVARIANT_EXAMPLE);
     place.group(
         input,
@@ -3000,7 +3022,7 @@ fn bare_arms(arms: &TokenStream, aggregate: &Ident, tables: &[Table]) -> syn::Re
 /// Reads the field `key`: its body, or `<key>: none,` when it holds nothing. Where `optional`, as
 /// in a block of a context in parts, a field left out reads as nothing and is not `said`; a field
 /// written is recorded in `said` with its key.
-fn field<T>(
+pub(crate) fn field<T>(
     block: &Block,
     input: ParseStream<'_>,
     key: &str,
@@ -3230,6 +3252,7 @@ pub(crate) struct Declaring {
     pub(crate) parts: Vec<syn::Path>,
     pub(crate) actors: Vec<ActorDecl>,
     pub(crate) entries: Entries,
+    pub(crate) open: Option<crate::open::Opened>,
 }
 
 impl Parse for Declaring {
@@ -3259,6 +3282,7 @@ impl Parse for Declaring {
         identifiers_not_written(input)?;
 
         let entries = entries_of(&block, input, &name, !parts.is_empty(), &|_| Ok(()))?;
+        let open = crate::open::read(input, &name)?;
         block.end(input)?;
 
         Ok(Declaring {
@@ -3268,6 +3292,7 @@ impl Parse for Declaring {
             parts,
             actors,
             entries,
+            open,
         })
     }
 }
@@ -3421,6 +3446,13 @@ impl Parse for Part {
 pub(crate) enum Written {
     Declaring(Box<Declaring>),
     Part(Box<Part>),
+    /// A tie, as its author writes it (`crate::tie`).
+    Tie(Box<crate::tie::Tie>),
+    /// Several contexts joined into one (`crate::joins`).
+    Joins(Box<crate::joins::Joins>),
+    /// The contexts a tie or a `joins` names, gathered by the macro of each (`@shown`): the tie or
+    /// the `joins` first, then each block, in the order named.
+    Shown(Vec<proc_macro2::Group>),
     Gathered {
         left: Vec<syn::Path>,
         blocks: Vec<proc_macro2::Group>,
@@ -3433,8 +3465,43 @@ const GATHERED: &str = "`@gathered [..] { .. }` is the form the blocks write to 
                         write the block that declares the context, with its parts in `parts`, \
                         and each part in its own block";
 
+/// What `@shown` is, for a message about it.
+pub(crate) const SHOWN: &str = "`@shown [..] { .. }` is the form the blocks write to carry the \
+                                contexts a tie or a `joins` names to it, and no author writes it: \
+                                write the tie, `tie of <Context> to <Context>;`, or the `joins`";
+
 impl Parse for Written {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        if input.peek(Token![@]) && input.peek2(Ident) && {
+            let fork = input.fork();
+            let _at: Token![@] = fork.parse()?;
+            is_word(&fork, "shown")
+        } {
+            let _at: Token![@] = input.parse()?;
+            let _shown: Ident = input.parse()?;
+            let paths;
+            syn::bracketed!(paths in input);
+            if !paths.is_empty() {
+                return Err(crate::fields::here(&paths, SHOWN));
+            }
+            let mut blocks = Vec::new();
+            while !input.is_empty() {
+                if !input.peek(syn::token::Brace) {
+                    return Err(crate::fields::here(input, SHOWN));
+                }
+                blocks.push(input.parse::<proc_macro2::Group>()?);
+            }
+            if blocks.len() < 2 {
+                return Err(crate::fields::here(input, SHOWN));
+            }
+            return Ok(Written::Shown(blocks));
+        }
+        if crate::tie::is_tie(input) {
+            return Ok(Written::Tie(Box::new(input.parse()?)));
+        }
+        if crate::joins::is_joins(input) {
+            return Ok(Written::Joins(Box::new(input.parse()?)));
+        }
         if input.peek(Token![@]) {
             let _at: Token![@] = input.parse()?;
             word(input, "gathered", GATHERED)?;
@@ -3470,7 +3537,7 @@ impl Parse for Written {
 /// inside one, so without this the author's names from different places and the names the block
 /// writes would not see each other's local names. A name then resolves as in a block written in
 /// one place, and an error still points at the author's line in the author's file.
-fn at_call_site(tokens: TokenStream) -> TokenStream {
+pub(crate) fn at_call_site(tokens: TokenStream) -> TokenStream {
     tokens
         .into_iter()
         .map(|tree| match tree {
@@ -3614,6 +3681,7 @@ pub(crate) fn whole(declaring: Declaring, parts: Vec<Part>) -> syn::Result<Bound
         parts: _,
         actors,
         entries,
+        open,
     } = declaring;
     let Entries {
         mut commands,
@@ -3650,6 +3718,8 @@ pub(crate) fn whole(declaring: Declaring, parts: Vec<Part>) -> syn::Result<Bound
         idle,
         policies,
         invariants,
+        open,
+        text: TokenStream::new(),
     })
 }
 
@@ -3741,6 +3811,15 @@ impl Parse for BoundedContext {
                     part.name, part.of, part.of, part.of
                 ),
             )),
+            Written::Tie(tie) => Err(syn::Error::new(
+                tie.word.span(),
+                "a tie is no bounded context of its own: it ties the contexts it names",
+            )),
+            Written::Shown(blocks) => Err(syn::Error::new(blocks[0].span(), SHOWN)),
+            Written::Joins(joins) => Err(syn::Error::new(
+                joins.word.span(),
+                "a `joins` is written in a crate of its own, and read where it stands",
+            )),
             Written::Gathered { left, blocks } => match left.first() {
                 Some(next) => Err(syn::Error::new_spanned(
                     next,
@@ -3788,7 +3867,9 @@ pub fn expand_written(input: TokenStream) -> syn::Result<TokenStream> {
         Written::Declaring(declaring) if declaring.parts.is_empty() => {
             let tables: Vec<Ident> = declaring.tables.iter().map(|t| t.name.clone()).collect();
             crate::fields::typed_closures(&input, &tables)?;
-            expand(whole(*declaring, Vec::new())?)
+            let mut context = whole(*declaring, Vec::new())?;
+            context.text = input;
+            expand(context)
         }
         Written::Declaring(declaring) => {
             once(declaring.parts.iter().map(part_named), "`parts`")?;
@@ -3820,8 +3901,40 @@ pub fn expand_written(input: TokenStream) -> syn::Result<TokenStream> {
                 pub(crate) use #carrier;
             })
         }
-        Written::Gathered { left, blocks } if left.is_empty() => expand(gather(blocks)?),
+        Written::Gathered { left, blocks } if left.is_empty() => {
+            let text = quote! { @gathered [] #(#blocks)* };
+            let mut context = gather(blocks)?;
+            context.text = text;
+            expand(context)
+        }
         Written::Gathered { left, blocks } => Ok(visit(&left, quote! { #(#blocks)* })),
+        Written::Tie(tie) => Ok(crate::tie::expand_written(&tie)),
+        Written::Joins(joins) => crate::joins::expand_written(&joins),
+        Written::Shown(blocks) => {
+            let mut blocks = blocks.into_iter();
+            let first = blocks.next().expect("`@shown` holds two blocks or more");
+            let shown = blocks
+                .map(|group| crate::tie::shown(&group))
+                .collect::<syn::Result<Vec<_>>>()?;
+            // Every token with the hygiene of this call, as a part's are: they come out of the
+            // bodies of the macros that carried them.
+            let first = at_call_site(first.stream());
+            let is_tie = syn::parse::Parser::parse2(
+                |input: ParseStream<'_>| -> syn::Result<bool> {
+                    let found = crate::tie::is_tie(input);
+                    let _rest: TokenStream = input.parse()?;
+                    Ok(found)
+                },
+                first.clone(),
+            )?;
+            if is_tie {
+                let tie: crate::tie::Tie = syn::parse2(first)?;
+                crate::tie::expand_shown(tie, shown)
+            } else {
+                let joins: crate::joins::Joins = syn::parse2(first)?;
+                crate::joins::expand_shown(joins, shown)
+            }
+        }
     }
 }
 
@@ -3837,6 +3950,29 @@ pub fn head(input: TokenStream) -> syn::Result<crate::ContextBlock> {
             let (_, name, of) = part_head(input)?;
             let _rest: TokenStream = input.parse()?;
             return Ok(crate::ContextBlock::Part { name, of });
+        }
+        if crate::tie::is_tie(input) {
+            let (_, _, left, to) = crate::tie::head(input)?;
+            let _rest: TokenStream = input.parse()?;
+            return Ok(crate::ContextBlock::Tie { left, to });
+        }
+        if crate::joins::is_joins(input) {
+            let joins: crate::joins::Joins = input.parse()?;
+            let rows = joins
+                .rows
+                .into_iter()
+                .map(|row| {
+                    let tie = match row.tied {
+                        crate::joins::Tied::By(tie) => Some(tie),
+                        crate::joins::Tied::Untied(_) | crate::joins::Tied::Last => None,
+                    };
+                    (row.context, tie)
+                })
+                .collect();
+            return Ok(crate::ContextBlock::Joins {
+                name: joins.name,
+                rows,
+            });
         }
         let _docs = docs(input)?;
         let name: Ident = input.parse()?;
@@ -3883,7 +4019,7 @@ struct NamedInvariants {
 
 /// A name written in Rust's way for a type: `paid_orders_are_packed` is `PaidOrdersArePacked`, at
 /// the place of the name.
-fn camel(name: &Ident) -> Ident {
+pub(crate) fn camel(name: &Ident) -> Ident {
     let mut out = String::new();
     let mut upper = true;
     for c in name.to_string().chars() {
@@ -3927,7 +4063,7 @@ fn share(items: Vec<TokenStream>, pieces: usize) -> Vec<Vec<TokenStream>> {
     shared
 }
 
-fn snake(name: &Ident) -> String {
+pub(crate) fn snake(name: &Ident) -> String {
     let mut out = String::new();
     for (at, c) in name.to_string().chars().enumerate() {
         if c.is_uppercase() {
@@ -3944,7 +4080,11 @@ fn snake(name: &Ident) -> String {
 
 /// What the rows of `policies` of a command's events issue at once, each row in the words of a
 /// message: `` `RecordPayment::Paid` issues `now Pack(..)` ``; the attempts too where `attempts`.
-fn issued_at_once(context: &BoundedContext, command_name: &Ident, attempts: bool) -> Vec<String> {
+pub(crate) fn issued_at_once(
+    context: &BoundedContext,
+    command_name: &Ident,
+    attempts: bool,
+) -> Vec<String> {
     let mut at_once = Vec::new();
     for group in &context.policies {
         for (command, event, _, thens) in &group.rows {
@@ -4185,7 +4325,7 @@ use crate::names::GROUP_CONTEXT as GROUP;
 /// What a proof about one command writes first, so that Verus reads only the arm of `step` of the
 /// commands it is about: `step` hidden, and the context's `group_context`, whose lemmas give each
 /// arm where its command is the one, and the policies of each aggregate where its event is.
-fn only_arm(name: &Ident) -> TokenStream {
+pub(crate) fn only_arm(name: &Ident) -> TokenStream {
     let group = crate::names::fixed(GROUP);
     quote! {
         hide(<#name as ::trustbelt_domain::context::BoundedContext>::step);
@@ -4505,7 +4645,7 @@ fn row_written(thens: &[Then]) -> (TokenStream, TokenStream) {
 
 /// The weight of each command: one more than the heaviest command its events issue at once, 0 when
 /// they issue none. A cycle is refused.
-fn weights(context: &BoundedContext) -> syn::Result<BTreeMap<String, u64>> {
+pub(crate) fn weights(context: &BoundedContext) -> syn::Result<BTreeMap<String, u64>> {
     fn weigh(
         routed: &Ident,
         context: &BoundedContext,
@@ -4550,12 +4690,17 @@ fn weights(context: &BoundedContext) -> syn::Result<BTreeMap<String, u64>> {
 /// What the context names: the aggregate of each table and aggregate alone, each command, and each
 /// command issued at once by a row of `policies`.
 pub fn shape(context: &BoundedContext) -> crate::BoundedContextShape {
-    shape_of(
+    let mut shape = shape_of(
         &context.name,
         &context.tables,
         &context.commands,
         &context.policies,
-    )
+    );
+    // An entry is issued by a tie, in another crate.
+    shape
+        .issued
+        .extend(crate::open::entries(context.open.as_ref()));
+    shape
 }
 
 /// What a context, or one block of it, names: the aggregate of each of its tables, each of its
@@ -5348,7 +5493,10 @@ fn most_commands(context: &BoundedContext) -> syn::Result<()> {
              bounded contexts, each a \
              crate with its own commands, that share their values through a crate of \
              `value_objects!` both depend on, and where one wants something of the other, send \
-             a request the other answers with an external command",
+             a request the other answers with an external command. Where the two are one \
+             business, whose commands read each other's tables or must change both in one unit \
+             of work, tie them and join them into one bounded context, each still proved alone \
+             (`trustbelt docs blocks tie joins`)",
             name = context.name,
         ),
     ))
@@ -5491,6 +5639,7 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
         }
     }
     let weights = weights(&context)?;
+    tied_where_joined(&context)?;
 
     let docs = &context.docs;
     let actors = context.actors.iter().map(|actor| {
@@ -6447,6 +6596,7 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
             key: t.key.as_ref(),
             read: named.read.clone(),
             singular: named.singular.clone(),
+            across: None,
         })
         .collect();
     let mut truthful = Vec::new();
@@ -6632,7 +6782,7 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
     let mut senders_alone: Vec<&Ident> = context
         .commands
         .iter()
-        .filter(|c| c.kind == Kind::Internal || c.facts.is_none())
+        .filter(|c| c.kind == Kind::Internal || (c.facts.is_none() && c.tied.is_none()))
         .map(|c| &c.name)
         .collect();
     for group in &context.policies {
@@ -7177,9 +7327,16 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
     if no_internal {
         let routed = quote! { #frame::Routed::Internal(Internal) };
         let the_routed = crate::fields::own("routed");
+        // Public where the context is opened, so that a tie's proof of the commands of its left
+        // that stay in it reads it too.
+        let visible = if context.open.is_some() {
+            quote! { pub }
+        } else {
+            quote! {}
+        };
         chained_lemmas.push(quote! {
             /// `step` rejects the internal command of a context that routes none.
-            proof fn lemma_no_internal_command_is_carried_out(self, #the_routed: #frame::Routed<External, Internal>)
+            #visible proof fn lemma_no_internal_command_is_carried_out(self, #the_routed: #frame::Routed<External, Internal>)
                 requires
                     #the_routed is Internal,
                 ensures
@@ -7662,6 +7819,31 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
             )
         })
         .collect();
+    // What the context opens to the contexts tied to it: `Open`, `Joinable` and `Completes`, the
+    // proof of each entry, and a method of the port for each question.
+    let opened = match &context.open {
+        Some(opened) => {
+            let written = crate::open::written(&crate::open::Inputs {
+                context: &context,
+                opened,
+                weights: &weights,
+                readable: &readable,
+                working: &working,
+                port: &port,
+            })?;
+            in_one_step.extend(written.lemmas);
+            if !written.questions.is_empty() {
+                asked.push((name.clone(), written.questions));
+            }
+            Some((written.impls, written.apply))
+        }
+        None => None,
+    };
+    let apply_body = match &opened {
+        Some((_, apply)) => apply.clone(),
+        None => quote! { match *#the_routed { #(#apply_arms,)* } },
+    };
+    let opened_impls = opened.map(|(impls, _)| impls);
     // The functions of the working set beside `Working`, in an `impl` written only where there
     // are some.
     let ported = crate::port::Ported {
@@ -8040,7 +8222,7 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
                 #working_items
 
                 fn apply(&mut self, #the_routed: &::trustbelt_domain::context::Routed<External, Internal>) -> (applied: Result<Option<DomainEvent>, Rejection>) {
-                    match *#the_routed { #(#apply_arms,)* }
+                    #apply_body
                 }
 
                 fn react(#the_happened: &DomainEvent) -> (then: Vec<::trustbelt_domain::policy::Then<Internal, External, Request>>) {
@@ -8077,6 +8259,8 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
             #over
 
             #held_impls
+
+            #opened_impls
     };
     let apart = if pieces == 1 {
         let (lemmas, working_fns) = &piece_items[0];
@@ -8109,10 +8293,54 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
         }
         modules
     };
+    let carrier = context
+        .open
+        .as_ref()
+        .map(|_| crate::open::carrier(name, &context.text));
     Ok(quote! {
         ::vstd::prelude::verus! {
             #traits
             #apart
         }
+        #carrier
     })
+}
+
+/// Refuses a command whose fact a tie states in a context that is not joined, and a command put
+/// off that a tie states a fact of: a tie states it only of a context it joins with others, which
+/// says so with `open`, and a fact enters only with a command an actor or the outside sends.
+fn tied_where_joined(context: &BoundedContext) -> syn::Result<()> {
+    let name = &context.name;
+    for routed in &context.commands {
+        let Some(tied) = &routed.tied else {
+            continue;
+        };
+        if context.open.is_none() {
+            return Err(syn::Error::new(
+                tied.span(),
+                format!(
+                    "`{}` says that a tie states its fact of another context, and `{name}` is not                      joined with any: a context joined with others writes `open` last, what it                      opens to the contexts tied to it, or `open: nothing,` where it opens nothing",
+                    routed.name
+                ),
+            ));
+        }
+    }
+    for group in &context.policies {
+        for (_, _, _, thens) in &group.rows {
+            for then in thens {
+                if let Then::Later(routed, _, _, _) = then.inner()
+                    && let Some(declared) = context.commands.iter().find(|a| a.name == *routed)
+                    && declared.tied.is_some()
+                {
+                    return Err(syn::Error::new(
+                        routed.span(),
+                        format!(
+                            "`{routed}` carries a fact a tie states, and a command put off carries                              none: a fact enters only with a command an actor or the outside sends,                              and is checked when it is sent; put off a command of `facts: none`, or                              ask the outside with a request whose answer is `{routed}`"
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }

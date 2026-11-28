@@ -5294,13 +5294,19 @@ fn what_a_block_is_and_the_shape_of_a_part() {
                 ]
             );
         }
-        crate::ContextBlock::Part { .. } | crate::ContextBlock::Gathered => {
+        crate::ContextBlock::Part { .. }
+        | crate::ContextBlock::Gathered
+        | crate::ContextBlock::Tie { .. }
+        | crate::ContextBlock::Joins { .. } => {
             panic!("a declaring block")
         }
     }
     match crate::context_block(tokens(CONTEXT)).expect("a block in one place") {
         crate::ContextBlock::Declaring { parts, .. } => assert!(parts.is_empty()),
-        crate::ContextBlock::Part { .. } | crate::ContextBlock::Gathered => {
+        crate::ContextBlock::Part { .. }
+        | crate::ContextBlock::Gathered
+        | crate::ContextBlock::Tie { .. }
+        | crate::ContextBlock::Joins { .. } => {
             panic!("a declaring block")
         }
     }
@@ -5311,7 +5317,10 @@ fn what_a_block_is_and_the_shape_of_a_part() {
                 ("parcels".into(), "Shop".into())
             )
         }
-        crate::ContextBlock::Declaring { .. } | crate::ContextBlock::Gathered => panic!("a part"),
+        crate::ContextBlock::Declaring { .. }
+        | crate::ContextBlock::Gathered
+        | crate::ContextBlock::Tie { .. }
+        | crate::ContextBlock::Joins { .. } => panic!("a part"),
     }
     assert!(matches!(
         crate::context_block(gathered(DECLARING, &[ORDERS, PARCELS])),
@@ -7088,6 +7097,42 @@ fn one_spaced(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The files of the tool hire, a domain of several bounded contexts, each its own crate.
+pub(crate) const HIRE_FILES: [(&str, &str); 8] = [
+    (
+        "values",
+        include_str!("../../../example/hire/values/src/lib.rs"),
+    ),
+    (
+        "members",
+        include_str!("../../../example/hire/members/src/lib.rs"),
+    ),
+    (
+        "bookings",
+        include_str!("../../../example/hire/bookings/src/lib.rs"),
+    ),
+    (
+        "courses",
+        include_str!("../../../example/hire/courses/src/lib.rs"),
+    ),
+    (
+        "racks",
+        include_str!("../../../example/hire/racks/src/lib.rs"),
+    ),
+    (
+        "bookings-tie",
+        include_str!("../../../example/hire/bookings-tie/src/lib.rs"),
+    ),
+    (
+        "courses-tie",
+        include_str!("../../../example/hire/courses-tie/src/lib.rs"),
+    ),
+    (
+        "hire",
+        include_str!("../../../example/hire/hire/src/lib.rs"),
+    ),
+];
+
 /// What an example of a message shows of the shop or the grammar example, which an author copies:
 /// each value or declaration of a name with its fields (`Open { buyer: BuyerId, attempts: .. }`,
 /// `RecordPayment { payment: Payment::Succeeded }`), and the head of an aggregate of one state
@@ -7134,15 +7179,26 @@ fn the_examples_the_messages_show_stand_in_the_examples() {
     let lender = one_spaced(include_str!(
         "../../../example/lender/domain/src/loan/repay.rs"
     ));
+    // The forms of a domain of several contexts, which the tool hire's crates alone show.
+    let hire = one_spaced(
+        &HIRE_FILES
+            .iter()
+            .map(|(_, text)| *text)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
     let examples = examples_of_the_messages();
     assert!(examples.len() > 20, "{examples:?}");
     let mut checked = 0;
     for (file, example) in examples {
         for part in shown(&example) {
             assert!(
-                shop.contains(&part) || grammar.contains(&part) || lender.contains(&part),
+                shop.contains(&part)
+                    || grammar.contains(&part)
+                    || lender.contains(&part)
+                    || hire.contains(&part),
                 "{file}: the example `{example}` shows `{part}`, which neither the shop, the \
-                 grammar example nor the lender's repayment writes"
+                 grammar example, the lender's repayment nor the tool hire writes"
             );
             checked += 1;
         }
@@ -9235,5 +9291,223 @@ fn each_obligation_that_can_want_an_argument_says_how_to_give_one() {
         &[
             "Where the condition before it already keeps the result inside, Verus needs an argument it does not find alone (a product, a quotient): write a lemma by hand that gives it, `proof fn lemma_one_fewer_stays_within(..)`, which takes `self` and each parameter as the operation reads them, a number as the `int` it holds, and name it after what `one_fewer` gives: `fn one_fewer(..) -> .. proved by lemma_one_fewer_stays_within { .. }`",
         ],
+    );
+}
+
+/// The `bounded_context!` block of a file of the tool hire, by its crate.
+fn hire_context(name: &str) -> String {
+    let text = HIRE_FILES
+        .iter()
+        .find(|(crate_, _)| *crate_ == name)
+        .map(|(_, text)| *text)
+        .unwrap_or_else(|| panic!("no crate {name} in the tool hire"));
+    crate::reference::inside(text, "bounded_context")
+        .unwrap_or_else(|| panic!("no `bounded_context!` in {name}"))
+        .to_string()
+}
+
+/// A tie or a `joins` gathered with the blocks of the crates it names, as the macros of their
+/// names hand it back: each under the name of its crate.
+fn gathered_hire(first: &str, named: &[&str]) -> TokenStream {
+    let first = tokens(first);
+    let mut out = quote::quote! { @shown [] { #first } };
+    for crate_ in named {
+        let path =
+            proc_macro2::Ident::new(&crate_.replace('-', "_"), proc_macro2::Span::call_site());
+        let block = tokens(&hire_context(crate_));
+        out.extend(quote::quote! { { #path { #block } } });
+    }
+    out
+}
+
+fn expanded_text(input: TokenStream) -> String {
+    crate::expand_bounded_context(input)
+        .unwrap_or_else(|error| panic!("refused: {error}"))
+        .to_string()
+        .replace(' ', "")
+}
+
+fn refused_with(input: TokenStream) -> String {
+    let message = crate::expand_bounded_context(input)
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        message.starts_with('`'),
+        "a refusal in `syn`'s words, not the block's: {message}"
+    );
+    message
+}
+
+/// A context that writes `open` gives the frame's `Open`, `Joinable` and `Completes`, a method of
+/// its port for each question, the proof of each entry the block proves, and the macro of its
+/// name that carries its text to a tie; one that does not write `open` gives none of them.
+#[test]
+fn open_writes_what_a_context_opens_and_the_macro_that_carries_it() {
+    let members = expanded_text(tokens(&hire_context("members")));
+    for part in [
+        "impl::trustbelt_domain::both::OpenforMembers",
+        "::trustbelt_domain::work::JoinableforMembersWorking<R>",
+        "::trustbelt_domain::work::CompletesforMembersWorking<R>",
+        "fnhas_joined(",
+        "lemma_reward_is_entered",
+        "lemma_certifying_a_member_keeps_the_members(self",
+        "#[macro_export]macro_rules!Members",
+        "a_member_joins::history().push(a_member_joins::command())",
+        "pubstructMembersRead{",
+        "pubstructHasJoinedAsked{",
+    ] {
+        assert!(
+            members.contains(part),
+            "`{part}` is not in what `open` writes"
+        );
+    }
+    let bookings = expanded_text(tokens(&hire_context("bookings")));
+    assert!(bookings.contains("impl::trustbelt_domain::both::OpenforBookings"));
+    // `facts: tied` leaves the field free in the context alone: no fact, no reading of it.
+    assert!(!bookings.contains("ReadsFacts<Ask>"));
+    let shop = expanded_text(tokens(CONTEXT));
+    for part in ["both::Open", "Joinable", "Completes", "macro_rules!"] {
+        assert!(
+            !shop.contains(part),
+            "a context without `open` writes `{part}`"
+        );
+    }
+}
+
+/// A tie becomes the call of its left's macro, which gathers the contexts it names; gathered, it
+/// is the tie's type, its formulas, the proofs of `Joint` and `Link`, the block's proof of a direct
+/// crossing, and its code.
+#[test]
+fn a_tie_is_gathered_and_written() {
+    let written = expanded_text(tokens(&hire_context("bookings-tie")));
+    assert!(
+        written.starts_with("Bookings!{@shown[Members]"),
+        "{written}"
+    );
+    let tie = expanded_text(gathered_hire(
+        &hire_context("bookings-tie"),
+        &["bookings", "members"],
+    ));
+    for part in [
+        "pubstructBookingsTie<",
+        "pubenumBookingsAcross{",
+        "::trustbelt_domain::both::Tie<bookings::Bookings,",
+        "::trustbelt_domain::both::Link<bookings::Bookings,",
+        "::trustbelt_domain::pair::Knit<bookings::BookingsWorking<",
+        "pubprooffnlemma_collect_crosses<",
+        "pubprooffnlemma_ask_keeps_the_invariants_across<",
+        "pubprooffnlemma_members_keeps_bookings_across(",
+        "members::MembersRead{key:",
+        "#[macro_export]macro_rules!BookingsTie",
+    ] {
+        assert!(tie.contains(part), "`{part}` is not in what the tie writes");
+    }
+    let course = expanded_text(gathered_hire(
+        &hire_context("courses-tie"),
+        &["courses", "members"],
+    ));
+    assert!(course.contains("members::HasJoinedAsked{member:"));
+    assert!(course.contains("lemma_finishing_certifies_the_member(both"));
+}
+
+/// A `joins` checks that each context opens, gathers each context and tie, and writes the whole as
+/// pairs, each tie with where it finds the contexts it names, which the author never writes.
+#[test]
+fn a_joins_is_gathered_and_written() {
+    let written = expanded_text(tokens(&hire_context("hire")));
+    assert!(written.contains("hire_opened::<Bookings>()"), "{written}");
+    assert!(written.contains("Bookings!{@shown[BookingsTie,Courses,CoursesTie,Racks,Members]"));
+    let joined = expanded_text(gathered_hire(
+        &hire_context("hire"),
+        &[
+            "bookings",
+            "bookings-tie",
+            "courses",
+            "courses-tie",
+            "racks",
+            "members",
+        ],
+    ));
+    for part in [
+        "pubtypeT4=Members;",
+        "pubtypeT3=::trustbelt_domain::both::Both<Racks,T4,::trustbelt_domain::both::Untied>;",
+        "pubtypeT2=::trustbelt_domain::both::Both<Courses,T3,CoursesTie<::trustbelt_domain::both::There<::trustbelt_domain::both::Last>>>;",
+        "BookingsTie<::trustbelt_domain::both::There<::trustbelt_domain::both::There<::trustbelt_domain::both::Last>>>",
+        "pubtypeHire=T1;",
+        "pubtypeHireWorking<",
+        "pubenumHireExternal{",
+        "pubfnhire_ports<",
+    ] {
+        assert!(
+            joined.contains(part),
+            "`{part}` is not in what `joins` writes"
+        );
+    }
+}
+
+/// What a tie, a context it names and a `joins` refuse, each at the author's token and in the
+/// block's words.
+#[test]
+fn ties_refuse_what_does_not_fit() {
+    let tie = hire_context("bookings-tie");
+    // A fact left out.
+    let without = tie.replacen("facts {", "facts: none,\n    unused {", 1);
+    let without = without.replacen("    unused {", "    policies_ {", 1);
+    let start = without.find("policies_ {").expect("the facts");
+    let end = without[start..].find("\n    }\n").expect("their end") + start + 7;
+    let without = format!("{}{}", &without[..start], &without[end..]);
+    says(
+        &refused_with(gathered_hire(&without, &["bookings", "members"])),
+        &[
+            "`Ask` of `Bookings` says that a tie states its fact",
+            "write it in `facts`",
+        ],
+    );
+    // A table the other context does not open.
+    let closed = hire_context("members").replace("tables: members,", "tables: none,");
+    let mut input = quote::quote! { @shown [] };
+    let tie_tokens = tokens(&tie);
+    input.extend(quote::quote! { { #tie_tokens } });
+    let bookings = tokens(&hire_context("bookings"));
+    let members = tokens(&closed);
+    input.extend(quote::quote! { { bookings { #bookings } } { members { #members } } });
+    says(
+        &refused_with(input),
+        &["`members` is a table of `Members` that it does not open"],
+    );
+    // Contexts joined out of order.
+    let wrong = hire_context("hire").replace(
+        "        Bookings tied by BookingsTie,\n        Courses tied by CoursesTie,\n        Racks untied,\n        Members,",
+        "        Members untied,\n        Courses tied by CoursesTie,\n        Racks untied,\n        Bookings,",
+    );
+    says(
+        &refused_with(gathered_hire(
+            &wrong,
+            &["members", "courses", "courses-tie", "racks", "bookings"],
+        )),
+        &["`CoursesTie` ties `Courses` to `Members`, which stands before it in `Hire`"],
+    );
+    // A tie whose left writes no `open`.
+    let unopened = hire_context("bookings").replace("    open: nothing,\n", "");
+    says(
+        &refused_with(tokens(&unopened)),
+        &[
+            "`Ask` says that a tie states its fact of another context",
+            "`open: nothing,`",
+        ],
+    );
+    // A field of `open` out of its place, and an entry that is no internal command.
+    says(
+        &refused_with(tokens(
+            &hire_context("members").replace("        tables: members,\n", ""),
+        )),
+        &["has no `tables` here"],
+    );
+    says(
+        &refused_with(tokens(&hire_context("members").replace(
+            "            Reward(id) where",
+            "            Join(id) where",
+        ))),
+        &["`Join` is not an internal command of `Members`"],
     );
 }

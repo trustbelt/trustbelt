@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/trustbelt", "crates/trustbelt-application", "crates/trustbelt-conformance", "crates/trustbelt-domain", "crates/trustbelt-dsl", "crates/trustbelt-macros", "example/shop/conformance", "example/shop/domain", "example/grammar/domain", "example/lender/domain", "example/lender/application", "example/lender/conformance", "example/pair/values", "example/pair/ordering", "example/pair/billing", "example/on-demand"]
+# The tool hire is a domain of several bounded contexts, each its own crate, and a workspace of its
+# own: `trustbelt check` runs in it as an author's.
+exclude = ["example/hire"]
 
 [workspace.package]
 version = "0.2.0"

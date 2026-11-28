@@ -19,6 +19,7 @@ exclude = [
     "tests/promises.rs",
     "tests/scale.rs",
     "tests/spans.rs",
+    "tests/ties.rs",
 ]
 keywords = ["verus", "verification", "domain-driven-design", "framework"]
 categories = ["command-line-utilities", "development-tools"]

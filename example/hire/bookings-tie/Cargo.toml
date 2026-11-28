@@ -1,0 +1,20 @@
+[package]
+name = "bookings-tie"
+description = "What ties the bookings of the tool hire to its members"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+vstd.workspace = true
+trustbelt-domain.workspace = true
+trustbelt-macros.workspace = true
+hire-values.workspace = true
+bookings.workspace = true
+members.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

@@ -392,7 +392,7 @@ pub fn tables_read(tokens: &TokenStream, tables: &[Ident]) -> Vec<Ident> {
 }
 
 /// The text of an invariant with each table it reads written as `base` gives it.
-fn tables_read_as(
+pub(crate) fn tables_read_as(
     tokens: &TokenStream,
     base: &dyn Fn(&Ident) -> Vec<TokenTree>,
     tables: &[Ident],

@@ -320,10 +320,122 @@ pub fn expand(name: &str, input: TokenStream) -> Result<TokenStream, (usize, Str
     }
 }
 
+thread_local! {
+    /// The blocks of the contexts and ties the crate being read depends on, by the name of the
+    /// context or of the tie, each with the name of its crate: what the compiler hands a tie or a
+    /// `joins` through the macro of each name (`@shown`), which the tool hands it here.
+    static SHOWN: std::cell::RefCell<std::collections::BTreeMap<String, (String, TokenStream)>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// Forgets the blocks shown so far: before the crates of another crate are read.
+pub fn unshow() {
+    SHOWN.with(|shown| shown.borrow_mut().clear());
+}
+
+/// Shows the blocks of a crate a tie or a `joins` may name: each declaring `bounded_context!`
+/// under its context's name, and each tie under the name of its type.
+pub fn show(krate: &str, texts: &[&Text]) {
+    let krate = krate.replace('-', "_");
+    for text in texts {
+        if text.block != "bounded_context" {
+            continue;
+        }
+        let name = match &text.head {
+            Some(Head::Declaring { name, .. }) => name.0.clone(),
+            Some(Head::Tie { left, .. }) => format!("{}Tie", left.0),
+            _ => continue,
+        };
+        SHOWN.with(|shown| {
+            shown
+                .borrow_mut()
+                .insert(name, (krate.clone(), text.tokens.clone()));
+        });
+    }
+}
+
+/// Shows the blocks of the domain crates `package` depends on, read from their files: what a tie
+/// or a `joins` of it names, which `trustbelt expand` and `trustbelt fmt` read as the rules do.
+pub fn show_dependencies(dependencies: &[&cargo_metadata::Package]) -> anyhow::Result<()> {
+    unshow();
+    for dependency in dependencies {
+        let krate = dependency.name.replace('-', "_");
+        for path in crate::modules::files(dependency)?.files {
+            let text = std::fs::read_to_string(&path)?;
+            for (_, _, tokens) in crate::tied::blocks_of(&path, &text) {
+                let name = match head_of(&tokens) {
+                    Head::Declaring { name, .. } => name.0,
+                    Head::Tie { left, .. } => format!("{}Tie", left.0),
+                    _ => continue,
+                };
+                SHOWN.with(|shown| {
+                    shown
+                        .borrow_mut()
+                        .insert(name, (krate.clone(), tokens.clone()));
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A tie or a `joins` with what it names gathered from the blocks shown, as the compiler hands it
+/// back to `bounded_context!` (`@shown [] { <block> } { <crate> { <named> } } ..`); the block as it
+/// is where it is neither, and why where a name it reads was not shown.
+fn gathered_for(input: &TokenStream) -> Result<TokenStream, (usize, String)> {
+    let named: Vec<(String, usize)> = match head_of(input) {
+        Head::Tie { left, to } => std::iter::once(left).chain(to).collect(),
+        Head::Joins { rows, .. } => rows
+            .into_iter()
+            .flat_map(|(context, tie)| std::iter::once(context).chain(tie))
+            .collect(),
+        _ => return Ok(input.clone()),
+    };
+    let braced =
+        |inner: TokenStream| TokenTree::Group(proc_macro2::Group::new(Delimiter::Brace, inner));
+    let mut out: TokenStream = [
+        TokenTree::Punct(proc_macro2::Punct::new('@', proc_macro2::Spacing::Alone)),
+        TokenTree::Ident(proc_macro2::Ident::new(
+            "shown",
+            proc_macro2::Span::call_site(),
+        )),
+        TokenTree::Group(proc_macro2::Group::new(
+            Delimiter::Bracket,
+            TokenStream::new(),
+        )),
+        braced(input.clone()),
+    ]
+    .into_iter()
+    .collect();
+    for (name, line) in named {
+        let found = SHOWN.with(|shown| shown.borrow().get(&name).cloned());
+        let Some((krate, tokens)) = found else {
+            return Err((
+                line,
+                format!(
+                    "`{name}` is declared in no crate this one depends on: a tie and a `joins`                      read each context and tie they name in the crate that declares it; depend on                      that crate, and import its name (`use <crate>::{name};`)"
+                ),
+            ));
+        };
+        let krate = proc_macro2::Ident::new(&krate, proc_macro2::Span::call_site());
+        let inner: TokenStream = [TokenTree::Ident(krate), braced(tokens)]
+            .into_iter()
+            .collect();
+        out.extend([braced(inner)]);
+    }
+    Ok(out)
+}
+
 /// What a block becomes, with a refusal it writes beside what it becomes among its items (a
 /// context of more commands than it holds is written all the same): what the names of the crate
-/// are read in, so that `trustbelt fmt` imports them, and the compiler says the refusal alone.
+/// are read in, so that `trustbelt fmt` imports them, and the compiler says the refusal alone. A
+/// tie and a `joins` are read with what they name gathered (`show`).
 pub fn written(name: &str, input: TokenStream) -> Result<TokenStream, (usize, String)> {
+    let input = if name == "bounded_context" {
+        gathered_for(&input)?
+    } else {
+        input
+    };
     let expanded = match name {
         "value_objects" => trustbelt_dsl::expand_value_objects(input),
         "aggregate" => trustbelt_dsl::expand_aggregate(input),
@@ -1469,6 +1581,13 @@ pub enum Head {
     Part { name: Named, of: Named },
     /// `@gathered [..] { .. }`, the form only the blocks write.
     Gathered,
+    /// A tie, `tie of Bookings to Members;`: the context it ties and those it ties it to.
+    Tie { left: Named, to: Vec<Named> },
+    /// A `joins`: its name, and each row's context with its tie.
+    Joins {
+        name: Named,
+        rows: Vec<(Named, Option<Named>)>,
+    },
     /// A head that does not parse, which `unparsed` reports.
     Unread,
 }
@@ -1493,6 +1612,17 @@ pub fn head_of(input: &TokenStream) -> Head {
             of: named(&of),
         },
         Ok(trustbelt_dsl::ContextBlock::Gathered) => Head::Gathered,
+        Ok(trustbelt_dsl::ContextBlock::Tie { left, to }) => Head::Tie {
+            left: named(&left),
+            to: to.iter().map(named).collect(),
+        },
+        Ok(trustbelt_dsl::ContextBlock::Joins { name, rows }) => Head::Joins {
+            name: named(&name),
+            rows: rows
+                .iter()
+                .map(|(context, tie)| (named(context), tie.as_ref().map(named)))
+                .collect(),
+        },
         Err(_) => Head::Unread,
     }
 }
@@ -1640,7 +1770,7 @@ pub fn text_of(name: &str, input: &TokenStream) -> Text {
         text.context = match &text.head {
             Some(Head::Declaring { name, .. }) => Some(name.0.clone()),
             Some(Head::Part { of, .. }) => Some(of.0.clone()),
-            Some(Head::Gathered) => None,
+            Some(Head::Gathered | Head::Tie { .. } | Head::Joins { .. }) => None,
             Some(Head::Unread) | None => trees.iter().find_map(|(tree, _)| match tree {
                 TokenTree::Ident(ident) => Some(ident.to_string()),
                 TokenTree::Group(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => None,
@@ -1761,6 +1891,15 @@ fn refused_values(
                     Some((TokenTree::Ident(_), _)) => true,
                     Some(_) | None => false,
                 };
+            }
+            // What the examples of the contexts tied to one suppose of it, `stands: ..` of its
+            // `open`, which is example data as the context an invariant refuses is.
+            TokenTree::Ident(ident)
+                if ident == "stands"
+                    && *region == Region::Elsewhere
+                    && matches!(trees.get(at + 1), Some((TokenTree::Punct(p), _)) if p.as_char() == ':') =>
+            {
+                example = true;
             }
             TokenTree::Punct(punct) if punct.as_char() == ',' => example = false,
             TokenTree::Ident(_)
@@ -1890,6 +2029,8 @@ pub fn declared_at(name: &str, input: &TokenStream) -> Vec<Named> {
     if name == "bounded_context" {
         match head_of(input) {
             Head::Declaring { name, .. } | Head::Part { name, .. } => return vec![name],
+            Head::Tie { left, .. } => return vec![(format!("{}Tie", left.0), left.1)],
+            Head::Joins { name, .. } => return vec![name],
             Head::Gathered | Head::Unread => {}
         }
     }
@@ -1911,7 +2052,9 @@ pub fn declared_at(name: &str, input: &TokenStream) -> Vec<Named> {
 fn declares(name: &str, input: &TokenStream, head: Option<&Head>) -> Vec<Named> {
     match head {
         Some(Head::Part { .. } | Head::Gathered | Head::Unread) => Vec::new(),
-        Some(Head::Declaring { .. }) | None => declared_at(name, input),
+        Some(Head::Declaring { .. } | Head::Tie { .. } | Head::Joins { .. }) | None => {
+            declared_at(name, input)
+        }
     }
 }
 

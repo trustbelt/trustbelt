@@ -326,6 +326,8 @@ pub fn expand(workspace: &Workspace, package: &str, block: Option<&str>) -> Resu
         );
     }
     let root = workspace.root();
+    // What a tie or a `joins` of the crate names, as the compiler gathers it.
+    blocks::show_dependencies(&workspace.domain_dependencies(package))?;
     let mut texts = Vec::new();
     for path in crate::modules::files(package)?.files {
         let shown = path.strip_prefix(root).unwrap_or(&path).to_path_buf();

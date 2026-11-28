@@ -9,6 +9,7 @@ The pages under `trustbelt docs blocks`:
   trustbelt docs blocks command          `command!`: a command, its events, its errors, the decision, and an example of each.
   trustbelt docs blocks bounded_context  `bounded_context!`: the tables, who sends what, requests, what waits, policies, invariants.
   trustbelt docs blocks part             A part of a `bounded_context!`, written in another file of the crate.
+  trustbelt docs blocks tie              A tie of a context to contexts after it, and the forms of a domain of several contexts.
   trustbelt docs blocks scenario         `scenario!`: one command carried out in a stated context, and all that comes of it, proved.
   trustbelt docs blocks where            Where each rule of the business is written: a state, the context, a fact, a count, a list.
   trustbelt docs blocks defaults         Nothing is by default: every field is written, in its order, and nothing twice.

@@ -385,12 +385,23 @@ impl Workspace {
 
     /// The findings of the rules of the workspace as a whole: `patches` and `provenance`.
     pub fn findings(&self) -> Result<Vec<crate::rules::Finding>> {
-        crate::rules::workspace(
+        let mut found = crate::rules::workspace(
             self.root(),
             &self.settings.verus.vstd,
             &self.proved_names(),
             &self.macro_names(),
-        )
+        )?;
+        // How the contexts of a domain of several are tied and joined, over every domain crate.
+        let mut blocks = Vec::new();
+        for package in self.of_kind(Kind::Domain) {
+            for path in crate::modules::files(package)?.files {
+                let text = std::fs::read_to_string(&path)?;
+                let shown = path.strip_prefix(self.root()).unwrap_or(&path);
+                blocks.extend(crate::tied::blocks_of(shown, &text));
+            }
+        }
+        found.extend(crate::tied::tied(&blocks));
+        Ok(found)
     }
 
     /// The names of the domain crates, which a domain crate may depend on.
