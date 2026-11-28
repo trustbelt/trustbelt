@@ -20,10 +20,16 @@
 //! - the key of the record of each proved crate of the workspace it builds on, so that a crate
 //!   proved again is proved again with every crate above it.
 //!
-//! The key of a record is the sha256 of all of it, and a record is sealed with a key of this
-//! machine (`$TRUSTBELT_HOME/proved.key`), so that one copied from another machine, or written by
-//! hand, stands for nothing. A record stands only when every part of it is what stands now; no
-//! time is read anywhere.
+//! The key of a record is the sha256 of all of it. A record stands only when every part of it is
+//! what stands now, its key included; no time is read anywhere. Every path it holds is absolute,
+//! so a record copied from a workspace at another place stands for nothing.
+//!
+//! What a record is trusted for: it is trusted as `target/` and the user's home are. It guards
+//! against mistakes and stale state (a file changed, added or gone, another Verus or toolchain, a
+//! record cut short or changed by mistake), not against whoever can write there: a person or a
+//! program that can write `target/` can write a record that stands, as it could replace what
+//! cargo built there. A gate that must not trust the machine, a run of CI or the last check of a
+//! finished change, runs `--again`, which reads no record.
 
 use anyhow::{Context, Result, bail};
 use cargo_metadata::{Artifact, DependencyKind, Metadata, Package, PackageId};
@@ -32,13 +38,12 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use crate::blake3;
 use crate::record;
 use crate::run::{self, Tools};
 use crate::workspace::{self, Workspace};
 
 /// The form of a record, which a record of another form is not read as.
-pub const FORM: &str = "trustbelt proof 1";
+pub const FORM: &str = "trustbelt proof 2";
 
 /// The variables the tool gives cargo that a record holds whatever the crate read: where cargo
 /// and rustup find their homes, which hold the registry, the toolchains and cargo's
@@ -208,8 +213,6 @@ pub struct Record {
     pub verified: u64,
     /// The sha256 of `verified` and `inputs`.
     pub key: String,
-    /// The keyed BLAKE3 of the form, the name, the count and the key, with this machine's key.
-    pub seal: String,
     pub inputs: Inputs,
 }
 
@@ -217,89 +220,6 @@ pub struct Record {
 pub fn key_of(verified: u64, inputs: &Inputs) -> String {
     let text = serde_json::to_vec(&(verified, inputs)).unwrap_or_default();
     record::hex(&Sha256::digest(&text))
-}
-
-/// The key this machine seals its records with.
-pub struct Seal {
-    key: [u8; 32],
-}
-
-impl Seal {
-    /// The key in `$TRUSTBELT_HOME/proved.key`, made of 32 random bytes the first time.
-    pub fn of_this_machine() -> Result<Seal> {
-        let path = workspace::tool_home()?.join("proved.key");
-        Seal::at(&path)
-    }
-
-    pub fn at(path: &Path) -> Result<Seal> {
-        if !path.exists() {
-            let dir = path.parent().context("a key without a directory")?;
-            std::fs::create_dir_all(dir)
-                .with_context(|| format!("cannot make {}", dir.display()))?;
-            let fresh = dir.join(format!("proved.key.{}", std::process::id()));
-            std::fs::write(&fresh, random()?)
-                .with_context(|| format!("cannot write {}", fresh.display()))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&fresh, std::fs::Permissions::from_mode(0o600))?;
-            }
-            // A link fails where another run made the key first; that one is kept.
-            let linked = std::fs::hard_link(&fresh, path);
-            let _ = std::fs::remove_file(&fresh);
-            if let Err(error) = linked
-                && !path.exists()
-            {
-                bail!("cannot make {}: {error}", path.display());
-            }
-        }
-        let bytes =
-            std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let key: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
-            anyhow::anyhow!(
-                "{} holds {} bytes, not the 32 of a key; delete it, and the next run makes \
-                 another (every crate is then proved again)",
-                path.display(),
-                bytes.len()
-            )
-        })?;
-        Ok(Seal { key })
-    }
-
-    fn mark(&self, name: &str, verified: u64, key: &str) -> String {
-        blake3::Hasher::keyed(&self.key)
-            .update(format!("{FORM}\n{name}\n{verified}\n{key}\n").as_bytes())
-            .hex()
-    }
-}
-
-/// 32 bytes no one can guess.
-fn random() -> Result<[u8; 32]> {
-    let mut bytes = [0u8; 32];
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut file| file.read_exact(&mut bytes))
-            .context("cannot read /dev/urandom")?;
-    }
-    #[cfg(not(unix))]
-    {
-        use std::hash::{BuildHasher, Hasher};
-        let mut hasher = blake3::Hasher::new();
-        for _ in 0..8 {
-            let mut one = std::collections::hash_map::RandomState::new().build_hasher();
-            one.write_u128(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_nanos()),
-            );
-            one.write_u32(std::process::id());
-            hasher.update(&one.finish().to_le_bytes());
-        }
-        bytes = hasher.finalize();
-    }
-    Ok(bytes)
 }
 
 /// Where the records of a workspace stand: `target/trustbelt/proved/`.
@@ -497,12 +417,10 @@ impl<'a> Crate<'a> {
     }
 }
 
-/// The record of `krate` in `dir`, if it stands: sealed by this machine, of what the workspace
-/// holds now, made as a proof made now would be (`made`), and above the records that stand of the
+/// The record of `krate` in `dir`, if it stands: whole, of what the workspace holds now, made as a proof made now would be (`made`), and above the records that stand of the
 /// crates it builds on (`keys`, by name). Otherwise why not, for a person.
 pub fn standing(
     dir: &Path,
-    seal: &Seal,
     made: &Made,
     krate: &Crate,
     keys: &BTreeMap<String, String>,
@@ -521,18 +439,22 @@ pub fn standing(
         ));
     };
     let inputs = &record.inputs;
-    if record.name != name
-        || record.key != key_of(record.verified, inputs)
-        || record.seal != seal.mark(name, record.verified, &record.key)
-    {
-        return Err(
-            "its record is not sealed by this machine's key, so nothing says a proof made here \
-             wrote it"
-                .into(),
-        );
-    }
     if inputs.form != FORM {
         return Err("its record is of another form".into());
+    }
+    if record.name != name {
+        return Err(format!(
+            "{} is the record of another crate, `{}`",
+            relative(root, &shown(&path)),
+            record.name
+        ));
+    }
+    if record.key != key_of(record.verified, inputs) {
+        return Err(format!(
+            "{} does not hold together: what it holds is not what its key was taken of, so it \
+             changed after it was written",
+            relative(root, &shown(&path))
+        ));
     }
     if let Some(why) = inputs.made.differs(made, root) {
         return Err(why);
@@ -658,9 +580,7 @@ pub fn outputs_of(artifact: &Artifact) -> Vec<PathBuf> {
 /// The record of a proof just made of `krate`, from what cargo reported built in the run
 /// (`built`): or why none can be written, for a person. `keys` are those of the records that stand
 /// of the proved crates it builds on.
-#[allow(clippy::too_many_arguments)]
 pub fn take(
-    seal: &Seal,
     made: &Made,
     krate: &Crate,
     keys: &BTreeMap<String, String>,
@@ -717,7 +637,7 @@ pub fn take(
                 };
                 let content = std::fs::read(file)
                     .map_err(|_| format!("{show} is gone since Verus read it"))?;
-                if blake3::hex(&content) != *checksum {
+                if blake3::hash(&content).to_hex().as_str() != checksum.as_str() {
                     return Err(format!("{show} changed while Verus ran"));
                 }
                 files.insert(shown(file), record::hex(&Sha256::digest(&content)));
@@ -758,13 +678,10 @@ pub fn take(
         outputs: outputs.into_iter().collect(),
         environment: environment.into_iter().collect(),
     };
-    let key = key_of(verified, &inputs);
-    let name = krate.name().to_string();
     Ok(Record {
-        seal: seal.mark(&name, verified, &key),
-        name,
+        name: krate.name().to_string(),
         verified,
-        key,
+        key: key_of(verified, &inputs),
         inputs,
     })
 }
@@ -822,7 +739,6 @@ mod tests {
         root: PathBuf,
         metadata: Metadata,
         made: Made,
-        seal: Seal,
         records: PathBuf,
     }
 
@@ -882,14 +798,12 @@ mod tests {
                 sha256_of(&root.join("Cargo.lock")),
             )],
         };
-        let seal = Seal::at(&dir.path().join("home/proved.key"))?;
         let records = root.join("target/trustbelt/proved");
         Ok(Fixture {
             _dir: dir,
             root,
             metadata,
             made,
-            seal,
             records,
         })
     }
@@ -919,7 +833,7 @@ mod tests {
                 let bytes = std::fs::read(file)?;
                 checksums.push_str(&format!(
                     "# checksum:blake3={} file_len:{} {}\n",
-                    blake3::hex(&bytes),
+                    blake3::hash(&bytes).to_hex(),
                     bytes.len(),
                     file.display()
                 ));
@@ -971,7 +885,6 @@ mod tests {
                 let krate = Crate::of(&self.metadata, self.package(name)?, &mut hashes);
                 let keys = keys(&written);
                 let record = take(
-                    &self.seal,
                     &self.made,
                     &krate,
                     &keys,
@@ -1005,7 +918,6 @@ mod tests {
                 let krate = Crate::of(&metadata, package, &mut hashes);
                 let outcome = standing(
                     &self.records,
-                    &self.seal,
                     made,
                     &krate,
                     &keys(&stands),
@@ -1226,51 +1138,45 @@ mod tests {
         Ok(())
     }
 
-    /// A record changed by hand, sealed with another machine's key, standing as another crate's,
-    /// or copied from a workspace elsewhere stands for nothing; a crate below proved again with
-    /// another result leaves the one above it to be proved again.
+    /// A record changed by hand, standing as another crate's, or copied from a workspace
+    /// elsewhere stands for nothing; a crate below proved again with another result leaves the one
+    /// above it to be proved again.
     #[test]
     fn a_record_not_made_here_for_this_crate_stands_for_nothing() -> Result<()> {
-        let sealed = "its record is not sealed by this machine's key";
         // The count changed by hand.
         let f = fixture()?;
         let written = f.record()?;
         let mut forged = written["values"].clone();
         forged.verified = 9999;
         write(&f.records, &forged)?;
+        let found = whys(&f.standing(&f.made)?);
         assert!(
-            whys(&f.standing(&f.made)?)[0]
+            found[0]
                 .as_deref()
-                .is_some_and(|w| w.contains(sealed))
-        );
-        // Sealed with another key.
-        let f = fixture()?;
-        f.record()?;
-        let other = Fixture {
-            seal: Seal::at(&f.root.join("../another/proved.key"))?,
-            ..fixture()?
-        };
-        let found = whys(
-            &Fixture {
-                records: f.records.clone(),
-                ..other
-            }
-            .standing(&f.made)?,
-        );
-        assert!(
-            found[0].as_deref().is_some_and(|w| w.contains(sealed)),
+                .is_some_and(|w| w.contains("values.json does not hold together")),
             "{found:?}"
         );
+        assert!(found[1].is_some(), "{found:?}");
         // The record of `desk` as that of `values`.
         let f = fixture()?;
         let written = f.record()?;
+        std::fs::copy(f.records.join("desk.json"), f.records.join("values.json"))?;
+        let found = whys(&f.standing(&f.made)?);
+        assert!(
+            found[0]
+                .as_deref()
+                .is_some_and(|w| w.contains("is the record of another crate, `desk`")),
+            "{found:?}"
+        );
         let mut swapped = written["desk"].clone();
         swapped.name = "values".into();
         write(&f.records, &swapped)?;
+        let found = whys(&f.standing(&f.made)?);
         assert!(
-            whys(&f.standing(&f.made)?)[0]
+            found[0]
                 .as_deref()
-                .is_some_and(|w| w.contains(sealed))
+                .is_some_and(|w| w.contains("its name, version, place or targets changed")),
+            "{found:?}"
         );
         // Copied from the same workspace elsewhere, with this machine's key.
         let here = fixture()?;
@@ -1283,10 +1189,6 @@ mod tests {
                 here.records.join(format!("{name}.json")),
             )?;
         }
-        let here = Fixture {
-            seal: Seal::at(&there.root.join("../home/proved.key"))?,
-            ..here
-        };
         here.built()?;
         // Every path it holds is another workspace's: the first it meets is the lockfile's.
         let found = whys(&here.standing(&here.made)?);
@@ -1303,7 +1205,6 @@ mod tests {
         let mut hashes = Hashes::default();
         let values = Crate::of(&f.metadata, f.package("values")?, &mut hashes);
         let again = take(
-            &f.seal,
             &f.made,
             &values,
             &BTreeMap::new(),
@@ -1337,7 +1238,6 @@ mod tests {
         let mut hashes = Hashes::default();
         let values = Crate::of(&f.metadata, f.package("values")?, &mut hashes);
         let why = take(
-            &f.seal,
             &f.made,
             &values,
             &BTreeMap::new(),
@@ -1362,7 +1262,6 @@ mod tests {
             &manifest("values", "", ""),
         )?;
         let why = take(
-            &f.seal,
             &f.made,
             &values,
             &BTreeMap::new(),
@@ -1388,24 +1287,6 @@ mod tests {
             .map(|e| e.file_name())
             .collect();
         assert_eq!(left, [std::ffi::OsString::from("desk.json")]);
-        Ok(())
-    }
-
-    /// The key of this machine is made once, kept, and refused when it is not a key.
-    #[test]
-    fn the_key_is_made_once_and_kept() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("home/proved.key");
-        let first = Seal::at(&path)?;
-        let again = Seal::at(&path)?;
-        assert_eq!(first.key, again.key);
-        assert_eq!(std::fs::read(&path)?.len(), 32);
-        std::fs::write(&path, "short")?;
-        let refused = Seal::at(&path)
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_default();
-        assert!(refused.contains("not the 32 of a key"), "{refused}");
         Ok(())
     }
 }

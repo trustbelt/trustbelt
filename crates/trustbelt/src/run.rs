@@ -77,14 +77,7 @@ impl Tools {
                 .chain(SYSTEM.iter().map(Path::new)),
         )
         .context("a directory of PATH holds a separator")?;
-        let found = self
-            .verus
-            .iter()
-            .chain(std::iter::once(&self.bin))
-            .map(|dir| dir.join(program))
-            .find(|candidate| candidate.is_file())
-            .with_context(|| format!("`{program}` is in neither Verus nor $CARGO_HOME/bin"))?;
-        let mut command = Command::new(found);
+        let mut command = Command::new(self.program(program)?);
         command
             .env_clear()
             .envs(passed_through(std::env::vars_os()))
@@ -92,6 +85,16 @@ impl Tools {
             .env("RUSTUP_TOOLCHAIN", &self.toolchain)
             .current_dir(dir);
         Ok(command)
+    }
+
+    /// Where `program` is: in the directory of Verus, else in `$CARGO_HOME/bin`.
+    pub fn program(&self, program: &str) -> Result<PathBuf> {
+        self.verus
+            .iter()
+            .chain(std::iter::once(&self.bin))
+            .map(|dir| dir.join(program))
+            .find(|candidate| candidate.is_file())
+            .with_context(|| format!("`{program}` is in neither Verus nor $CARGO_HOME/bin"))
     }
 
     /// `cargo` with the given arguments, in `dir`.

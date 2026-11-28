@@ -1,12 +1,19 @@
 ```
 $ trustbelt check --help
-Run the six gates of a finished change in order, stopping at the first that fails: format, rules, clippy, document, test, verify
+Run the six gates of a finished change in order, stopping at the first that fails: format, rules, clippy, document, test, verify.
+
+The gate verify proves each crate again only when something it was proved from changed, as `trustbelt verify` does, and the summary says how many crates stand on the record of an earlier proof. A record is trusted as `target/` and your home are: it guards against mistakes and stale state, not against whoever can write there. A run of CI, or the last check of a finished change, runs `--again`, which reads no record.
 
 Usage: trustbelt check [OPTIONS]
 
 Options:
-  -p, --package <PACKAGE>  A package to check, instead of the whole workspace; repeat it for several. Example: -p desk-domain -p trustbelt-domain
-      --again              Prove every crate again from a clean state at the gate `verify`, whatever stands of its proof
-  -h, --help               Print help
+  -p, --package <PACKAGE>
+          A package to check, instead of the whole workspace; repeat it for several. Example: -p desk-domain -p trustbelt-domain
+
+      --again
+          Prove every crate again from a clean state at the gate `verify`, whatever stands of its proof
+
+  -h, --help
+          Print help (see a summary with '-h')
 
 ```

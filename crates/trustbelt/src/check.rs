@@ -48,7 +48,20 @@ pub struct Gate {
     pub name: &'static str,
     pub runs: &'static str,
     pub advice: &'static str,
-    pub run: fn(&Scope) -> Result<bool>,
+    pub run: fn(&Scope) -> Result<Gated>,
+}
+
+/// What a gate came to: whether it passed, and what the summary says of it after its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gated {
+    pub passed: bool,
+    pub note: Option<String>,
+}
+
+impl From<bool> for Gated {
+    fn from(passed: bool) -> Gated {
+        Gated { passed, note: None }
+    }
 }
 
 const RULE_ADVICE: &str = "change the code, not the rule; if the change contradicts a rule, stop \
@@ -111,7 +124,7 @@ pub const GATES: [Gate; 6] = [
     },
 ];
 
-fn format_gate(scope: &Scope) -> Result<bool> {
+fn format_gate(scope: &Scope) -> Result<Gated> {
     let domains: Vec<&Package> = held(scope)
         .into_iter()
         .filter(|(_, kind)| *kind == Kind::Domain)
@@ -126,6 +139,7 @@ fn format_gate(scope: &Scope) -> Result<bool> {
         scope.whole(),
         true,
     )
+    .map(Gated::from)
 }
 
 /// The crates of `held` whose files the rule `unparsed` reads, which the gate `format` parses
@@ -151,11 +165,11 @@ fn held<'a>(scope: &Scope<'a>) -> Vec<(&'a Package, Kind)> {
         .collect()
 }
 
-fn clippy_gate(scope: &Scope) -> Result<bool> {
+fn clippy_gate(scope: &Scope) -> Result<Gated> {
     let mut clippy = scope.tools()?.cargo(scope.workspace.root(), &["clippy"])?;
     clippy.args(scope.selection()).args(CLIPPY);
     if !run::status(clippy)?.success() {
-        return Ok(false);
+        return Ok(false.into());
     }
     // What the compiler read for each library, from the dep-info of the build just made: part of
     // the rule `unverified`, for the kinds that rule holds for.
@@ -167,7 +181,7 @@ fn clippy_gate(scope: &Scope) -> Result<bool> {
         .filter(|(_, kind)| compared.contains(kind))
         .collect();
     if held.is_empty() {
-        return Ok(true);
+        return Ok(true.into());
     }
     let root = scope.workspace.root();
     let mut args = scope.selection();
@@ -185,11 +199,11 @@ fn clippy_gate(scope: &Scope) -> Result<bool> {
     println!(
         "clippy: the files the compiler read against those the rules checked: {count} findings"
     );
-    Ok(count == 0)
+    Ok((count == 0).into())
 }
 
-fn document_gate(scope: &Scope) -> Result<bool> {
-    document::gate(scope.workspace, &scope.chosen)
+fn document_gate(scope: &Scope) -> Result<Gated> {
+    document::gate(scope.workspace, &scope.chosen).map(Gated::from)
 }
 
 /// What the gate `rules` finds, in the order it prints it: the findings of the workspace as a
@@ -286,29 +300,37 @@ pub fn print_rules(found: &RulesFound) -> usize {
     count
 }
 
-fn rules_gate(scope: &Scope) -> Result<bool> {
+fn rules_gate(scope: &Scope) -> Result<Gated> {
     let held = held(scope);
     let found = rules_findings(scope.workspace, &held)?;
     let count = print_rules(&found);
     if held.is_empty() {
         println!("rules: no crate the rules hold among the chosen packages");
     }
-    Ok(count == 0)
+    Ok((count == 0).into())
 }
 
-fn test_gate(scope: &Scope) -> Result<bool> {
+fn test_gate(scope: &Scope) -> Result<Gated> {
     let mut test = scope.tools()?.cargo(scope.workspace.root(), &["test"])?;
     test.args(scope.selection());
-    Ok(run::status(test)?.success())
+    Ok(run::status(test)?.success().into())
 }
 
 /// Proves the chosen crates that are proved, without running again the rules the gate `rules`
 /// ran; with `--again`, every one from a clean state. With packages named and none of them
 /// proved, there is nothing to prove and the gate says so and passes; the whole workspace with no
-/// proved crate fails.
-fn verify_gate(scope: &Scope) -> Result<bool> {
+/// proved crate fails. Where some crates stand on the record of an earlier proof, the summary
+/// says how many.
+fn verify_gate(scope: &Scope) -> Result<Gated> {
+    let proved = |names: &[String]| -> Result<Gated> {
+        let outcome = verify::prove(scope.workspace, names, false, scope.again)?;
+        Ok(Gated {
+            passed: outcome.passed,
+            note: outcome.on_record(),
+        })
+    };
     if scope.whole() {
-        return verify::prove(scope.workspace, &[], false, scope.again);
+        return proved(&[]);
     }
     let names: Vec<String> = scope
         .chosen
@@ -326,13 +348,15 @@ fn verify_gate(scope: &Scope) -> Result<bool> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        return Ok(true);
+        return Ok(true.into());
     }
-    verify::prove(scope.workspace, &names, false, scope.again)
+    proved(&names)
 }
 
-/// Runs the gates in order and stops at the first that fails. Says whether all passed.
+/// Runs the gates in order and stops at the first that fails, holding the workspace while it runs
+/// (`verify::hold`). Says whether all passed.
 pub fn check(workspace: &Workspace, names: &[String], again: bool) -> Result<bool> {
+    let _held = verify::hold(workspace, "check")?;
     let scope = Scope {
         workspace,
         names,
@@ -341,7 +365,7 @@ pub fn check(workspace: &Workspace, names: &[String], again: bool) -> Result<boo
     };
     workspace.refuse_unsafe_layout()?;
     workspace.refuse_other_macros()?;
-    let mut passed = Vec::new();
+    let mut passed: Vec<(&str, Option<String>)> = Vec::new();
     for (index, gate) in GATES.iter().enumerate() {
         println!(
             "check: [{}/{}] {}: {}",
@@ -354,35 +378,40 @@ pub fn check(workspace: &Workspace, names: &[String], again: bool) -> Result<boo
         // then given back to the system before Verus runs, and counted free when its threads are
         // chosen (`verify::apart`).
         let outcome = crate::verify::apart(|| (gate.run)(&scope));
-        let ok = match outcome {
-            Ok(ok) => ok,
+        let gated = match outcome {
+            Ok(gated) => gated,
             Err(error) => {
                 println!("{}: {error:#}", gate.name);
-                false
+                false.into()
             }
         };
-        if !ok {
-            summary(&passed, Some(gate.name));
+        if !gated.passed {
+            summary(&passed, Some((gate.name, gated.note)));
             println!("check: FAILED at {}: {}", gate.name, gate.advice);
             return Ok(false);
         }
-        passed.push(gate.name);
+        passed.push((gate.name, gated.note));
     }
     summary(&passed, None);
     println!("check: all {} gates passed", GATES.len());
     Ok(true)
 }
 
-fn summary(passed: &[&str], failed: Option<&str>) {
+/// The summary: each gate's state, and what the gate said of it, as the verify gate says how many
+/// crates stand on the record of an earlier proof.
+fn summary(passed: &[(&str, Option<String>)], failed: Option<(&str, Option<String>)>) {
     println!("check: summary");
     for gate in &GATES {
-        let state = if passed.contains(&gate.name) {
-            "passed"
-        } else if failed == Some(gate.name) {
-            "FAILED"
+        let (state, note) = if let Some((_, note)) = passed.iter().find(|(n, _)| *n == gate.name) {
+            ("passed", note.as_ref())
+        } else if let Some((_, note)) = failed.as_ref().filter(|(n, _)| *n == gate.name) {
+            ("FAILED", note.as_ref())
         } else {
-            "not run"
+            ("not run", None)
         };
-        println!("  {:<8} {state}", gate.name);
+        match note {
+            Some(note) => println!("  {:<8} {state}: {note}", gate.name),
+            None => println!("  {:<8} {state}", gate.name),
+        }
     }
 }

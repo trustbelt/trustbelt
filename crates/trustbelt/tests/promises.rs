@@ -2,8 +2,9 @@
 //! crates, `desk` and `till`, which do not reach the frame: `check` runs every gate in order and stops at the first that fails,
 //! no process the tool starts sees the caller's environment, a `.cargo/` directory or a build
 //! script of a proved crate is refused before anything runs, and `verify` proves a crate again
-//! only when something it was proved from changed, proves the crates named, and judges each by
-//! what Verus reported for it.
+//! only when something it was proved from changed, says how many stand on a record, proves the
+//! crates named, judges each by what Verus reported for it, and proves in a workspace one run at a
+//! time.
 //!
 //! They need the pinned Verus and Rust from `trustbelt setup`, and are slow the first time: the
 //! workspace builds and proves `vstd` once, and every test shares it, one at a time. They read the
@@ -171,13 +172,15 @@ fn the_small_workspace_is_not_left_behind() -> Result<()> {
     Ok(())
 }
 
-/// The lines of the summary `check` prints, without their spacing.
+/// The lines of the summary `check` prints, without their spacing and without what a gate said
+/// after its state.
 fn summary(printed: &str) -> Vec<String> {
     printed
         .lines()
         .skip_while(|line| *line != "check: summary")
         .skip(1)
         .take_while(|line| line.starts_with("  "))
+        .map(|line| line.split(": ").next().unwrap_or(line))
         .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect()
 }
@@ -333,9 +336,15 @@ fn record_of(small: &Small, name: &str) -> PathBuf {
         .join(format!("{name}.json"))
 }
 
+/// The last line of `verify`, and the note of the gate `verify` in `check`'s summary, when some
+/// crates stand on a record.
+const ON_RECORD: &str = "on the record of an earlier proof, since which nothing they were proved \
+                         from changed; `--again` proves every crate again";
+
 /// A crate proved is proved again only when something it was proved from changed: with nothing
-/// changed every crate is said proved before, with its count, and Verus does not run; a change to
-/// one file proves its crate again and no other; `--again` proves every crate from a clean state.
+/// changed every crate is said proved before, with its count, Verus does not run, and the last
+/// line says that none was proved in this run; a change to one file proves its crate again and no
+/// other; `--again` proves every crate from a clean state, and the last line is the count alone.
 #[test]
 fn verify_proves_a_crate_again_only_when_something_it_was_proved_from_changed() -> Result<()> {
     let small = small()?;
@@ -352,6 +361,10 @@ fn verify_proves_a_crate_again_only_when_something_it_was_proved_from_changed() 
         );
         assert!(record_of(&small, name).is_file(), "{printed}");
     }
+    assert!(
+        printed.contains("verify: 2 of 2 crates proved without error\n"),
+        "{printed}"
+    );
 
     let (code, printed) = small.run(&["verify"], &[])?;
     assert_eq!(code, Some(0), "{printed}");
@@ -366,7 +379,9 @@ fn verify_proves_a_crate_again_only_when_something_it_was_proved_from_changed() 
     assert!(printed.contains("so Verus did not run"), "{printed}");
     assert!(!printed.contains("Verus proves with"), "{printed}");
     assert!(
-        printed.contains("verify: 2 of 2 crates proved without error"),
+        printed.contains(&format!(
+            "verify: 2 of 2 crates proved without error: 0 proved in this run, 2 {ON_RECORD}\n"
+        )),
         "{printed}"
     );
 
@@ -387,6 +402,12 @@ fn verify_proves_a_crate_again_only_when_something_it_was_proved_from_changed() 
         printed.contains("verify: till: 1 verified, 0 errors (proved before, nothing changed)"),
         "{printed}"
     );
+    assert!(
+        printed.contains(&format!(
+            "verify: 2 of 2 crates proved without error: 1 proved in this run, 1 {ON_RECORD}\n"
+        )),
+        "{printed}"
+    );
 
     let (code, printed) = small.run(&["verify", "--again"], &[])?;
     assert_eq!(code, Some(0), "{printed}");
@@ -397,6 +418,72 @@ fn verify_proves_a_crate_again_only_when_something_it_was_proved_from_changed() 
             "{printed}"
         );
     }
+    assert!(
+        printed.contains("verify: 2 of 2 crates proved without error\n"),
+        "{printed}"
+    );
+
+    // `check` says it too, in its summary, and with `--again` proves both.
+    let (code, printed) = small.run(&["check"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(
+        printed.contains(&format!(
+            "  verify   passed: 0 proved in this run, 2 {ON_RECORD}\n"
+        )),
+        "{printed}"
+    );
+    let (code, printed) = small.run(&["check", "--again"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(printed.contains("  verify   passed\n"), "{printed}");
+    assert!(!printed.contains("proved before"), "{printed}");
+    Ok(())
+}
+
+/// Two runs at once in one workspace: the second waits for the first, says so, and goes on once
+/// it ended, and both pass; a run killed leaves the workspace to the next (`a_run_cut_short_..`).
+#[cfg(unix)]
+#[test]
+fn a_second_run_waits_for_the_first() -> Result<()> {
+    use std::io::BufRead;
+    let small = small()?;
+    let mut first = Command::new(env!("CARGO_BIN_EXE_trustbelt"))
+        .current_dir(small.root())
+        .args(["verify", "--again"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let stdout = first.stdout.take().ok_or("no output")?;
+    let mut lines = std::io::BufReader::new(stdout).lines();
+    let mut printed = String::new();
+    for line in lines.by_ref() {
+        let line = line?;
+        printed.push_str(&line);
+        printed.push('\n');
+        if line.starts_with("verify: Verus proves with") {
+            break;
+        }
+    }
+    assert!(printed.contains("verify: Verus proves with"), "{printed}");
+    let (code, second) = small.run(&["verify"], &[])?;
+    for line in lines {
+        printed.push_str(&line?);
+        printed.push('\n');
+    }
+    assert!(first.wait()?.success(), "{printed}");
+    assert_eq!(code, Some(0), "{second}");
+    assert!(
+        second.starts_with(
+            "verify: waiting for another run of `trustbelt verify` or `trustbelt check` in this \
+             workspace to end: it holds "
+        ),
+        "{second}"
+    );
+    assert!(
+        second.contains("verify: the other run ended; this one goes on\n"),
+        "{second}"
+    );
+    // The second read the records the first wrote.
+    assert!(second.contains("so Verus did not run"), "{second}");
     Ok(())
 }
 

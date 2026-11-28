@@ -9,18 +9,15 @@
 //! proves every crate from a clean state.
 //!
 //! Verus prints one result line for each crate it proves, `verification results:: N verified,
-//! M errors`, as plain text among cargo's JSON messages and without the crate's name. A line comes
-//! before cargo reports its crate built; a crate cargo finds fresh, built before, prints none. With
-//! one job at a time (`--jobs 1`) a result line therefore belongs to the next crate cargo reports
-//! built. With several, a line belongs to the next crate reported built only when no other line
-//! came between: where two crates end at once their lines cannot be told apart, and those crates
-//! are proved again, one at a time (`Tally::read`). A crate whose proof fails is never reported
-//! built: its line, which counts errors, belongs to the crate whose errors came before it. A line
-//! of a dependency such as `vstd` is therefore not counted for a requested crate, and a requested
-//! crate that printed no line has no result and fails. So does one that reports `0 verified`: a
-//! crate declared proved with nothing to prove. Cargo goes on past a crate that fails
-//! (`--keep-going`), so every crate that does not depend on it gets its verdict, and one that does
-//! is said not tried, because of which.
+//! M errors`, without the crate's name; the tool stands between cargo and the Verus driver and
+//! writes each line after the place of its crate (`between`), so that a line is known to be one
+//! crate's however many are proved at once. A crate is proved when its own line counts something
+//! verified and no error, the compiler gave no error for it, and cargo reported it built in this
+//! run. A crate that printed no line of its own has no result and fails; so does one that reports
+//! `0 verified`: a crate declared proved with nothing to prove. Cargo goes on past a crate that
+//! fails (`--keep-going`), so every crate that does not depend on it gets its verdict, and one
+//! that does is said not tried, because of which. One run of `verify` or `check` holds a
+//! workspace at a time (`hold`).
 
 use anyhow::{Context, Result, bail};
 use cargo_metadata::diagnostic::DiagnosticLevel;
@@ -30,7 +27,7 @@ use std::io::BufReader;
 use std::process::{ExitStatus, Stdio};
 
 use crate::check;
-use crate::proved::{self, Crate, Hashes, Made, Record, Seal};
+use crate::proved::{self, Crate, Hashes, Made, Record};
 use crate::record;
 use crate::rules;
 use crate::run::{self, Tools};
@@ -56,13 +53,36 @@ pub fn result_line(line: &str) -> Option<Counts> {
     Some(Counts { verified, errors })
 }
 
-/// How the messages of a run are read: the packages Verus verifies, which take a result line
-/// when built; those the run was asked to prove, which print exactly one; and whether cargo ran
-/// one job at a time.
-pub struct Reading<'a> {
-    pub verified: &'a BTreeSet<PackageId>,
-    pub roots: &'a BTreeSet<PackageId>,
-    pub alone: bool,
+/// Where each package of the build stands: the directory of its manifest, as cargo gives it to
+/// the compiler of the package, by which a result line is known to be the package's. A directory
+/// two packages share names neither.
+pub struct Places {
+    by_place: BTreeMap<std::path::PathBuf, Option<PackageId>>,
+}
+
+impl Places {
+    pub fn of(packages: &[Package]) -> Places {
+        Places::from_pairs(packages.iter().filter_map(|package| {
+            let dir = package.manifest_path.parent()?;
+            Some((dir.as_std_path().to_path_buf(), package.id.clone()))
+        }))
+    }
+
+    /// The places of packages, each with the directory of its manifest.
+    pub fn from_pairs(pairs: impl IntoIterator<Item = (std::path::PathBuf, PackageId)>) -> Places {
+        let mut by_place: BTreeMap<std::path::PathBuf, Option<PackageId>> = BTreeMap::new();
+        for (dir, id) in pairs {
+            by_place
+                .entry(dir)
+                .and_modify(|found| *found = None)
+                .or_insert(Some(id));
+        }
+        Places { by_place }
+    }
+
+    fn package(&self, dir: &std::path::Path) -> Option<&PackageId> {
+        self.by_place.get(dir).and_then(Option::as_ref)
+    }
 }
 
 /// The result lines of a run, by the crate each belongs to, the crates that gave an error, what
@@ -74,14 +94,6 @@ pub struct Tally {
     pub finished: Option<bool>,
     /// Every library and binary cargo reported, built now or fresh, by package.
     pub built: BTreeMap<PackageId, Vec<Artifact>>,
-    /// The crates proved in this run whose line cannot be told apart from another crate's.
-    pub unclear: BTreeSet<PackageId>,
-    /// The crates reported built while lines they may not own waited, each group with the lines
-    /// it took: together they are the group's own lines, but which is whose is not known.
-    pub groups: Vec<(Vec<PackageId>, Vec<Counts>)>,
-    /// A line went to a crate that did not print one, or was left at the end: no line of the
-    /// run is known to be whose.
-    pub lost: bool,
 }
 
 /// A crate to judge: its name, its package, and the crates of the workspace it depends on,
@@ -95,8 +107,6 @@ pub enum Verdict {
     Proved(u64),
     /// Proved before, with this many verified, and nothing it was proved from changed since.
     Before(u64),
-    /// Proved now, but its result line cannot be told apart from another crate's.
-    Unclear,
     /// Not proved, and why.
     Failed(String),
 }
@@ -109,10 +119,6 @@ impl Verdict {
             Verdict::Before(verified) => {
                 format!("{name}: {verified} verified, 0 errors (proved before, nothing changed)")
             }
-            Verdict::Unclear => format!(
-                "{name}: FAILED: no result of its own: its line cannot be told apart from \
-                 another crate's"
-            ),
             Verdict::Failed(why) => format!("{name}: FAILED: {why}"),
         }
     }
@@ -123,116 +129,42 @@ impl Verdict {
 }
 
 impl Tally {
-    /// Reads the messages of a run, printing what is meant for a person as it goes.
-    ///
-    /// With several jobs, a crate reported built takes the one line that came before it only when
-    /// no other is waiting: two waiting lines may be its own and that of a crate still running,
-    /// and are told apart only when they are equal. A crate built while lines it may not own wait
-    /// is unclear, until no line waits; the crates built so and the lines they took are a group.
-    /// A crate asked for that is built with no line waiting means a line went to a crate that did
-    /// not print one; every crate asked for and built in the run is then unclear, and so is every
-    /// one when a line is left at the end.
-    pub fn read(
-        messages: impl IntoIterator<Item = Message>,
-        echo: bool,
-        reading: &Reading,
-    ) -> Tally {
+    /// Reads the messages of a run, printing what is meant for a person as it goes. A result line
+    /// counts for the crate whose place it names (`between`); a result line that names none, or a
+    /// place no package of the build alone stands in, counts for no crate.
+    pub fn read(messages: impl IntoIterator<Item = Message>, echo: bool, places: &Places) -> Tally {
         let mut tally = Tally::default();
-        let mut pending: Vec<Counts> = Vec::new();
-        let mut tainted = false;
-        let mut group: (Vec<PackageId>, Vec<Counts>) = (Vec::new(), Vec::new());
-        let mut lost = false;
-        let mut speaking: Option<PackageId> = None;
-        let mut erring: Vec<PackageId> = Vec::new();
-        let mut told: BTreeSet<PackageId> = BTreeSet::new();
         for message in messages {
             match message {
-                Message::TextLine(line) => match result_line(&line) {
-                    // The line of a crate whose proof failed, which cargo never reports built.
-                    Some(counts) if counts.errors > 0 && !erring.is_empty() => {
-                        if let Some(id) = erring.pop() {
-                            told.insert(id.clone());
-                            tally.results.entry(id).or_default().push(counts);
+                Message::TextLine(line) => {
+                    let found = crate::between::read_result(&line)
+                        .and_then(|(dir, counts)| places.package(&dir).map(|id| (id, counts)));
+                    match found {
+                        Some((id, counts)) => {
+                            tally.results.entry(id.clone()).or_default().push(counts);
                         }
+                        None if echo => println!("{line}"),
+                        None => {}
                     }
-                    Some(counts) => pending.push(counts),
-                    None if echo => println!("{line}"),
-                    None => {}
-                },
+                }
                 Message::CompilerMessage(message) => {
                     if echo && let Some(rendered) = &message.message.rendered {
                         eprint!("{rendered}");
                     }
                     if message.message.level == DiagnosticLevel::Error {
-                        let id = message.package_id.clone();
-                        tally.failed.insert(id.clone());
-                        if !erring.contains(&id) && !told.contains(&id) {
-                            erring.push(id);
-                        }
+                        tally.failed.insert(message.package_id.clone());
                     }
-                    speaking = Some(message.package_id);
                 }
                 Message::CompilerArtifact(artifact) => {
-                    let id = artifact.package_id.clone();
-                    let fresh = artifact.fresh;
-                    tally.built.entry(id.clone()).or_default().push(artifact);
-                    // A crate built before prints nothing, and one Verus does not verify neither.
-                    if fresh || !reading.verified.contains(&id) {
-                        continue;
-                    }
-                    if reading.alone {
-                        let lines = std::mem::take(&mut pending);
-                        tally.results.entry(id).or_default().extend(lines);
-                        continue;
-                    }
-                    let exact = !tainted
-                        && pending
-                            .first()
-                            .is_some_and(|first| pending.iter().all(|c| c == first));
-                    match pending.first().copied() {
-                        None => lost |= reading.roots.contains(&id),
-                        Some(_) if exact => {
-                            let counts = pending.remove(0);
-                            tally.results.entry(id).or_default().push(counts);
-                        }
-                        Some(_) => {
-                            tainted = true;
-                            let counts = pending.remove(0);
-                            tally.results.entry(id.clone()).or_default().push(counts);
-                            tally.unclear.insert(id.clone());
-                            group.0.push(id);
-                            group.1.push(counts);
-                        }
-                    }
-                    if pending.is_empty() {
-                        tainted = false;
-                        if !group.0.is_empty() {
-                            tally.groups.push(std::mem::take(&mut group));
-                        }
-                    }
+                    tally
+                        .built
+                        .entry(artifact.package_id.clone())
+                        .or_default()
+                        .push(artifact);
                 }
                 Message::BuildFinished(finished) => tally.finished = Some(finished.success),
                 _ => {}
             }
-        }
-        if !pending.is_empty() {
-            lost |= !reading.alone;
-            if let Some(id) = speaking {
-                tally.results.entry(id).or_default().extend(pending);
-            }
-        }
-        tally.lost = lost;
-        if lost {
-            tally.groups.clear();
-            let built: Vec<PackageId> = tally
-                .built
-                .iter()
-                .filter(|(id, artifacts)| {
-                    reading.roots.contains(*id) && artifacts.iter().any(|a| !a.fresh)
-                })
-                .map(|(id, _)| id.clone())
-                .collect();
-            tally.unclear.extend(built);
         }
         tally
     }
@@ -257,11 +189,8 @@ impl Tally {
     pub fn judge(&self, requested: &[Requested]) -> Vec<Verdict> {
         requested
             .iter()
-            .map(|(_, id, upstream)| {
-                if self.unclear.contains(*id) && !self.failed(id) {
-                    return Verdict::Unclear;
-                }
-                match self.results.get(*id).map(Vec::as_slice) {
+            .map(
+                |(_, id, upstream)| match self.results.get(*id).map(Vec::as_slice) {
                     None | Some([]) => match upstream.iter().find(|(_, up)| self.failed(up)) {
                         Some((failed, _)) => Verdict::Failed(format!(
                             "not tried: it depends on `{failed}`, which failed"
@@ -282,11 +211,17 @@ impl Tally {
                                  prove; write its blocks inside `verus! {{ ... }}`, or, if it is \
                                  a plain crate, delete `verify = true`"
                             )),
+                            (1.., 0) if self.failed.contains(*id) => Verdict::Failed(format!(
+                                "{counts}, but the compiler refused it: its error is above"
+                            )),
+                            (1.., 0) if !self.rebuilt(id) => Verdict::Failed(format!(
+                                "{counts}, but cargo did not report it built"
+                            )),
                             (1.., 0) => Verdict::Proved(verified),
                         }
                     }
-                }
-            })
+                },
+            )
             .collect()
     }
 }
@@ -754,13 +689,14 @@ fn rules_hold(workspace: &Workspace, proved: &[&Package]) -> Result<bool> {
 }
 
 /// Proves the named crates, or every proved crate of the workspace when none is named: first the
-/// rules (`rules_hold`), then Verus (`prove`).
+/// rules (`rules_hold`), then Verus (`prove`), holding the workspace while it runs (`hold`).
 pub fn verify(
     workspace: &Workspace,
     packages: &[String],
     explain: bool,
     again: bool,
 ) -> Result<bool> {
+    let _held = hold(workspace, "verify")?;
     let chosen = if packages.is_empty() {
         workspace.proved()
     } else {
@@ -772,7 +708,49 @@ pub fn verify(
     if !apart(|| rules_hold(workspace, &proved))? {
         return Ok(false);
     }
-    prove(workspace, packages, explain, again)
+    Ok(prove(workspace, packages, explain, again)?.passed)
+}
+
+/// Holds the workspace for one run of `verify` or `check` (`who`), until the file it gives is
+/// dropped or the process ends, however it ends: the operating system's lock on
+/// `target/trustbelt/run.lock`, which a run killed leaves to no one. A second run in the same
+/// workspace says that it waits, and waits for the first to end, then reads the records as the
+/// first left them; where the lock cannot be taken, it refuses.
+pub fn hold(workspace: &Workspace, who: &str) -> Result<std::fs::File> {
+    let dir = workspace
+        .metadata
+        .target_directory
+        .as_std_path()
+        .join("trustbelt");
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot make {}", dir.display()))?;
+    let path = dir.join("run.lock");
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("cannot open {}", path.display()))?;
+    let refused = |error: std::io::Error| {
+        anyhow::anyhow!(
+            "{who}: refused: cannot lock {}: {error}; two runs at once in one workspace would \
+             clean and prove the same crates under each other, so this one does not run",
+            path.display()
+        )
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            println!(
+                "{who}: waiting for another run of `trustbelt verify` or `trustbelt check` in this \
+                 workspace to end: it holds {}",
+                path.display()
+            );
+            file.lock().map_err(refused)?;
+            println!("{who}: the other run ended; this one goes on");
+            Ok(file)
+        }
+        Err(std::fs::TryLockError::Error(error)) => Err(refused(error)),
+    }
 }
 
 /// Runs `work` on a thread of its own and waits for it. What the rules and the count of commands
@@ -857,14 +835,15 @@ fn at_once(workspace: &Workspace, crates: &[&Package]) -> usize {
 fn run_verus(
     tools: &Tools,
     root: &std::path::Path,
+    target: &std::path::Path,
     roots: &[&Package],
     plan: &Plan,
     explain: bool,
-    reading: &Reading,
+    places: &Places,
 ) -> Result<(Tally, ExitStatus)> {
     let selection: Vec<&str> = roots.iter().flat_map(|p| ["-p", p.name.as_str()]).collect();
     // cargo-verus wants the packages before the options it passes to cargo untouched.
-    let mut command = tools.cargo(root, &BEFORE_CRATES)?;
+    let mut command = crate::between::cargo_verus(tools, root, target, &BEFORE_CRATES)?;
     let jobs = plan.jobs.to_string();
     command
         .args(&selection)
@@ -884,7 +863,7 @@ fn run_verus(
         Some(stdout) => Tally::read(
             Message::parse_stream(BufReader::new(stdout)).map_while(Result::ok),
             true,
-            reading,
+            places,
         ),
         None => Tally::default(),
     };
@@ -954,13 +933,13 @@ fn plan_of(
 /// once the rules hold: `verify` runs them first, and `check` at its gate `rules`. Every proved
 /// crate of the workspace a named one depends on is proved with it where its record does not
 /// stand, and said then. A crate whose record stands is said proved before; `again` proves every
-/// crate from a clean state.
+/// crate from a clean state. The caller holds the workspace (`hold`).
 pub fn prove(
     workspace: &Workspace,
     packages: &[String],
     explain: bool,
     again: bool,
-) -> Result<bool> {
+) -> Result<Outcome> {
     let chosen = if packages.is_empty() {
         workspace.proved()
     } else {
@@ -1017,13 +996,6 @@ pub fn prove(
     let flags = flags(explain);
     let made = Made::now(&tools, root, &verus, &pins.toolchain, &flags)?;
     let records = proved::dir_of(workspace);
-    let seal = match Seal::of_this_machine() {
-        Ok(seal) => Some(seal),
-        Err(error) => {
-            println!("verify: no proof is left standing or recorded: {error:#}");
-            None
-        }
-    };
     let mut hashes = Hashes::default();
     let crates: Vec<Crate> = proved
         .iter()
@@ -1033,16 +1005,12 @@ pub fn prove(
     let mut why: BTreeMap<String, String> = BTreeMap::new();
     for krate in &crates {
         let name = krate.package.name.to_string();
-        let Some(seal) = &seal else {
-            why.insert(name, "no key seals a record on this machine".into());
-            continue;
-        };
         if again {
             why.insert(name, "`--again` proves every crate again".into());
             continue;
         }
         let keys = keys_of(&standing);
-        match proved::standing(&records, seal, &made, krate, &keys, root, &mut hashes) {
+        match proved::standing(&records, &made, krate, &keys, root, &mut hashes) {
             Ok(record) => {
                 standing.insert(name, record);
             }
@@ -1067,12 +1035,14 @@ pub fn prove(
             "verify: nothing a crate was proved from changed since its proof, so Verus did not \
              run; `--again` proves every crate again"
         );
-        println!(
-            "verify: {} of {} crates proved without error",
-            asked.len(),
-            asked.len()
-        );
-        return Ok(true);
+        let outcome = Outcome {
+            passed: true,
+            crates: asked.len(),
+            proven: asked.len(),
+            standing: asked.len(),
+        };
+        println!("verify: {}", outcome.summary());
+        return Ok(outcome);
     }
     for package in &to_prove {
         let reason = why.get(package.name.as_str()).map_or("", String::as_str);
@@ -1088,14 +1058,6 @@ pub fn prove(
     }
     clean(&tools, root, &to_prove)?;
 
-    let verified_ids: BTreeSet<PackageId> = workspace
-        .metadata
-        .packages
-        .iter()
-        .filter(|p| workspace::proved(p))
-        .map(|p| p.id.clone())
-        .collect();
-    let roots: BTreeSet<PackageId> = proved.iter().map(|p| p.id.clone()).collect();
     let requested: Vec<Requested> = proved
         .iter()
         .map(|p| {
@@ -1110,15 +1072,17 @@ pub fn prove(
     let shapes = shapes_of(workspace, &to_prove)?;
     let plan = plan_of(&to_prove, &shapes, at_once(workspace, &to_prove))?;
     println!("{}", plan.line());
-    let reading = Reading {
-        verified: &verified_ids,
-        roots: &roots,
-        alone: plan.jobs == 1,
-    };
-    let (tally, status) = run_verus(&tools, root, &proved, &plan, explain, &reading)?;
-    let mut finished = vec![(tally.finished, status)];
-    let mut built = tally.built.clone();
-    let mut verdicts: Vec<Verdict> = tally
+    let places = Places::of(&workspace.metadata.packages);
+    let (tally, status) = run_verus(
+        &tools,
+        root,
+        workspace.metadata.target_directory.as_std_path(),
+        &proved,
+        &plan,
+        explain,
+        &places,
+    )?;
+    let verdicts: Vec<Verdict> = tally
         .judge(&requested)
         .into_iter()
         .zip(&proved)
@@ -1129,105 +1093,6 @@ pub fn prove(
             },
         )
         .collect();
-
-    // Crates that ended at once with another, whose lines cannot be told apart: proved again one
-    // at a time, where a line belongs to the crate built after it, all of a group but its
-    // largest, which takes the line of the group left.
-    let unclear: BTreeSet<PackageId> = proved
-        .iter()
-        .zip(&verdicts)
-        .filter(|(_, verdict)| **verdict == Verdict::Unclear)
-        .map(|(package, _)| package.id.clone())
-        .collect();
-    let mut inferred: Vec<(PackageId, Vec<Counts>, Vec<PackageId>)> = Vec::new();
-    for (members, lines) in &tally.groups {
-        let whole = members.len() >= 2
-            && members.iter().all(|id| unclear.contains(id))
-            && lines.iter().all(|c| c.errors == 0 && c.verified > 0);
-        if !whole {
-            continue;
-        }
-        let largest = members
-            .iter()
-            .max_by(|a, b| {
-                let size = |id: &PackageId| shapes.get(id).map_or(0.0, |s| memory_needed(*s, 1));
-                size(a).total_cmp(&size(b))
-            })
-            .cloned();
-        if let Some(largest) = largest {
-            let others = members
-                .iter()
-                .filter(|id| **id != largest)
-                .cloned()
-                .collect();
-            inferred.push((largest, lines.clone(), others));
-        }
-    }
-    let mut again: Vec<&Package> = proved
-        .iter()
-        .copied()
-        .filter(|p| unclear.contains(&p.id) && !inferred.iter().any(|(x, _, _)| *x == p.id))
-        .collect();
-    for round in 0..2 {
-        if again.is_empty() {
-            break;
-        }
-        println!(
-            "verify: {} ended at once with another crate, and what Verus printed for each cannot \
-             be told apart; proved again, one at a time",
-            names(&again)
-        );
-        clean(&tools, root, &again)?;
-        let alone = plan_of(&again, &shapes, 1)?;
-        println!("{}", alone.line());
-        let reading = Reading {
-            alone: true,
-            ..reading
-        };
-        let (next, status) = run_verus(&tools, root, &proved, &alone, explain, &reading)?;
-        finished.push((next.finished, status));
-        let judged = next.judge(&requested);
-        for ((verdict, package), now) in verdicts.iter_mut().zip(&proved).zip(judged) {
-            if again.iter().any(|p| p.id == package.id) || next.rebuilt(&package.id) {
-                *verdict = now;
-            }
-        }
-        for (id, artifacts) in next.built {
-            built.insert(id, artifacts);
-        }
-        // The largest of a group takes the line left once the others have theirs; where the
-        // others' lines are not the group's, it is proved again too.
-        again.clear();
-        for (largest, lines, others) in std::mem::take(&mut inferred) {
-            let mut left = lines;
-            let mut whole = true;
-            for other in &others {
-                let at = proved.iter().position(|p| p.id == *other);
-                let found = at.and_then(|at| match verdicts[at] {
-                    Verdict::Proved(verified) => left
-                        .iter()
-                        .position(|c| c.verified == verified && c.errors == 0),
-                    _ => None,
-                });
-                match found {
-                    Some(index) => {
-                        left.remove(index);
-                    }
-                    None => whole = false,
-                }
-            }
-            let Some(at) = proved.iter().position(|p| p.id == largest) else {
-                continue;
-            };
-            match left.as_slice() {
-                [only] if whole && verdicts[at] == Verdict::Unclear => {
-                    verdicts[at] = Verdict::Proved(only.verified);
-                }
-                _ if verdicts[at] == Verdict::Unclear && round == 0 => again.push(proved[at]),
-                _ => {}
-            }
-        }
-    }
     // A crate not named is said when it was proved in this run, or failed.
     let shown: Vec<bool> = proved
         .iter()
@@ -1240,58 +1105,52 @@ pub fn prove(
         }
     }
 
-    // The records: of a crate proved now, once every run ran to its end and nothing a proof is
+    // The records: of a crate proved now, once the run ran to its end and nothing a proof is
     // made with changed while Verus ran; and none of a crate that failed.
     for (package, verdict) in proved.iter().zip(&verdicts) {
         if !verdict.ok() {
             proved::remove(&records, &package.name)?;
         }
     }
-    let ended = finished
-        .iter()
-        .all(|(finished, status)| finished.is_some() && status.code().is_some());
-    if let Some(seal) = &seal {
-        let after = Made::now(&tools, root, &verus, &pins.toolchain, &flags)?;
-        if !ended {
-            println!("verify: cargo verus did not run to its end, so no proof is recorded");
-        } else if let Some(changed) = made.differs(&after, root) {
-            println!("verify: no proof is recorded: while Verus ran, {changed}");
-        } else {
-            let mut hashes = Hashes::default();
-            let mut kept: BTreeMap<String, Record> = BTreeMap::new();
-            for (krate, verdict) in crates.iter().zip(&verdicts) {
-                let name = krate.package.name.to_string();
-                let keys = keys_of(&kept);
-                let record = match verdict {
-                    Verdict::Proved(verified) => proved::take(
-                        seal,
-                        &made,
-                        krate,
-                        &keys,
-                        &built,
-                        *verified,
-                        root,
-                        &mut hashes,
-                    ),
-                    Verdict::Before(_) => {
-                        proved::standing(&records, seal, &made, krate, &keys, root, &mut hashes)
+    let after = Made::now(&tools, root, &verus, &pins.toolchain, &flags)?;
+    if tally.finished.is_none() || status.code().is_none() {
+        println!("verify: cargo verus did not run to its end, so no proof is recorded");
+    } else if let Some(changed) = made.differs(&after, root) {
+        println!("verify: no proof is recorded: while Verus ran, {changed}");
+    } else {
+        let mut hashes = Hashes::default();
+        let mut kept: BTreeMap<String, Record> = BTreeMap::new();
+        for (krate, verdict) in crates.iter().zip(&verdicts) {
+            let name = krate.package.name.to_string();
+            let keys = keys_of(&kept);
+            let record = match verdict {
+                Verdict::Proved(verified) => proved::take(
+                    &made,
+                    krate,
+                    &keys,
+                    &tally.built,
+                    *verified,
+                    root,
+                    &mut hashes,
+                ),
+                Verdict::Before(_) => {
+                    proved::standing(&records, &made, krate, &keys, root, &mut hashes)
+                }
+                Verdict::Failed(_) => continue,
+            };
+            match record {
+                Ok(record) => {
+                    if matches!(verdict, Verdict::Proved(_)) {
+                        proved::write(&records, &record)?;
                     }
-                    _ => continue,
-                };
-                match record {
-                    Ok(record) => {
-                        if matches!(verdict, Verdict::Proved(_)) {
-                            proved::write(&records, &record)?;
-                        }
-                        kept.insert(name, record);
-                    }
-                    Err(reason) => {
-                        proved::remove(&records, &name)?;
-                        println!(
-                            "verify: {name}: proved, but no record of it stands, so it is proved \
-                             again next time: {reason}"
-                        );
-                    }
+                    kept.insert(name, record);
+                }
+                Err(reason) => {
+                    proved::remove(&records, &name)?;
+                    println!(
+                        "verify: {name}: proved, but no record of it stands, so it is proved \
+                         again next time: {reason}"
+                    );
                 }
             }
         }
@@ -1303,24 +1162,64 @@ pub fn prove(
         .filter(|(_, shown)| **shown)
         .map(|(verdict, _)| verdict)
         .collect();
-    let proven = said.iter().filter(|v| v.ok()).count();
-    let all = said.len();
-    let whole = finished
-        .iter()
-        .all(|(finished, status)| status.success() && *finished == Some(true));
-    if proven == all && verdicts.iter().all(Verdict::ok) && whole {
-        println!("verify: {proven} of {proven} crates proved without error");
-        Ok(true)
-    } else {
-        let build = match finished
+    let outcome = Outcome {
+        passed: verdicts.iter().all(Verdict::ok)
+            && status.success()
+            && tally.finished == Some(true),
+        crates: said.len(),
+        proven: said.iter().filter(|v| v.ok()).count(),
+        standing: said
             .iter()
-            .find(|(finished, status)| !status.success() || *finished != Some(true))
-        {
-            Some((_, status)) => format!("; cargo verus ended with {status}"),
-            None => String::new(),
+            .filter(|v| matches!(v, Verdict::Before(_)))
+            .count(),
+    };
+    if outcome.passed && outcome.proven == outcome.crates {
+        println!("verify: {}", outcome.summary());
+    } else {
+        let build = if status.success() && tally.finished == Some(true) {
+            String::new()
+        } else {
+            format!("; cargo verus ended with {status}")
         };
-        println!("verify: FAILED: {proven} of {all} crates proved without error{build}");
-        Ok(false)
+        println!("verify: FAILED: {}{build}", outcome.summary());
+    }
+    Ok(outcome)
+}
+
+/// What a run of `verify` came to, of the crates it said: how many, how many were proved without
+/// error, and how many of those stand on the record of an earlier proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outcome {
+    pub passed: bool,
+    pub crates: usize,
+    pub proven: usize,
+    pub standing: usize,
+}
+
+impl Outcome {
+    /// The last line of `verify`, after `verify: ` and `FAILED: `: `N of N crates proved without
+    /// error`, and how many of them stand on a record, where any does.
+    pub fn summary(&self) -> String {
+        let count = format!(
+            "{} of {} crates proved without error",
+            self.proven, self.crates
+        );
+        match self.on_record() {
+            Some(record) => format!("{count}: {record}"),
+            None => count,
+        }
+    }
+
+    /// How many crates were proved in this run and how many stand on a record, where any does.
+    pub fn on_record(&self) -> Option<String> {
+        (self.standing > 0).then(|| {
+            format!(
+                "{} proved in this run, {} on the record of an earlier proof, since which nothing \
+                 they were proved from changed; `--again` proves every crate again",
+                self.proven - self.standing,
+                self.standing
+            )
+        })
     }
 }
 
@@ -1352,24 +1251,40 @@ mod tests {
         PackageId { repr: repr.into() }
     }
 
-    /// The messages of a run of one job at a time, with every crate named here one Verus verifies
-    /// and the frame, the desk and the depot asked for.
-    fn tally(lines: &[String]) -> Tally {
-        read(lines, true)
+    /// The place of each package of the messages of a run.
+    fn place(repr: &str) -> &'static str {
+        match repr {
+            VSTD => "/registry/vstd-0.0.0",
+            FRAME => "/w/crates/trustbelt-domain",
+            DESK => "/w/desk",
+            DEPOT => "/w/depot",
+            _ => "/elsewhere",
+        }
     }
 
-    fn read(lines: &[String], alone: bool) -> Tally {
+    fn places() -> Places {
+        Places::from_pairs([VSTD, FRAME, DESK, DEPOT].map(|repr| (place(repr).into(), id(repr))))
+    }
+
+    /// The result line of a crate, as the tool writes it after its place.
+    fn result(repr: &str, verified: u64, errors: u64) -> String {
+        crate::between::result_of(
+            std::path::Path::new(place(repr)),
+            Counts { verified, errors },
+        )
+    }
+
+    fn line(repr: &str, verified: u64) -> String {
+        result(repr, verified, 0)
+    }
+
+    /// The messages of a run, read.
+    fn tally(lines: &[String]) -> Tally {
         let text = lines.join("\n");
-        let verified: BTreeSet<PackageId> = [VSTD, FRAME, DESK, DEPOT].map(id).into();
-        let roots: BTreeSet<PackageId> = [FRAME, DESK, DEPOT].map(id).into();
         Tally::read(
             Message::parse_stream(text.as_bytes()).map_while(Result::ok),
             false,
-            &Reading {
-                verified: &verified,
-                roots: &roots,
-                alone,
-            },
+            &places(),
         )
     }
 
@@ -1582,11 +1497,11 @@ mod tests {
     #[test]
     fn every_requested_crate_with_no_error_passes_and_vstd_is_not_counted() {
         let tally = tally(&[
-            "verification results:: 2159 verified, 0 errors".into(),
+            line(VSTD, 2159),
             artifact(VSTD),
-            "verification results:: 54 verified, 0 errors".into(),
+            line(FRAME, 54),
             artifact(FRAME),
-            "verification results:: 64 verified, 0 errors".into(),
+            line(DESK, 64),
             artifact(DESK),
             r#"{"reason":"build-finished","success":true}"#.into(),
         ]);
@@ -1600,15 +1515,61 @@ mod tests {
         );
     }
 
+    /// Crates proved at once print their lines in any order, between each other's: each line
+    /// counts for the crate whose place it names, whatever came before or after it.
     #[test]
-    fn a_dependencys_clean_line_does_not_stand_for_a_crate_that_printed_nothing() {
-        // The frame was fresh and printed nothing; the only clean lines belong to vstd and the
-        // desk.
+    fn the_lines_of_crates_proved_at_once_are_each_their_own_crates() {
         let tally = tally(&[
-            "verification results:: 2159 verified, 0 errors".into(),
+            line(FRAME, 54),
+            artifact(FRAME),
+            line(DEPOT, 40),
+            line(DESK, 64),
+            artifact(DESK),
+            artifact(DEPOT),
+            r#"{"reason":"build-finished","success":true}"#.into(),
+        ]);
+        let verdicts = tally.judge(&[
+            ("desk-domain", &id(DESK), Vec::new()),
+            ("depot-domain", &id(DEPOT), Vec::new()),
+        ]);
+        assert_eq!(verdicts, [Verdict::Proved(64), Verdict::Proved(40)]);
+    }
+
+    /// A result line that names no place, a place no package stands in, or one two packages
+    /// share, counts for no crate: the crate it might be has no result.
+    #[test]
+    fn a_line_that_names_no_crate_counts_for_none() {
+        let shared =
+            Places::from_pairs([("/w/desk".into(), id(DESK)), ("/w/desk".into(), id(DEPOT))]);
+        assert_eq!(shared.package(std::path::Path::new("/w/desk")), None);
+        let tally = tally(&[
+            "verification results:: 64 verified, 0 errors".into(),
+            crate::between::result_of(
+                std::path::Path::new("/w/elsewhere"),
+                Counts {
+                    verified: 64,
+                    errors: 0,
+                },
+            ),
+            artifact(DESK),
+        ]);
+        assert!(tally.results.is_empty(), "{:?}", tally.results);
+        assert_eq!(
+            tally.judge(&[("desk-domain", &id(DESK), Vec::new())]),
+            [Verdict::Failed(
+                "no result: it did not build, or Verus did not prove it".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_crate_that_printed_no_line_of_its_own_has_no_result() {
+        // The frame was built and printed nothing; the only clean lines are vstd's and the desk's.
+        let tally = tally(&[
+            line(VSTD, 2159),
             artifact(VSTD),
             artifact(FRAME),
-            "verification results:: 64 verified, 0 errors".into(),
+            line(DESK, 64),
             artifact(DESK),
         ]);
         let verdicts = judge(&tally);
@@ -1626,9 +1587,9 @@ mod tests {
     #[test]
     fn ten_errors_are_not_zero_errors() {
         let tally = tally(&[
-            "verification results:: 54 verified, 0 errors".into(),
+            line(FRAME, 54),
             artifact(FRAME),
-            "verification results:: 54 verified, 10 errors".into(),
+            result(DESK, 54, 10),
             artifact(DESK),
         ]);
         assert_eq!(
@@ -1649,10 +1610,10 @@ mod tests {
     #[test]
     fn a_failed_proof_is_counted_for_the_crate_that_reported_it() {
         let tally = tally(&[
-            "verification results:: 54 verified, 0 errors".into(),
+            line(FRAME, 54),
             artifact(FRAME),
             error(DESK),
-            "verification results:: 63 verified, 1 errors".into(),
+            result(DESK, 63, 1),
             r#"{"reason":"build-finished","success":false}"#.into(),
         ]);
         assert_eq!(
@@ -1667,16 +1628,36 @@ mod tests {
         );
     }
 
+    /// A clean line is no proof of a crate the compiler refused, nor of one cargo did not report
+    /// built.
+    #[test]
+    fn a_clean_line_proves_only_a_crate_built_without_error() {
+        let tally = tally(&[error(DESK), line(DESK, 63), line(DEPOT, 40)]);
+        let verdicts = tally.judge(&[
+            ("desk-domain", &id(DESK), Vec::new()),
+            ("depot-domain", &id(DEPOT), Vec::new()),
+        ]);
+        assert_eq!(
+            verdicts,
+            [
+                Verdict::Failed(
+                    "63 verified, 0 errors, but the compiler refused it: its error is above".into()
+                ),
+                Verdict::Failed("40 verified, 0 errors, but cargo did not report it built".into()),
+            ]
+        );
+    }
+
     /// Cargo goes on past a crate whose proof fails: a crate after it that does not depend on it
     /// has its verdict, and one that does is said not tried, because of which.
     #[test]
     fn a_failed_proof_leaves_every_other_crate_its_verdict() {
         let tally = tally(&[
-            "verification results:: 54 verified, 0 errors".into(),
+            line(FRAME, 54),
             artifact(FRAME),
             error(DESK),
-            "verification results:: 63 verified, 1 errors".into(),
-            "verification results:: 40 verified, 0 errors".into(),
+            result(DESK, 63, 1),
+            line(DEPOT, 40),
             artifact(DEPOT),
             r#"{"reason":"build-finished","success":false}"#.into(),
         ]);
@@ -1717,9 +1698,9 @@ mod tests {
     #[test]
     fn nothing_verified_is_a_failure() {
         let tally = tally(&[
-            "verification results:: 54 verified, 0 errors".into(),
+            line(FRAME, 54),
             artifact(FRAME),
-            "verification results:: 0 verified, 0 errors".into(),
+            line(DESK, 0),
             artifact(DESK),
             r#"{"reason":"build-finished","success":true}"#.into(),
         ]);
@@ -1754,7 +1735,7 @@ mod tests {
     #[test]
     fn a_crate_that_never_built_has_no_result() {
         let tally = tally(&[
-            "verification results:: 54 verified, 0 errors".into(),
+            line(FRAME, 54),
             artifact(FRAME),
             r#"{"reason":"build-finished","success":false}"#.into(),
         ]);
@@ -1762,118 +1743,24 @@ mod tests {
         assert!(!judge(&tally)[1].1);
     }
 
-    fn fresh(id: &str) -> String {
-        artifact(id).replace(r#""fresh":false"#, r#""fresh":true"#)
-    }
-
-    fn line(verified: u64) -> String {
-        format!("verification results:: {verified} verified, 0 errors")
-    }
-
-    /// With several jobs, a line belongs to the crate built after it while no other line waits,
-    /// and a crate found fresh takes none.
+    /// The summary says how many crates stand on a record, and nothing more where none does.
     #[test]
-    fn with_several_jobs_a_line_waiting_alone_belongs_to_the_crate_built_after_it() {
-        let tally = read(
-            &[
-                line(54),
-                artifact(FRAME),
-                fresh(DEPOT),
-                line(64),
-                artifact(DESK),
-                r#"{"reason":"build-finished","success":true}"#.into(),
-            ],
-            false,
-        );
-        assert!(tally.unclear.is_empty() && tally.groups.is_empty() && !tally.lost);
+    fn the_summary_says_what_was_proved_in_this_run() {
+        let now = Outcome {
+            passed: true,
+            crates: 9,
+            proven: 9,
+            standing: 0,
+        };
+        assert_eq!(now.summary(), "9 of 9 crates proved without error");
+        assert_eq!(now.on_record(), None);
+        let some = Outcome { standing: 6, ..now };
         assert_eq!(
-            judge(&tally),
-            [
-                ("trustbelt-domain: 54 verified, 0 errors".to_string(), true),
-                ("desk-domain: 64 verified, 0 errors".to_string(), true),
-            ]
+            some.summary(),
+            "9 of 9 crates proved without error: 3 proved in this run, 6 on the record of an \
+             earlier proof, since which nothing they were proved from changed; `--again` proves \
+             every crate again"
         );
-        assert!(!tally.rebuilt(&id(DEPOT)) && tally.rebuilt(&id(DESK)));
-    }
-
-    /// Two crates that end at once leave two lines waiting: the lines are theirs, but which is
-    /// whose is not known, unless they are equal.
-    #[test]
-    fn two_crates_that_end_at_once_are_unclear_unless_their_lines_are_equal() {
-        let tally = read(
-            &[
-                line(54),
-                artifact(FRAME),
-                line(64),
-                line(40),
-                artifact(DESK),
-                artifact(DEPOT),
-            ],
-            false,
-        );
-        assert_eq!(tally.unclear, [id(DESK), id(DEPOT)].into());
-        assert_eq!(
-            tally.groups,
-            [(
-                vec![id(DESK), id(DEPOT)],
-                vec![
-                    Counts {
-                        verified: 64,
-                        errors: 0
-                    },
-                    Counts {
-                        verified: 40,
-                        errors: 0
-                    }
-                ]
-            )]
-        );
-        let verdicts = tally.judge(&[
-            ("trustbelt-domain", &id(FRAME), Vec::new()),
-            ("desk-domain", &id(DESK), Vec::new()),
-        ]);
-        assert_eq!(verdicts, [Verdict::Proved(54), Verdict::Unclear]);
-
-        let tally = read(
-            &[line(64), line(64), artifact(DESK), artifact(DEPOT)],
-            false,
-        );
-        assert!(tally.unclear.is_empty(), "{:?}", tally.unclear);
-        assert_eq!(
-            tally.results[&id(DEPOT)],
-            [Counts {
-                verified: 64,
-                errors: 0
-            }]
-        );
-    }
-
-    /// A crate asked for that is built with no line waiting took no line of its own: another
-    /// took it, or it printed none. No line of the run is then known to be whose, and every crate
-    /// asked for and built is unclear; so too when a line is left at the end.
-    #[test]
-    fn a_line_lost_makes_every_crate_built_unclear() {
-        let tally = read(
-            &[
-                line(54),
-                artifact(FRAME),
-                artifact(DESK),
-                line(40),
-                artifact(DEPOT),
-            ],
-            false,
-        );
-        assert!(tally.lost);
-        assert_eq!(tally.unclear, [id(FRAME), id(DESK), id(DEPOT)].into());
-        assert!(tally.groups.is_empty());
-
-        let tally = read(&[line(54), artifact(FRAME), line(64)], false);
-        assert!(tally.lost);
-        assert_eq!(tally.unclear, [id(FRAME)].into());
-        // One job at a time, a crate that printed nothing has no result, and nothing is unclear.
-        let tally = read(&[line(54), artifact(FRAME), artifact(DESK)], true);
-        assert!(!tally.lost && tally.unclear.is_empty());
-        assert!(!judge(&tally)[1].1);
     }
 
     /// Many crates take many jobs, one large crate the threads; memory takes threads first, then

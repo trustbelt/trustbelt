@@ -1,6 +1,6 @@
 //! Command-line tool of the TrustBelt framework.
 
-mod blake3;
+mod between;
 mod blocks;
 mod by_hand;
 mod check;
@@ -91,9 +91,16 @@ enum Command {
     /// `Cargo.lock`, what Verus wrote for it, the Verus, the toolchain and the flags, and the
     /// records of the proved crates it depends on. A crate whose record stands is not proved
     /// again, and is said `proved before, nothing changed`, with its count; a change to any of
-    /// it proves the crate again, and every crate above it. The proved crates a named crate
+    /// it proves the crate again, and every crate above it. The last line says how many crates
+    /// were proved in this run and how many stand on a record. The proved crates a named crate
     /// depends on are proved with it. Crates that do not depend on each other are proved side
-    /// by side, as many as the memory free holds.
+    /// by side, as many as the memory free holds. One run of `verify` or `check` proves in a
+    /// workspace at a time; another waits for it, and says so.
+    ///
+    /// A record is trusted as `target/` and your home are: it guards against mistakes and stale
+    /// state, not against whoever can write there, who can write a record that stands. A gate
+    /// that must not trust the machine, a run of CI or the last check of a finished change, runs
+    /// `--again`, which reads no record.
     Verify {
         /// Expand a failed condition into its parts, which names the part that broke; the blocks
         /// then write their conditions without their messages, which Verus would not open.
@@ -127,6 +134,12 @@ enum Command {
     },
     /// Run the six gates of a finished change in order, stopping at the first that fails:
     /// format, rules, clippy, document, test, verify.
+    ///
+    /// The gate verify proves each crate again only when something it was proved from changed,
+    /// as `trustbelt verify` does, and the summary says how many crates stand on the record of
+    /// an earlier proof. A record is trusted as `target/` and your home are: it guards against
+    /// mistakes and stale state, not against whoever can write there. A run of CI, or the last
+    /// check of a finished change, runs `--again`, which reads no record.
     Check {
         /// A package to check, instead of the whole workspace; repeat it for several.
         /// Example: -p desk-domain -p trustbelt-domain
@@ -220,6 +233,10 @@ fn listed(crates: &str) -> Vec<String> {
 }
 
 fn main() -> ExitCode {
+    // Run by cargo while `verify` proves, between cargo and the Verus driver.
+    if let Some(code) = between::standing() {
+        return code;
+    }
     let cli = Cli::parse();
     let Some(command) = cli.command else {
         // `trustbelt` alone: what it is and what to read first, as `--help` says it.
