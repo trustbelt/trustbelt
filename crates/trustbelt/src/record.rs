@@ -45,7 +45,7 @@ pub fn hex(digest: &[u8]) -> String {
 }
 
 /// The sha256 of a file, read in pieces.
-fn digest_of(path: &Path) -> Result<String> {
+pub(crate) fn digest_of(path: &Path) -> Result<String> {
     let mut file =
         std::fs::File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
     let mut hasher = Sha256::new();

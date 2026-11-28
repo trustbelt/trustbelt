@@ -17,6 +17,8 @@ pub struct Scope<'a> {
     pub workspace: &'a Workspace,
     pub names: &'a [String],
     pub chosen: Vec<&'a Package>,
+    /// Prove every crate again from a clean state, whatever stands of its proof.
+    pub again: bool,
 }
 
 impl Scope<'_> {
@@ -101,7 +103,8 @@ pub const GATES: [Gate; 6] = [
     },
     Gate {
         name: "verify",
-        runs: "Verus with --no-cheating on the proved crates (`trustbelt verify`)",
+        runs: "Verus with --no-cheating on the proved crates, each again only when something it \
+               was proved from changed (`trustbelt verify`)",
         advice: "change the code, not the rule; if the change contradicts a rule, stop and \
                  report it (`trustbelt verify --explain` names the part of a condition that broke)",
         run: verify_gate,
@@ -196,7 +199,9 @@ pub type RulesFound<'a> = (
     Vec<(&'a Package, Kind, Vec<rules::Finding>)>,
 );
 
-/// The findings of the gate `rules` on the crates `held` of the workspace.
+/// The findings of the gate `rules` on the crates `held` of the workspace. Each crate is read on
+/// a thread of its own, one less than the cores at a time: a crate's rules read nothing of
+/// another's, and the largest domain crate alone is then what the gate waits for.
 pub fn rules_findings<'a>(
     workspace: &Workspace,
     held: &[(&'a Package, Kind)],
@@ -204,10 +209,36 @@ pub fn rules_findings<'a>(
     let names = workspace.domain_names();
     let whole = workspace.findings()?;
     let root = workspace.root();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found: std::sync::Mutex<Vec<Option<Result<Vec<rules::Finding>>>>> =
+        std::sync::Mutex::new((0..held.len()).map(|_| None).collect());
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .saturating_sub(1)
+        .clamp(1, held.len().max(1));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((package, kind)) = held.get(at) else {
+                        break;
+                    };
+                    let dependencies = workspace.domain_dependencies(package);
+                    let findings = rules::check_crate(package, *kind, &names, &dependencies, root);
+                    if let Ok(mut found) = found.lock() {
+                        found[at] = Some(findings);
+                    }
+                }
+            });
+        }
+    });
+    let found = found
+        .into_inner()
+        .map_err(|_| anyhow::anyhow!("a thread of the rules panicked"))?;
     let mut crates = Vec::new();
-    for (package, kind) in held {
-        let dependencies = workspace.domain_dependencies(package);
-        let findings = rules::check_crate(package, *kind, &names, &dependencies, root)?;
+    for ((package, kind), findings) in held.iter().zip(found) {
+        let findings = findings.context("a crate's rules were not run")??;
         crates.push((*package, *kind, findings));
     }
     Ok((whole, crates))
@@ -272,11 +303,12 @@ fn test_gate(scope: &Scope) -> Result<bool> {
 }
 
 /// Proves the chosen crates that are proved, without running again the rules the gate `rules`
-/// ran. With packages named and none of them proved, there is nothing to prove and the gate says
-/// so and passes; the whole workspace with no proved crate fails.
+/// ran; with `--again`, every one from a clean state. With packages named and none of them
+/// proved, there is nothing to prove and the gate says so and passes; the whole workspace with no
+/// proved crate fails.
 fn verify_gate(scope: &Scope) -> Result<bool> {
     if scope.whole() {
-        return verify::prove(scope.workspace, &[], false);
+        return verify::prove(scope.workspace, &[], false, scope.again);
     }
     let names: Vec<String> = scope
         .chosen
@@ -296,15 +328,16 @@ fn verify_gate(scope: &Scope) -> Result<bool> {
         );
         return Ok(true);
     }
-    verify::prove(scope.workspace, &names, false)
+    verify::prove(scope.workspace, &names, false, scope.again)
 }
 
 /// Runs the gates in order and stops at the first that fails. Says whether all passed.
-pub fn check(workspace: &Workspace, names: &[String]) -> Result<bool> {
+pub fn check(workspace: &Workspace, names: &[String], again: bool) -> Result<bool> {
     let scope = Scope {
         workspace,
         names,
         chosen: workspace.chosen(names)?,
+        again,
     };
     workspace.refuse_unsafe_layout()?;
     workspace.refuse_other_macros()?;

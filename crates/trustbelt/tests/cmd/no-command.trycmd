@@ -7,7 +7,7 @@ Usage: trustbelt [COMMAND]
 Commands:
   docs      Print the documentation of this release, a small page at a time: `trustbelt docs` is the index
   setup     Install the pinned Verus and the pinned Rust toolchain
-  verify    Prove the workspace's proved crates with Verus and --no-cheating, from a clean state
+  verify    Prove the workspace's proved crates with Verus and --no-cheating, each again only when something it was proved from changed
   fmt       Format the workspace: the imports of each domain crate, cargo fmt outside `verus!`, verusfmt inside it in each proved crate
   check     Run the six gates of a finished change in order, stopping at the first that fails: format, rules, clippy, document, test, verify
   expand    Print what the blocks of a domain crate become, as formatted Rust: what Verus is given

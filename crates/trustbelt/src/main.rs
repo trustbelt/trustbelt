@@ -1,5 +1,6 @@
 //! Command-line tool of the TrustBelt framework.
 
+mod blake3;
 mod blocks;
 mod by_hand;
 mod check;
@@ -18,6 +19,7 @@ mod matrix;
 mod modules;
 mod new;
 mod parts;
+mod proved;
 mod record;
 mod rules;
 mod run;
@@ -71,7 +73,8 @@ enum Command {
     /// pinned for this platform. An install there that reports the pinned release is kept; one
     /// that reports another release, or none, is replaced.
     Setup,
-    /// Prove the workspace's proved crates with Verus and --no-cheating, from a clean state.
+    /// Prove the workspace's proved crates with Verus and --no-cheating, each again only when
+    /// something it was proved from changed.
     ///
     /// A proved crate (the frame, a domain crate) sets
     /// `[package.metadata.verus] verify = true`. Before anything of Verus
@@ -81,11 +84,23 @@ enum Command {
     /// Fails unless
     /// every crate proved reports a result with something verified and 0 errors. Where a proof the
     /// blocks write fails, Verus says what it means, in the block's words, at the author's line.
+    ///
+    /// Each crate proved with no error has a record of its proof under `target/trustbelt/proved/`:
+    /// every file the compiler read for it and for the frame's macros, its manifest,
+    /// `Cargo.lock`, what Verus wrote for it, the Verus, the toolchain and the flags, and the
+    /// records of the proved crates it depends on. A crate whose record stands is not proved
+    /// again, and is said `proved before, nothing changed`, with its count; a change to any of
+    /// it proves the crate again, and every crate above it. The proved crates a named crate
+    /// depends on are proved with it. Crates that do not depend on each other are proved side
+    /// by side, as many as the memory free holds.
     Verify {
         /// Expand a failed condition into its parts, which names the part that broke; the blocks
         /// then write their conditions without their messages, which Verus would not open.
         #[arg(long)]
         explain: bool,
+        /// Prove every crate again from a clean state, whatever stands of its proof.
+        #[arg(long)]
+        again: bool,
         /// A proved crate to prove, instead of all of them; repeat it for several.
         /// Example: -p desk-domain -p trustbelt-domain
         #[arg(short = 'p', long = "package", value_name = "PACKAGE")]
@@ -116,6 +131,10 @@ enum Command {
         /// Example: -p desk-domain -p trustbelt-domain
         #[arg(short = 'p', long = "package", value_name = "PACKAGE")]
         packages: Vec<String>,
+        /// Prove every crate again from a clean state at the gate `verify`, whatever stands of
+        /// its proof.
+        #[arg(long)]
+        again: bool,
     },
     /// Print what the blocks of a domain crate become, as formatted Rust: what Verus is given.
     ///
@@ -189,8 +208,12 @@ fn main() -> ExitCode {
     let outcome = match command {
         Command::Docs { words } => docs::docs(&words),
         Command::Setup => setup::setup().map(|()| true),
-        Command::Verify { explain, packages } => workspace::Workspace::here()
-            .and_then(|workspace| verify::verify(&workspace, &packages, explain)),
+        Command::Verify {
+            explain,
+            again,
+            packages,
+        } => workspace::Workspace::here()
+            .and_then(|workspace| verify::verify(&workspace, &packages, explain, again)),
         Command::Fmt { check } => workspace::Workspace::here().and_then(|workspace| {
             let tools = run::Tools::new(None, &workspace.settings.verus.toolchain)?;
             let members = workspace.members();
@@ -214,9 +237,8 @@ fn main() -> ExitCode {
                 check,
             )
         }),
-        Command::Check { packages } => {
-            workspace::Workspace::here().and_then(|workspace| check::check(&workspace, &packages))
-        }
+        Command::Check { packages, again } => workspace::Workspace::here()
+            .and_then(|workspace| check::check(&workspace, &packages, again)),
         Command::Expand { package, block } => workspace::Workspace::here()
             .and_then(|workspace| expand::expand(&workspace, &package, block.as_deref())),
         Command::Document {

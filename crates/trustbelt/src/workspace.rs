@@ -280,14 +280,18 @@ pub fn this_platform() -> Result<&'static str> {
     platform(os, arch).with_context(|| format!("Verus publishes no release for {os}-{arch}"))
 }
 
+/// The tool's own home, outside every workspace: `$TRUSTBELT_HOME`, by default `~/.trustbelt`.
+pub fn tool_home() -> Result<PathBuf> {
+    Ok(match std::env::var_os("TRUSTBELT_HOME") {
+        Some(path) => PathBuf::from(path),
+        None => run::home()?.join(".trustbelt"),
+    })
+}
+
 /// Where `setup` installs a release of Verus: `$TRUSTBELT_HOME/verus/<release>/verus-<platform>`,
 /// with `TRUSTBELT_HOME` by default `~/.trustbelt`.
 pub fn verus_dir(release: &str, platform: &str) -> Result<PathBuf> {
-    let home = match std::env::var_os("TRUSTBELT_HOME") {
-        Some(path) => PathBuf::from(path),
-        None => run::home()?.join(".trustbelt"),
-    };
-    Ok(home
+    Ok(tool_home()?
         .join("verus")
         .join(release)
         .join(format!("verus-{platform}")))

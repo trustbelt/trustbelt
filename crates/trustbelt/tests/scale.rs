@@ -230,6 +230,7 @@ fn passed(what: &str, (code, lines): (Option<i32>, Printed)) -> Result<Printed> 
 /// the generator writes is then wrong, not too large.
 fn check(copy: &Path, groups: usize) -> Result<(Printed, bool)> {
     generate(&copy.join(CRATE), groups)?;
+    forget(copy)?;
     passed("trustbelt fmt", trustbelt(copy, &["fmt"])?)?;
     passed(
         "trustbelt document --write",
@@ -243,6 +244,18 @@ fn check(copy: &Path, groups: usize) -> Result<(Printed, bool)> {
         Ok((lines, false))
     } else {
         passed("trustbelt check", (code, lines)).map(|lines| (lines, false))
+    }
+}
+
+/// Removes the record of the generated crate's proof, so that the run measured proves it, and it
+/// alone: the frame below it stands as proved before.
+fn forget(copy: &Path) -> Result<()> {
+    let record = copy
+        .join("target/trustbelt/proved")
+        .join(format!("{PACKAGE}.json"));
+    match std::fs::remove_file(record) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
     }
 }
 
@@ -481,6 +494,7 @@ fn measure_tables() -> Result<()> {
     let mut rows = Vec::new();
     for size in sizes {
         generate_tables(&dir.join(CRATE), size, shape)?;
+        forget(dir)?;
         passed("trustbelt fmt", trustbelt(dir, &["fmt"])?)?;
         passed(
             "trustbelt document --write",
@@ -716,6 +730,7 @@ fn gate_times(lines: &[(Duration, String)]) -> Result<Vec<(String, Duration)>> {
 /// `trustbelt verify -p scale-domain` under `/usr/bin/time -v`, passing or not: its wall time,
 /// and the peak memory of the largest process it waited for, Verus or Z3, in kB.
 fn verify_alone(dir: &Path) -> Result<(Duration, u64)> {
+    forget(dir)?;
     let start = Instant::now();
     let output = Command::new("/usr/bin/time")
         .current_dir(dir)

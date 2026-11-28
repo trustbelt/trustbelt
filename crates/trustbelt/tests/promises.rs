@@ -1,8 +1,9 @@
 //! The tool's main promises, held by running the built binary on a small workspace of two domain
 //! crates, `desk` and `till`, which do not reach the frame: `check` runs every gate in order and stops at the first that fails,
 //! no process the tool starts sees the caller's environment, a `.cargo/` directory or a build
-//! script of a proved crate is refused before anything runs, and `verify` proves from a clean
-//! state, proves the crates named, and judges each by what Verus reported for it.
+//! script of a proved crate is refused before anything runs, and `verify` proves a crate again
+//! only when something it was proved from changed, proves the crates named, and judges each by
+//! what Verus reported for it.
 //!
 //! They need the pinned Verus and Rust from `trustbelt setup`, and are slow the first time: the
 //! workspace builds and proves `vstd` once, and every test shares it, one at a time. They read the
@@ -324,27 +325,152 @@ fn a_cargo_directory_or_a_build_script_is_refused_before_anything_runs() -> Resu
     Ok(())
 }
 
-/// Verus proves nothing again when it thinks nothing changed, and then prints no result; `verify`
-/// proves from a clean state each time.
+/// The record of each crate's proof, under the workspace's `target/`.
+fn record_of(small: &Small, name: &str) -> PathBuf {
+    small
+        .root()
+        .join("target/trustbelt/proved")
+        .join(format!("{name}.json"))
+}
+
+/// A crate proved is proved again only when something it was proved from changed: with nothing
+/// changed every crate is said proved before, with its count, and Verus does not run; a change to
+/// one file proves its crate again and no other; `--again` proves every crate from a clean state.
 #[test]
-fn verify_proves_again_when_nothing_changed() -> Result<()> {
+fn verify_proves_a_crate_again_only_when_something_it_was_proved_from_changed() -> Result<()> {
     let small = small()?;
-    for _ in 0..2 {
-        let (code, printed) = small.run(&["verify"], &[])?;
-        assert_eq!(code, Some(0), "{printed}");
+    let (code, printed) = small.run(&["verify", "--again"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(
+        printed.contains("verify: desk: to prove: `--again`"),
+        "{printed}"
+    );
+    for name in ["desk", "till"] {
         assert!(
-            printed.contains("verify: desk: 1 verified, 0 errors"),
+            printed.contains(&format!("verify: {name}: 1 verified, 0 errors\n")),
             "{printed}"
         );
+        assert!(record_of(&small, name).is_file(), "{printed}");
+    }
+
+    let (code, printed) = small.run(&["verify"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    for name in ["desk", "till"] {
         assert!(
-            printed.contains("verify: till: 1 verified, 0 errors"),
-            "{printed}"
-        );
-        assert!(
-            printed.contains("verify: 2 of 2 crates proved without error"),
+            printed.contains(&format!(
+                "verify: {name}: 1 verified, 0 errors (proved before, nothing changed)\n"
+            )),
             "{printed}"
         );
     }
+    assert!(printed.contains("so Verus did not run"), "{printed}");
+    assert!(!printed.contains("Verus proves with"), "{printed}");
+    assert!(
+        printed.contains("verify: 2 of 2 crates proved without error"),
+        "{printed}"
+    );
+
+    let lib = small.root().join("desk/src/lib.rs");
+    let text = std::fs::read_to_string(&lib)?;
+    std::fs::write(&lib, format!("{text}// A word of no proof.\n"))?;
+    let (code, printed) = small.run(&["verify"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(
+        printed.contains("verify: desk: to prove: desk/src/lib.rs changed"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("verify: desk: 1 verified, 0 errors\n"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("verify: till: 1 verified, 0 errors (proved before, nothing changed)"),
+        "{printed}"
+    );
+
+    let (code, printed) = small.run(&["verify", "--again"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(!printed.contains("proved before"), "{printed}");
+    for name in ["desk", "till"] {
+        assert!(
+            printed.contains(&format!("verify: {name}: 1 verified, 0 errors\n")),
+            "{printed}"
+        );
+    }
+    Ok(())
+}
+
+/// A crate whose proof fails has no record, and is proved at every run until it passes; the
+/// crate beside it keeps its own.
+#[test]
+fn a_crate_that_failed_has_no_record() -> Result<()> {
+    let small = small()?;
+    let (code, printed) = small.run(&["verify"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    let till = small.root().join("till/src/lib.rs");
+    let text = std::fs::read_to_string(&till)?;
+    std::fs::write(&till, proved_source("drawers", true, false))?;
+    for _ in 0..2 {
+        let (code, printed) = small.run(&["verify"], &[])?;
+        assert_eq!(code, Some(1), "{printed}");
+        assert!(printed.contains("verify: till: FAILED: "), "{printed}");
+        assert!(!record_of(&small, "till").exists(), "{printed}");
+        assert!(
+            printed.contains("verify: desk: 1 verified, 0 errors (proved before"),
+            "{printed}"
+        );
+    }
+    std::fs::write(&till, text)?;
+    let (code, printed) = small.run(&["verify"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(
+        printed.contains("verify: till: to prove: no proof of it is recorded"),
+        "{printed}"
+    );
+    assert!(record_of(&small, "till").is_file(), "{printed}");
+    Ok(())
+}
+
+/// A run cut short while Verus runs records no proof: the crates it was proving are proved at the
+/// next run.
+#[cfg(unix)]
+#[test]
+fn a_run_cut_short_records_nothing() -> Result<()> {
+    use std::io::BufRead;
+    use std::os::unix::process::CommandExt;
+    let small = small()?;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_trustbelt"))
+        .current_dir(small.root())
+        .args(["verify", "--again"])
+        .process_group(0)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let stdout = child.stdout.take().ok_or("no output")?;
+    let mut printed = String::new();
+    for line in std::io::BufReader::new(stdout).lines() {
+        let line = line?;
+        printed.push_str(&line);
+        printed.push('\n');
+        if line.starts_with("verify: Verus proves with") {
+            // The tool, cargo and Verus: the group the tool leads.
+            Command::new("kill")
+                .args(["-TERM", "--", &format!("-{}", child.id())])
+                .status()?;
+            break;
+        }
+    }
+    child.wait()?;
+    assert!(printed.contains("verify: Verus proves with"), "{printed}");
+    for name in ["desk", "till"] {
+        assert!(!record_of(&small, name).exists(), "{name}: {printed}");
+    }
+    let (code, printed) = small.run(&["verify"], &[])?;
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(
+        printed.contains("verify: desk: to prove: no proof of it is recorded"),
+        "{printed}"
+    );
     Ok(())
 }
 

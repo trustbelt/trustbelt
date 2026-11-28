@@ -6,6 +6,7 @@ Usage: trustbelt check [OPTIONS]
 
 Options:
   -p, --package <PACKAGE>  A package to check, instead of the whole workspace; repeat it for several. Example: -p desk-domain -p trustbelt-domain
+      --again              Prove every crate again from a clean state at the gate `verify`, whatever stands of its proof
   -h, --help               Print help
 
 ```

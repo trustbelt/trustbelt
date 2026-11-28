@@ -63,7 +63,7 @@ pub fn read_by_compiler(
 }
 
 /// The dep-info rustc writes beside a library: `deps/libdesk-1a2b.rmeta` has `deps/desk-1a2b.d`.
-fn dep_info_of(output: &Path) -> Option<PathBuf> {
+pub(crate) fn dep_info_of(output: &Path) -> Option<PathBuf> {
     let stem = output.file_stem()?.to_str()?;
     let name = stem.strip_prefix("lib").unwrap_or(stem);
     Some(output.parent()?.join(format!("{name}.d")))
