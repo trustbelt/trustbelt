@@ -216,16 +216,34 @@ pub fn nothing_to_prove(names: &[&str]) -> String {
     }
 }
 
-/// What Verus needs to prove a bounded context of `commands` commands, in GB: what it holds with
-/// one thread, `.0 + .1 × commands + .2 × commands²`, and with more, `MEMORY_THREADS × commands ×
-/// √(threads − 1)` more. Verus holds the whole crate in one process and sets up state for each
-/// module it proves, which grows with the crate; each thread proving a module at once adds what
-/// that module reaches, the second thread most and each after it less. Fitted on 27 November to the
-/// peaks of `trustbelt verify -p scale-domain` under a cap of 10 GB, the scale test's contexts of
-/// 30, 80 and 150 commands with 1, 2, 4 and 11 threads (1.5, 3.4 and 6.2 GB with one thread, 8.8
-/// GB with 2 at 150), rounded up (`docs/domain.md`, "How large a context can be").
-pub const MEMORY_HELD: (f64, f64, f64) = (0.5, 0.038, 0.000015);
-pub const MEMORY_THREADS: f64 = 0.017;
+/// What `verify` and what it runs hold to prove a bounded context of `commands` commands, in
+/// GB, before `MEMORY_MARGIN`: with one thread `.0 + .1 × commands`; a second thread adds
+/// `MEMORY_SECOND × commands²`, and each after it `MEMORY_MORE.0 + MEMORY_MORE.1 × commands²`.
+/// Verus holds the whole crate in one process; with more than one thread it sets up the state of
+/// the modules it proves at once beside it, which grows with the square of the crate, so that the
+/// second thread costs most, 2.5 GB at 150 commands, and each after it 0.3 to 0.5 GB.
+///
+/// Fitted on 28 November to the peaks of `trustbelt verify -p scale-domain` (the scope's
+/// `memory.peak`, the tool, cargo, Verus and Z3 together) under a cap of 10 GB with no swap, on
+/// the scale test's contexts, so that the estimate is on or above each peak:
+///
+/// | Commands | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 11 threads |
+/// |---|---|---|---|---|---|---|---|---|
+/// | 30 | 1.41 | 1.50 | | 1.71 | | 1.93 | | 2.31 GB |
+/// | 80 | 3.07 | 3.78 | | 4.26 | | 4.55 | 4.89 | 5.34 GB |
+/// | 120 | | | | | | | | 8.03 GB |
+/// | 150 | 5.37 | 7.85 | 8.18 | 8.55 | 9.04 | 9.37 | 9.67 | 10.13 GB |
+///
+/// (150 commands with 8 and 11 threads under a cap of 13 GB.) Every coefficient is at least 0,
+/// and the threads past the second count in a straight line, which the peaks of 8 and 11 threads
+/// stand below: a context or a number of threads not measured is estimated above what the
+/// measured ones show, and given fewer threads, never more.
+pub const MEMORY_ONE: (f64, f64) = (0.29, 0.0376);
+pub const MEMORY_SECOND: f64 = 0.000105;
+pub const MEMORY_MORE: (f64, f64) = (0.101, 0.0000088);
+
+/// What `memory_needed` adds to the estimate: a run measured again held up to 3% more.
+pub const MEMORY_MARGIN: f64 = 0.05;
 
 /// What of the memory available `verify` fills at most with its estimate: the rest is room for a
 /// context of another shape than the scale test's, and for what else runs.
@@ -245,7 +263,9 @@ const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 /// The memory available to this process: what the machine has available (`MemAvailable` of
 /// `/proc/meminfo`), or less where a group of control of the process, or one above it, has a limit
-/// (`memory.max` of cgroup v2) with less free under it. `None` where neither can be read.
+/// (`memory.max` of cgroup v2) with less free under it, the files it holds counted free
+/// (`file_cache`). `None` where neither can be read. What this process holds is already not free:
+/// some 60 MB while Verus runs (`apart`).
 pub fn memory_available() -> Option<Memory> {
     let machine = std::fs::read_to_string("/proc/meminfo")
         .ok()
@@ -282,7 +302,11 @@ pub fn memory_available() -> Option<Memory> {
                     .and_then(|v| v.trim().parse::<u64>().ok())
             };
             if let (Some(max), Some(current)) = (read("memory.max"), read("memory.current")) {
-                let free = max.saturating_sub(current);
+                // What the group holds counts the files it read, which the kernel gives back
+                // before it stops a process at the limit, as `MemAvailable` counts them free.
+                let cached = std::fs::read_to_string(path.join("memory.stat"))
+                    .map_or(0, |text| file_cache(&text));
+                let free = max.saturating_sub(current.saturating_sub(cached));
                 if limited.as_ref().is_none_or(|l| free < l.bytes) {
                     limited = Some(Memory {
                         bytes: free,
@@ -306,11 +330,32 @@ pub fn memory_available() -> Option<Memory> {
     }
 }
 
-/// What Verus needs, in GB, to prove a context of `commands` commands with `threads` threads.
+/// The bytes of files a group of control holds that the kernel may give back, from its
+/// `memory.stat`: `active_file` and `inactive_file`.
+pub fn file_cache(stat: &str) -> u64 {
+    stat.lines()
+        .filter_map(|line| {
+            let (name, bytes) = line.split_once(' ')?;
+            match name {
+                "active_file" | "inactive_file" => bytes.trim().parse::<u64>().ok(),
+                _ => None,
+            }
+        })
+        .sum()
+}
+
+/// What Verus needs, in GB, to prove a context of `commands` commands with `threads` threads,
+/// `MEMORY_MARGIN` included.
 pub fn memory_needed(commands: usize, threads: usize) -> f64 {
     let c = commands as f64;
-    let more = (threads.saturating_sub(1) as f64).sqrt();
-    MEMORY_HELD.0 + MEMORY_HELD.1 * c + MEMORY_HELD.2 * c * c + MEMORY_THREADS * c * more
+    let one = MEMORY_ONE.0 + MEMORY_ONE.1 * c;
+    let second = if threads >= 2 {
+        MEMORY_SECOND * c * c
+    } else {
+        0.0
+    };
+    let more = threads.saturating_sub(2) as f64 * (MEMORY_MORE.0 + MEMORY_MORE.1 * c * c);
+    (one + second + more) * (1.0 + MEMORY_MARGIN)
 }
 
 /// The threads Verus proves with, and why: `THREADS_VARIABLE` where it holds a number above 0;
@@ -436,10 +481,24 @@ pub fn verify(workspace: &Workspace, packages: &[String], explain: bool) -> Resu
     let proved = proved_among(&chosen)?;
     workspace.refuse_unsafe_layout()?;
     workspace.refuse_other_macros()?;
-    if !rules_hold(workspace, &proved)? {
+    if !apart(|| rules_hold(workspace, &proved))? {
         return Ok(false);
     }
     prove(workspace, packages, explain)
+}
+
+/// Runs `work` on a thread of its own and waits for it. What the rules and the count of commands
+/// read, the text of every file and of what each block becomes, is freed when they end, but the
+/// allocator of the main thread keeps the pages and this process held them while Verus ran: at
+/// 150 commands 0.8 GB, of which 40 MB was still in use (28 November). Freed on a thread that
+/// has ended, they go back to the system, and the process holds 60 MB.
+pub(crate) fn apart<T: Send>(work: impl FnOnce() -> Result<T> + Send) -> Result<T> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(work)
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
 }
 
 /// Runs Verus on the named crates, or on every proved crate of the workspace when none is named,
@@ -499,10 +558,13 @@ pub fn prove(workspace: &Workspace, packages: &[String], explain: bool) -> Resul
         "--",
         "--no-cheating",
     ]);
-    let mut largest = 0;
-    for package in &proved {
-        largest = largest.max(crate::document::commands_of(workspace, package)?);
-    }
+    let largest = apart(|| {
+        let mut largest = 0;
+        for package in &proved {
+            largest = largest.max(crate::document::commands_of(workspace, package)?);
+        }
+        Ok(largest)
+    })?;
     let set = std::env::var(THREADS_VARIABLE).ok();
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     match threads_for(largest, set.as_deref(), memory_available().as_ref(), cores)? {
@@ -596,10 +658,6 @@ mod tests {
     /// the cores, at least one, and `TRUSTBELT_VERIFY_THREADS` sets any number.
     #[test]
     fn verus_is_given_the_threads_that_fit() -> Result<()> {
-        let gb = |n: f64| Memory {
-            bytes: (n * GB) as u64,
-            from: format!("{n} GB"),
-        };
         // Plenty: one less than the cores.
         let (threads, why) = threads_for(30, None, Some(&gb(64.0)), 12)?;
         assert_eq!(threads, Some(11));
@@ -622,6 +680,115 @@ mod tests {
         assert!(threads_for(10, Some("0"), None, 12).is_err());
         assert!(threads_for(10, Some("many"), None, 12).is_err());
         Ok(())
+    }
+
+    /// The peaks `MEMORY_ONE`, `MEMORY_SECOND` and `MEMORY_MORE` were fitted to, in GB: commands,
+    /// threads, the scope's `memory.peak` (28 November).
+    const MEASURED: [(usize, usize, f64); 20] = [
+        (30, 1, 1.41),
+        (30, 2, 1.50),
+        (30, 4, 1.71),
+        (30, 6, 1.93),
+        (30, 11, 2.31),
+        (80, 1, 3.07),
+        (80, 2, 3.78),
+        (80, 4, 4.26),
+        (80, 6, 4.55),
+        (80, 8, 4.89),
+        (80, 11, 5.34),
+        (120, 11, 8.03),
+        (150, 1, 5.37),
+        (150, 2, 7.85),
+        (150, 3, 8.18),
+        (150, 4, 8.55),
+        (150, 5, 9.04),
+        (150, 6, 9.37),
+        (150, 8, 9.67),
+        (150, 11, 10.13),
+    ];
+
+    fn gb(n: f64) -> Memory {
+        Memory {
+            bytes: (n * GB) as u64,
+            from: format!("{n} GB"),
+        }
+    }
+
+    /// The estimate is on or above every peak it was fitted to before its margin, and the margin
+    /// above it.
+    #[test]
+    fn the_estimate_is_above_every_measured_peak() {
+        for (commands, threads, peak) in MEASURED {
+            let fitted = memory_needed(commands, threads) / (1.0 + MEMORY_MARGIN);
+            assert!(
+                fitted >= peak,
+                "{commands} commands, {threads} threads: {fitted:.2} GB below {peak} GB"
+            );
+            assert!(
+                fitted <= peak * 1.11,
+                "{commands} commands, {threads} threads: {fitted:.2} GB, far above {peak} GB"
+            );
+        }
+    }
+
+    /// More commands or more threads are never estimated less.
+    #[test]
+    fn the_estimate_grows_with_the_commands_and_the_threads() {
+        for commands in 0..=300 {
+            for threads in 1..=64 {
+                let here = memory_needed(commands, threads);
+                assert!(memory_needed(commands + 1, threads) >= here);
+                assert!(memory_needed(commands, threads + 1) >= here);
+            }
+        }
+    }
+
+    /// Under a cap of 10 GB, of which the tool holds some 0.1 GB when it reads it: the most threads
+    /// measured to stay under it, by the margin and the room; at 150 commands 4 threads, measured
+    /// at 8.55 GB, where 5 held 9.04 GB.
+    #[test]
+    fn under_ten_gb_the_measured_threads_that_fit_are_chosen() -> Result<()> {
+        let free = gb(9.9);
+        for (commands, chosen) in [(30, 11), (80, 11), (120, 11), (150, 4)] {
+            let (threads, why) = threads_for(commands, None, Some(&free), 12)?;
+            assert_eq!(threads, Some(chosen), "{commands} commands: {why}");
+            let measured = MEASURED
+                .iter()
+                .find(|(c, t, _)| *c == commands && *t == chosen)
+                .map(|(_, _, peak)| *peak)
+                .expect("the choice was measured");
+            assert!(measured < 10.0 * 0.9, "{commands} commands: {measured} GB");
+        }
+        Ok(())
+    }
+
+    /// Uncapped, as on a machine of 24 GB with some 21 GB available, every context takes one
+    /// thread for each core but one, measured at 10.13 GB with 150 commands; with little free,
+    /// fewer, and one where none fits.
+    #[test]
+    fn with_more_or_less_free_the_threads_follow() -> Result<()> {
+        for commands in [30, 80, 120, 150] {
+            assert_eq!(
+                threads_for(commands, None, Some(&gb(21.0)), 12)?.0,
+                Some(11)
+            );
+        }
+        assert_eq!(threads_for(30, None, Some(&gb(4.0)), 12)?.0, Some(11));
+        assert_eq!(threads_for(80, None, Some(&gb(4.0)), 12)?.0, Some(1));
+        assert_eq!(threads_for(80, None, Some(&gb(6.0)), 12)?.0, Some(11));
+        let (threads, why) = threads_for(150, None, Some(&gb(6.0)), 12)?;
+        assert_eq!(threads, Some(1));
+        assert!(why.contains("not even one thread"), "{why}");
+        Ok(())
+    }
+
+    /// The files a group of control holds are read from its `memory.stat`.
+    #[test]
+    fn the_files_a_group_holds_are_counted_free() {
+        let stat = "anon 9000\nfile 300\nkernel 22\nactive_file 100\ninactive_file 150\n\
+                    file_mapped 9\nshmem 0\n";
+        assert_eq!(file_cache(stat), 250);
+        assert_eq!(file_cache(""), 0);
     }
 
     /// The memory of this machine and of this process's group of control is read.

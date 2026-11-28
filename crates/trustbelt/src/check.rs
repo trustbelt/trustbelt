@@ -317,7 +317,10 @@ pub fn check(workspace: &Workspace, names: &[String]) -> Result<bool> {
             gate.name,
             gate.runs
         );
-        let outcome = (gate.run)(&scope);
+        // Each gate on a thread of its own: what the format, the rules and the document read is
+        // then given back to the system before Verus runs, and counted free when its threads are
+        // chosen (`verify::apart`).
+        let outcome = crate::verify::apart(|| (gate.run)(&scope));
         let ok = match outcome {
             Ok(ok) => ok,
             Err(error) => {
