@@ -2616,8 +2616,9 @@ pub trait Sound: Chained {
 
     /// For each named invariant, a context in which every aggregate is consistent and that
     /// invariant is broken. Data, not a proof. A `match` on the invariant with `Some(context)` in
-    /// every arm; `None` only for `NoInvariant`, the invariant of a context that asks no more than
-    /// `steady`.
+    /// every arm; `None` only for an invariant every steady context keeps: `NoInvariant`, the
+    /// invariant of a context that asks no more than `steady`, and in a pair of contexts
+    /// (`both::Both`) such an invariant of one of the two.
     spec fn unsound_example(invariant: Self::Invariant) -> Option<Self>;
 
     /// A context is sound exactly where it is steady and keeps every named invariant.
@@ -2628,14 +2629,17 @@ pub trait Sound: Chained {
     ;
 
     /// Each invariant says something: its example is steady and breaks that invariant, not merely
-    /// some invariant; or, for `NoInvariant`, the context asks no more than `steady`. An invariant
-    /// that the invariants of the aggregates' states imply is broken by no steady context, so its
-    /// example cannot be given: it says nothing those do not say already.
+    /// some invariant; or, where it has none, every steady context keeps it. For `NoInvariant`, the
+    /// one invariant of a context with `invariants: none`, that and `sound_is_every_invariant_kept`
+    /// say the context asks no more than `steady`. An invariant that the invariants of the
+    /// aggregates' states imply is broken by no steady context, so its example cannot be given: it
+    /// says nothing those do not say already.
     proof fn unsound_example_is_unsound(invariant: Self::Invariant)
         ensures
             match Self::unsound_example(invariant) {
                 Some(example) => example.steady() && !example.keeps(invariant),
-                None => forall|context: Self| context.steady() ==> #[trigger] context.sound(),
+                None => forall|context: Self|
+                    context.steady() ==> #[trigger] context.keeps(invariant),
             },
     ;
 

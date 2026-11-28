@@ -177,6 +177,77 @@ pub trait ReadsFacts<D: FieldsFromFacts>: Working where Self::Context: Meets<D> 
     ;
 }
 
+/// A working set of a context that stands in a pair of contexts (`both::Both`): one step of an
+/// external command and one of an internal command, each what `apply` does with it. The working
+/// set of a pair (`pair::BothWorking`) hands each command of its own to the side it belongs to
+/// through these, since an internal command need not be `Copy` and the pair cannot build a routed
+/// command of one side out of its own.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is the working set of a context that does not stand in a pair",
+    note = "the working set of each context of a pair (`both::Both`) implements `Joinable`; the working set of a pair, `pair::BothWorking`, is made of two such and is `Joinable` itself, so that pairs nest"
+)]
+pub trait Joinable: Working {
+    /// One step of an external command: `apply` of `Routed::External`.
+    fn apply_sent(&mut self, routed: &ExternalOf<Self>) -> (applied: Result<
+        Option<DomainEventOf<Self>>,
+        RejectionOf<Self>,
+    >)
+        requires
+            old(self).view().steady(),
+            old(self).view().truthful(routed),
+        ensures
+            match applied {
+                Ok(happened) => old(self).view().step(Routed::External(*routed)) matches Ok(done)
+                    && done.0 == final(self).view() && done.1 == happened,
+                Err(rejection) => old(self).view().step(Routed::External(*routed)) matches Err(why)
+                    && why == rejection && final(self).view() == old(self).view(),
+            },
+            final(self).opened_on() == old(self).opened_on(),
+    ;
+
+    /// One step of an internal command: `apply` of `Routed::Internal`.
+    fn apply_issued(&mut self, routed: &InternalOf<Self>) -> (applied: Result<
+        Option<DomainEventOf<Self>>,
+        RejectionOf<Self>,
+    >)
+        requires
+            old(self).view().steady(),
+        ensures
+            match applied {
+                Ok(happened) => old(self).view().step(Routed::Internal(*routed)) matches Ok(done)
+                    && done.0 == final(self).view() && done.1 == happened,
+                Err(rejection) => old(self).view().step(Routed::Internal(*routed)) matches Err(why)
+                    && why == rejection && final(self).view() == old(self).view(),
+            },
+            final(self).opened_on() == old(self).opened_on(),
+    ;
+}
+
+/// How the working set of a context that stands in a pair reads the facts of any of its external
+/// commands: what `ReadsFacts` does for one command, for them all at once, so that the pair, whose
+/// commands are those of both sides, reads the facts of each (`pair::BothWorking`). A fact of a
+/// command of the left that reads the right is read by the code of the tie (`pair::Knit`).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` reads no facts of the commands of its context as a pair needs them read",
+    note = "the working set of each context of a pair (`both::Both`) implements `Completes`; the working set of a pair, `pair::BothWorking`, is made of two such and completes the commands of both sides, so that pairs nest"
+)]
+pub trait Completes: Working {
+    /// Whether two external commands hold the same in every field their sender gives: the same
+    /// command with the same key, and the same in every field but those a fact says
+    /// (`FieldsFromFacts::sent_alike` of its decider).
+    spec fn sent_alike(first: ExternalOf<Self>, second: ExternalOf<Self>) -> bool;
+
+    /// The command, with each field a fact says read from the context the store showed when this
+    /// unit of work was opened, and every other field as it came.
+    fn complete(&mut self, routed: ExternalOf<Self>) -> (read: ExternalOf<Self>)
+        ensures
+            Self::sent_alike(read, routed),
+            old(self).opened_on().truthful(&read),
+            final(self).view() == old(self).view(),
+            final(self).opened_on() == old(self).opened_on(),
+    ;
+}
+
 /// A working set over the port of its bounded context: made over what a store shows at one point
 /// of the order, and giving the store what it wrote.
 ///

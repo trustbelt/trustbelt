@@ -151,14 +151,12 @@ fn a_settlement_put_off_is_sent_by_delivery() {
             outcome: Ok(Decided::Happened { awaited: None })
         }
     );
-    assert_eq!(
-        execute(
-            &mut store,
-            CommandId::Later(later),
-            &Actor::System,
-            &External::Open(TillId(2), Open),
-            TRIES
-        ),
-        Err(Unavailable::ReservedForAnswers)
+    let reserved = execute(
+        &mut store,
+        CommandId::Later(later),
+        &Actor::System,
+        &External::Open(TillId(2), Open),
+        TRIES,
     );
+    assert_eq!(reserved, Err(Unavailable::ReservedForAnswers));
 }

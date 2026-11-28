@@ -9,10 +9,12 @@
 //! aggregates that move towards an end, and `policy` what the policy of an event issues, a type
 //! and no trait: the policies of a context are its `reaction`. `context` is the whole bounded
 //! context as one state machine, with the command carried out as a chain. `table` and `work` carry
-//! a chain out in memory, and `reply` is what the actor of a command is told. `text` and `list`
-//! are the two kinds of value a domain holds that are not numbers, choices or records: a text it
-//! stores and compares and never looks into, and a list with a closed set of operations proved
-//! here.
+//! a chain out in memory, and `reply` is what the actor of a command is told. `both` is two bounded
+//! contexts as one, tied one way, each proved alone, with what whoever ties them proves, and `pair`
+//! carries a command of the pair out in memory; `example` is the smallest such pair, written by
+//! hand, which the frame proves fits together. `text` and `list` are the two kinds of value a
+//! domain holds that are not numbers, choices or records: a text it stores and compares and never
+//! looks into, and a list with a closed set of operations proved here.
 //!
 //! Only the domain is proved. The store, the outbox and its delivery, and the application that
 //! turns what someone sent into a command are plain Rust above it: `trustbelt-application` holds a
@@ -20,9 +22,12 @@
 //! preconditions.
 
 pub mod aggregate;
+pub mod both;
 pub mod context;
 pub mod decider;
+pub mod example;
 pub mod list;
+pub mod pair;
 pub mod policy;
 pub mod process;
 pub mod reply;
