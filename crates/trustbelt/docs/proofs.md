@@ -413,7 +413,7 @@ context table by table, as the block does.
 From the tool hire:
 
 ```rust
-proof fn lemma_a_voucher_of_five_postings_and_a_fee()
+pub proof fn lemma_a_voucher_of_five_postings_and_a_fee()
     ensures
         carried(
             a_voucher_of_five_postings_and_a_fee_is_walked_by_hand::given(),
@@ -537,7 +537,7 @@ From the tool hire:
 /// A bay made no wider, as deep as before, covers no more; made narrower, at least a metre deep,
 /// it covers less: the argument of the arrow of `Narrow`, of the way it goes along, and of the
 /// steps left of a rented bay.
-proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)
+pub proof fn lemma_a_narrower_bay_covers_less(before: Bay, after: Bay)
     ensures
         before matches Bay::Rented(was) ==> (after matches Bay::Rented(now) ==> (now.depth
             == was.depth && now.width <= was.width ==> now.width.spec_area(now.depth)

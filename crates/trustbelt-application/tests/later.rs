@@ -1,9 +1,12 @@
 //! A command the domain puts off goes through the outbox and is sent by the same step of delivery
 //! as a request, under the identifier of its place.
 
-use grammar_domain::{
-    Accept, Actor, Ask, BookingId, Card, CardUse, Collect, Day, External, HireInMemory,
-    HireWorking, Join, MemberId, Membership, Money, Open, Request, Review, Settle, TillId, Verdict,
+use grammar_domain::booking::{Accept, Ask, Collect, Review};
+use grammar_domain::context::{Actor, External, HireInMemory, HireWorking, Request};
+use grammar_domain::member::Join;
+use grammar_domain::till::{Open, Settle};
+use grammar_domain::values::{
+    BookingId, Card, CardUse, Day, MemberId, Membership, Money, TillId, Verdict,
 };
 use trustbelt_application::application::{Asked, Delivery, Outside, Said, deliver_at};
 use trustbelt_application::memory::Memory;

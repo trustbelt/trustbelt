@@ -162,8 +162,9 @@ pub(crate) struct Form {
 pub(crate) enum Host {
     /// The form is the inside of a block of its own.
     Itself,
-    /// The block of this example domain's file that holds the form, as written there but for
-    /// the spaces: the form is quoted from it.
+    /// The block of this example domain's file, or of a file of its directory where the path
+    /// ends in `/`, that holds the form, as written there but for the spaces: the form is quoted
+    /// from it.
     Quoted(&'static str),
 }
 
@@ -237,7 +238,7 @@ pub(crate) const PART_EXAMPLE: &str =
 ";
 
 const SHOP: &str = "example/shop/domain/src/lib.rs";
-const GRAMMAR: &str = "example/grammar/domain/src/lib.rs";
+const GRAMMAR: &str = "example/grammar/domain/src/";
 
 const VALUE_OBJECTS_FORMS: &[Form] = &[
     Form {
@@ -1075,6 +1076,42 @@ mod tests {
         }
     }
 
+    /// The text a form is quoted from: a file of an example, or each file of the example's
+    /// directory, `.rs` file by file, its blocks one after another.
+    fn quoted_text(path: &str) -> String {
+        let at = repository().join(path);
+        if !path.ends_with('/') {
+            return std::fs::read_to_string(&at).unwrap_or_else(|_| panic!("no file {path}"));
+        }
+        let mut files = Vec::new();
+        let mut dirs = vec![at];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap_or_else(|_| panic!("no directory {path}")) {
+                let entry = entry.expect("an entry of the directory");
+                let found = entry.path();
+                if found.is_dir() {
+                    dirs.push(found);
+                } else if found.extension().is_some_and(|e| e == "rs") {
+                    files.push(found);
+                }
+            }
+        }
+        files.sort();
+        files
+            .iter()
+            .map(|file| {
+                let text = std::fs::read_to_string(file).expect("a file of the example");
+                // The blocks of the file, without its inner doc comments, so that the files
+                // joined parse as one.
+                text.lines()
+                    .filter(|line| !line.starts_with("//!"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     /// Every other form the reference prints is expanded by its block: alone, or in the block of
     /// the example it is quoted from, where it stands as written but for the spaces.
     #[test]
@@ -1087,8 +1124,7 @@ mod tests {
                 let outcome = match form.host {
                     Host::Itself => expanded(reference.macro_name, form.written).map(|_| ()),
                     Host::Quoted(path) => {
-                        let text = std::fs::read_to_string(repository().join(path))
-                            .unwrap_or_else(|_| panic!("no file {path}"));
+                        let text = quoted_text(path);
                         let written = spaced(form.written);
                         match blocks(&text, reference.macro_name)
                             .into_iter()

@@ -311,19 +311,19 @@ context: a policy in a group of another aggregate
     the row `PlaceOrder::Placed` stands in the rows of `Parcel`, and `PlaceOrder` changes `Order`: write it in the rows of `Order`
 
 context: a command for each element put off
-    `bounded_context!` (line 954): `later each` is not a form: a row issues something for each element of a list with `each` first, the list and a closure, and what it issues for an element after the closure, with its word: `Hold::Given { attendees } => each attendees, |attendee: MemberId| later Settle(attendee) because HotAggregate;`
+    `bounded_context!` (line 71): `later each` is not a form: a row issues something for each element of a list with `each` first, the list and a closure, and what it issues for an element after the closure, with its word: `Hold::Given { attendees } => each attendees, |attendee: MemberId| later Settle(attendee) because HotAggregate;`
 
 context: a command for each element attempted
-    `bounded_context!` (line 954): `attempt each` is not a form: a row issues something for each element of a list with `each` first, the list and a closure, and what it issues for an element after the closure, with its word: `Hold::Given { attendees } => each attendees, |attendee: MemberId| attempt Certify(attendee);`
+    `bounded_context!` (line 71): `attempt each` is not a form: a row issues something for each element of a list with `each` first, the list and a closure, and what it issues for an element after the closure, with its word: `Hold::Given { attendees } => each attendees, |attendee: MemberId| attempt Certify(attendee);`
 
 context: a command for each element of a field the row does not name
-    `bounded_context!` (line 954): `each members` walks a list the event carries, and the row of `Accredit::Accredited` names none of its fields: name the field of the event that holds the list, `Accredit::Accredited { members } => each members, |..| ..;`
+    `bounded_context!` (line 71): `each members` walks a list the event carries, and the row of `Accredit::Accredited` names none of its fields: name the field of the event that holds the list, `Accredit::Accredited { members } => each members, |..| ..;`
 
 context: a command for each element whose closure names no type
-    `bounded_context!` (line 954): `|member|` names no type: the closure of `each` names the type of what it binds, as `all`, `any` and `sum` do, `|member: <the type of the elements of members>|`, as in `Hold::Given { attendees } => each attendees, |attendee: MemberId| now Certify(attendee);`
+    `bounded_context!` (line 71): `|member|` names no type: the closure of `each` names the type of what it binds, as `all`, `any` and `sum` do, `|member: <the type of the elements of members>|`, as in `Hold::Given { attendees } => each attendees, |attendee: MemberId| now Certify(attendee);`
 
 context: a command for each element that is external
-    `bounded_context!` (line 954): `now Settle` issues `Settle` in the same unit of work, and `Settle` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Settle(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal SettleNow(id) on <table>;`
+    `bounded_context!` (line 71): `now Settle` issues `Settle` in the same unit of work, and `Settle` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Settle(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal SettleNow(id) on <table>;`
 
 context: a command for each element of an element of another type
     the closure of `each members` binds a `Card`, and the elements of `Attendees` are `MemberId`: write `|member: MemberId|`
@@ -344,7 +344,7 @@ context: a fact over a list whose match leaves out a state
     the fact of `Accredit` reads `members` and says nothing of `NotJoined`, a state of `Member`: a `match` in a fact has an arm for every state, so write `Some(NotJoined) => ..,` or name it in an arm of several states
 
 context: a fact that names the code of its question written by hand
-    `bounded_context!` (line 954): a fact that reads a table through a formula written by hand calls a `spec fn` whose name begins with `spec_`, beside its code of the same name without it, as in `(command.fit == Fit::Yes) == spec_fits(accounts, command), with `spec fn spec_fits(accounts: Map<AccountId, Account>, command: Write) -> bool` and its code `fn fits(accounts: &Table<AccountId, Account>, command: Write) -> (out: bool) ensures out == spec_fits(accounts@, command)` written by hand in `verus!``
+    `bounded_context!` (line 71): a fact that reads a table through a formula written by hand calls a `spec fn` whose name begins with `spec_`, beside its code of the same name without it, as in `(command.fit == Fit::Yes) == spec_fits(accounts, command), with `spec fn spec_fits(accounts: Map<AccountId, Account>, command: Write) -> bool` and its code `fn fits(accounts: &Table<AccountId, Account>, command: Write) -> (out: bool) ensures out == spec_fits(accounts@, command)` written by hand in `verus!``
 
 context: a cycle of now
     `bounded_context!` (line 196): the reactions form a cycle: RecordPayment -> Pack -> Pack; a command carried out at once may not lead back to itself, so put one of them off (`later .. because ..`)
@@ -581,7 +581,7 @@ manifest: lints not from the workspace
     sets lints of its own under `[lints]` (rust), which can loosen what the workspace denies; write `[lints] workspace = true` and nothing else under `[lints]`: the lints are set once, in the workspace's lint table, where loosening one is seen
 
 by hand: a helper with a name a block takes
-    `a_member_joins_with_a_card_nobody_holds` is a helper formula written by hand here, and the lemma of the scenario `a_member_joins_with_a_card_nobody_holds` and the module `a_member_joins_with_a_card_nobody_holds` of what it writes beside it, which `scenario!` `a_member_joins_with_a_card_nobody_holds` writes at example/grammar/domain/src/lib.rs:1805: both are written at the top of the module under this name, so rustc would report it defined twice, at the block, with no word on why; give one of them another name. For example, the shop's scenario `the_last_failed_payment_closes_the_order` writes its lemma under that name, and beside it the module of the same name that holds the rest (`the_last_failed_payment_closes_the_order::then`, ..), and no helper or proof of the shop is called so
+    `a_member_joins_with_a_card_nobody_holds` is the lemma of the scenario `a_member_joins_with_a_card_nobody_holds` and the module `a_member_joins_with_a_card_nobody_holds` of what it writes beside it, which `scenario!` `a_member_joins_with_a_card_nobody_holds` writes here, and a helper formula written by hand at example/grammar/domain/src/context.rs:286: both are written at the top of the module under this name, so rustc would report it defined twice, at the block, with no word on why; give one of them another name. For example, the shop's scenario `the_last_failed_payment_closes_the_order` writes its lemma under that name, and beside it the module of the same name that holds the rest (`the_last_failed_payment_closes_the_order::then`, ..), and no helper or proof of the shop is called so
 
 by hand: a helper without a doc comment
     `spec fn is_member` is a statement: a block calls it, directly or through another helper, so `DOMAIN.md` prints it, and it has no doc comment to print with it. Write above it what it gives, in the words of the business, for a reader who has not seen the code, as the lender does: /// The borrower of a loan that is open, and `None` for a loan not opened or closed. pub open spec fn open_borrower(loan: Loan) -> Option<PersonId> { .. }
@@ -608,16 +608,16 @@ facts: a fact that reads a field the command does not have
     the fact of `Register` reads `command.used`, and the command `Register` has no `used`: its fields are `pan` and `taken`
 
 facts: a field from facts with facts: none
-    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/lib.rs:307): its value is read from the context, not sent, and the row of `Join` holds it true; the row says `facts: none`: write the condition that holds `command.card_use` true, as in `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`
+    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/member.rs:30): its value is read from the context, not sent, and the row of `Join` holds it true; the row says `facts: none`: write the condition that holds `command.card_use` true, as in `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`
 
 facts: a fact that does not read a field from facts
-    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/lib.rs:307): its value is read from the context, not sent, and the row of `Join` holds it true; its fact does not read `command.card_use`: the condition after `facts:` holds each field `from facts` true, as in `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`
+    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/member.rs:30): its value is read from the context, not sent, and the row of `Join` holds it true; its fact does not read `command.card_use`: the condition after `facts:` holds each field `from facts` true, as in `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`
 
 facts: a fact on the context alone
     the fact of `RecordPayment` reads no field `from facts` (`command!` at example/shop/domain/src/lib.rs:139 declares none): a fact holds true a value the command carries, which `decide` reads and an example gives; a condition on the context alone is a rejection nobody reads, answered `Untrue` with no error, no example and no scenario that says it, and no field the application could read again; carry the value as a field `from facts` and reject in `decide`, as the lender does: `room: BookRoom from facts` in `command!`, the fact `(command.room == BookRoom::HasRoom) == <the condition>`, and `if command.room == BookRoom::Full { reject BookFull }` in `decide`, with its example `reject BookFull: given offered, when AcceptOffer { room: BookRoom::Full, ..accept };`
 
 facts: a fact that says when a field from facts may be a value
-    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/lib.rs:307): its value is read from the context, not sent, and the row of `Join` holds it true; the fact must say exactly when `command.card_use` is which value, and here it stands under `||`: write an equality that says what it equals, `(command.card_use == Case) == <condition>` or `command.card_use == <value>`, whose other side reads the context and no field `from facts`, alone or under `&&`, parentheses, an arm of a `match` or a branch of `if`, as in `(command.card_use == CardUse::Taken) == members.any(..)`
+    `Join` declares `card_use` `from facts` (`command!` at example/grammar/domain/src/member.rs:30): its value is read from the context, not sent, and the row of `Join` holds it true; the fact must say exactly when `command.card_use` is which value, and here it stands under `||`: write an equality that says what it equals, `(command.card_use == Case) == <condition>` or `command.card_use == <value>`, whose other side reads the context and no field `from facts`, alone or under `&&`, parentheses, an arm of a `match` or a branch of `if`, as in `(command.card_use == CardUse::Taken) == members.any(..)`
 
 facts: a fact says one case of a choice of three
     `Register` declares `taken` `from facts` (`command!` at example/lender/domain/src/person.rs:29): its value is read from the context, not sent, and the row of `Register` holds it true; `(command.taken == PanUse::Taken) == <condition>` says when `command.taken` is `PanUse::Taken`, and `PanUse` has 3 variants, `Free`, `Taken` and `Reserved`: where the condition is false the field may be any of the others, so the fact does not say what the field is and the unit of work cannot read it: say what it equals in every case, a value in each arm, `command.taken == match t.get(k) { Some(State) => PanUse::Taken, .. }` or `command.taken == if <condition> { PanUse::Taken } else { .. }`; `(command.f == Case) == <condition>` is for a choice of two variants that carry nothing, as `CardUse { Free, Taken }`
@@ -626,7 +626,7 @@ facts: a fact's match with an arm true
     `AcceptOffer` declares `open_loans` and `room` `from facts` (`command!` at example/lender/domain/src/application/accept_offer.rs:12): its value is read from the context, not sent, and the row of `AcceptOffer` holds it true; `true` here says nothing of `command.open_loans` and `command.room`, which the unit of work reads from the context: on every way through the fact, in each arm of a `match`, it says what each field `from facts` equals, so that one value of each is true and is read; where the command is rejected in these states whatever the field holds, say still what it equals there, with the `match` on the side of the value, as in `(command.open_loans == OpenLoans::HasOne) == match applications.get(id) { Some(Offered(application)) => loans.any(..), Some(NotApplied) | None => false }`
 
 facts: an internal command with a field from facts
-    `Take` declares `amount` `from facts` (`command!` at example/grammar/domain/src/lib.rs:604): its value is read from the context, not sent, and the row of `Take` holds it true; facts enter only with an external command an actor or the outside sends: route `Take` `external` with its fact, `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`, or let the field be the sender's, without `from facts`
+    `Take` declares `amount` `from facts` (`command!` at example/grammar/domain/src/till.rs:30): its value is read from the context, not sent, and the row of `Take` holds it true; facts enter only with an external command an actor or the outside sends: route `Take` `external` with its fact, `facts: (command.card_use == CardUse::Taken) == members.any(|member| match member { Joined(held) => held.card == command.card, NotJoined => false })`, or let the field be the sender's, without `from facts`
 
 facts: a fact's match that leaves a state out
     the fact of `Register` reads `people` and says nothing of `NotRegistered`, a state of `Person`: a `match` in a fact has an arm for every state, so write `NotRegistered => ..,` or name it in an arm of several states
@@ -638,19 +638,19 @@ rules: a file no mod reaches
     no `mod` declaration reaches this file from the crate's root, so it is no part of the crate and nothing checks it; declare it with `mod name;` in the module above it, or delete it
 
 policies: attempt of an external command
-    `bounded_context!` (line 954): `attempt Open` issues `Open` in the same unit of work, and `Open` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Open(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal OpenNow(id) on <table>;`
+    `bounded_context!` (line 71): `attempt Open` issues `Open` in the same unit of work, and `Open` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Open(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal OpenNow(id) on <table>;`
 
 policies: later of an internal command
-    `bounded_context!` (line 954): `later Take` puts off `Take`, and `Take` is an internal command: a command put off is sent again later as an actor sends it, so it is external; carry it out in the same unit of work, `now Take(..) { .. }`, or declare it `external Take(id) on <table>, sent by <actor>, facts: none, shown by <scenario>;`
+    `bounded_context!` (line 71): `later Take` puts off `Take`, and `Take` is an internal command: a command put off is sent again later as an actor sends it, so it is external; carry it out in the same unit of work, `now Take(..) { .. }`, or declare it `external Take(id) on <table>, sent by <actor>, facts: none, shown by <scenario>;`
 
 policies: later with a reason the frame does not know
-    `bounded_context!` (line 954): `Busy` is no reason to put a command off: the frame's reasons are `HotAggregate` and `UnboundedFanOut`, as in `later Settle(..) { .. } because HotAggregate`
+    `bounded_context!` (line 71): `Busy` is no reason to put a command off: the frame's reasons are `HotAggregate` and `UnboundedFanOut`, as in `later Settle(..) { .. } because HotAggregate`
 
 policies: later without a reason
-    `bounded_context!` (line 954): a command put off says why: `because HotAggregate`
+    `bounded_context!` (line 71): a command put off says why: `because HotAggregate`
 
 aggregate: one state written as a state of several
-    `aggregate!` (line 228): `initial` writes `Opened`, and `Till` has no state `Opened`: its states are `Till`
+    `aggregate!` (line 17): `initial` writes `Opened`, and `Till` has no state `Opened`: its states are `Till`
 
 context: a refused context its invariant keeps
     error: the context written after `refuses` keeps `paid_orders_are_packed`: write a steady context that `paid_orders_are_packed` refuses; if none can be written, `paid_orders_are_packed` follows from the invariants of the states, or holds of every context, and says nothing of its own: delete it
@@ -698,19 +698,19 @@ command: a closure that binds a name again reads its own value
     `decide` of `RecordPayment` reads `order.quantity`, and `Open` of `Order` holds no `quantity`: it holds `buyer`, `address`, `lines` and `attempts`
 
 command: a closure that takes an element off a list names no type
-    `command!` (line 692): a closure over a list names the type of what it binds, as a `forall` does: the block writes it as code and as a formula, and the formula is told the type here. Write `lines.without(|line: Line| line.item == command.item)`
+    `command!` (line 45): a closure over a list names the type of what it binds, as a `forall` does: the block writes it as code and as a formula, and the formula is told the type here. Write `lines.without(|line: Line| line.item == command.item)`
 
 command: a closure that takes an element off a list binds two
-    `command!` (line 692): `.without` over a list takes a closure of an element: `lines.without(|line: Line| line.item == command.item)`
+    `command!` (line 45): `.without` over a list takes a closure of an element: `lines.without(|line: Line| line.item == command.item)`
 
 command: a replacement in a list without what replaces an element
-    `command!` (line 715): `.replacing` over a list takes two closures of an element: the condition an element to replace satisfies, then what replaces it, an element of the same list, as in `rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`
+    `command!` (line 68): `.replacing` over a list takes two closures of an element: the condition an element to replace satisfies, then what replaces it, an element of the same list, as in `rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`
 
 command: what replaces an element of a list names no type
-    `command!` (line 715): a closure over a list names the type of what it binds, as a `forall` does: the block writes it as code and as a formula, and the formula is told the type here. Write `rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`
+    `command!` (line 68): a closure over a list names the type of what it binds, as a `forall` does: the block writes it as code and as a formula, and the formula is told the type here. Write `rack.tools.replacing(|held: Tool| held.id == command.tool, |held: Tool| Tool { id: held.id, rate: command.rate })`
 
 command: the first element of a list without what it gives where none is
-    `command!` (line 715): `.first` over a list takes a closure of an element, the condition the element read satisfies, then the element it gives where none does: nothing is given by default, so the decision writes it, as in `rack.tools.first(|held: Tool| held.id == command.tool, Tool { id: command.tool, rate: command.rate })`
+    `command!` (line 68): `.first` over a list takes a closure of an element, the condition the element read satisfies, then the element it gives where none does: nothing is given by default, so the decision writes it, as in `rack.tools.first(|held: Tool| held.id == command.tool, Tool { id: command.tool, rate: command.rate })`
 
 command: a field holds a value and no block (2)
     the field `shop` of the command `RecordPayment` is of type `Shop`, the bounded context of this crate: a field holds a value of `value_objects!`, never a block whole, which nothing would check; carry what is needed of it as a value (its key, as `member: MemberId`), and let the command read the aggregate where it meets it, or in a fact
@@ -866,7 +866,7 @@ scenario: reply gives what is awaited one value for each type
     `Payment` holds 1 value(s), and `reply` gives it 2: write one value for each type it holds, in order
 
 context: now carries out an internal command
-    `bounded_context!` (line 954): `now Settle` issues `Settle` in the same unit of work, and `Settle` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Settle(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal SettleNow(id) on <table>;`
+    `bounded_context!` (line 71): `now Settle` issues `Settle` in the same unit of work, and `Settle` is an external command, which an actor sends and which starts a chain of its own: put it off, `later Settle(..) { .. } because HotAggregate`, or declare a command of its own for the reaction, `internal SettleNow(id) on <table>;`
 
 context: outside sends a request of the context
     `bounded_context!` (line 196): `TellShipped` is not a request of `Shop`: `outside` sends one of `AskPayment`, `Ship`, `TellClosed`, or declare it in `requests` with a doc comment, `/// What it asks. TellShipped(OrderId), answered by nothing;`

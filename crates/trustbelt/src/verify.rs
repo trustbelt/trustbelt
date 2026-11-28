@@ -216,42 +216,164 @@ pub fn nothing_to_prove(names: &[&str]) -> String {
     }
 }
 
-/// The threads Verus proves a context with, by its size: over 80 commands 4, over 120 commands 2;
-/// a smaller one with Verus's own number, one for each core. Verus prepares and keeps, for each
-/// module it is proving at once, state that grows with the whole crate, so its memory grows with
-/// its threads times the size of the context: measured on 26 November, a context of 120 commands
-/// peaked at 6.8 GB with 4 threads and passed 8 GB with 11, one of 150 at 7.7 GB with 2 and past
-/// 8 GB with 4 (`docs/domain.md`, "How large a context can be").
-pub const THREADS_BY_SIZE: [(usize, usize); 2] = [(120, 2), (80, 4)];
+/// What Verus needs to prove a bounded context of `commands` commands, in GB: what it holds with
+/// one thread, `.0 + .1 × commands + .2 × commands²`, and with more, `MEMORY_THREADS × commands ×
+/// √(threads − 1)` more. Verus holds the whole crate in one process and sets up state for each
+/// module it proves, which grows with the crate; each thread proving a module at once adds what
+/// that module reaches, the second thread most and each after it less. Fitted on 27 November to the
+/// peaks of `trustbelt verify -p scale-domain` under a cap of 10 GB, the scale test's contexts of
+/// 30, 80 and 150 commands with 1, 2, 4 and 11 threads (1.5, 3.4 and 6.2 GB with one thread, 8.8
+/// GB with 2 at 150), rounded up (`docs/domain.md`, "How large a context can be").
+pub const MEMORY_HELD: (f64, f64, f64) = (0.5, 0.038, 0.000015);
+pub const MEMORY_THREADS: f64 = 0.017;
+
+/// What of the memory available `verify` fills at most with its estimate: the rest is room for a
+/// context of another shape than the scale test's, and for what else runs.
+pub const MEMORY_ROOM: f64 = 0.95;
 
 /// The variable that sets the threads Verus proves with, whatever the size of the contexts.
 pub const THREADS_VARIABLE: &str = "TRUSTBELT_VERIFY_THREADS";
 
-/// The threads Verus proves with, where the tool chooses them, and why: `THREADS_VARIABLE` where
-/// it holds a number above 0; else those of `THREADS_BY_SIZE` for the largest context; none
-/// otherwise, and Verus takes one for each core.
-pub fn threads_for(largest: usize, set: Option<&str>) -> Result<Option<(usize, String)>> {
+/// The memory this process may still take, in bytes, and where it was read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Memory {
+    pub bytes: u64,
+    pub from: String,
+}
+
+const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+/// The memory available to this process: what the machine has available (`MemAvailable` of
+/// `/proc/meminfo`), or less where a group of control of the process, or one above it, has a limit
+/// (`memory.max` of cgroup v2) with less free under it. `None` where neither can be read.
+pub fn memory_available() -> Option<Memory> {
+    let machine = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| {
+            text.lines().find_map(|line| {
+                let kb = line
+                    .strip_prefix("MemAvailable:")?
+                    .trim()
+                    .strip_suffix("kB")?;
+                kb.trim().parse::<u64>().ok()
+            })
+        })
+        .map(|kb| Memory {
+            bytes: kb * 1024,
+            from: format!(
+                "the {:.1} GB the machine has available",
+                (kb * 1024) as f64 / GB
+            ),
+        });
+    let group = std::fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("0::").map(str::to_string))
+        });
+    let mut limited: Option<Memory> = None;
+    if let Some(group) = group {
+        let mut path =
+            std::path::PathBuf::from("/sys/fs/cgroup").join(group.trim_start_matches('/'));
+        loop {
+            let read = |name: &str| {
+                std::fs::read_to_string(path.join(name))
+                    .ok()
+                    .and_then(|v| v.trim().parse::<u64>().ok())
+            };
+            if let (Some(max), Some(current)) = (read("memory.max"), read("memory.current")) {
+                let free = max.saturating_sub(current);
+                if limited.as_ref().is_none_or(|l| free < l.bytes) {
+                    limited = Some(Memory {
+                        bytes: free,
+                        from: format!(
+                            "the {:.1} GB free under the {:.1} GB limit of its group of control",
+                            free as f64 / GB,
+                            max as f64 / GB
+                        ),
+                    });
+                }
+            }
+            if !path.pop() || path == std::path::Path::new("/sys/fs") {
+                break;
+            }
+        }
+    }
+    match (machine, limited) {
+        (Some(machine), Some(limited)) if limited.bytes < machine.bytes => Some(limited),
+        (Some(machine), _) => Some(machine),
+        (None, limited) => limited,
+    }
+}
+
+/// What Verus needs, in GB, to prove a context of `commands` commands with `threads` threads.
+pub fn memory_needed(commands: usize, threads: usize) -> f64 {
+    let c = commands as f64;
+    let more = (threads.saturating_sub(1) as f64).sqrt();
+    MEMORY_HELD.0 + MEMORY_HELD.1 * c + MEMORY_HELD.2 * c * c + MEMORY_THREADS * c * more
+}
+
+/// The threads Verus proves with, and why: `THREADS_VARIABLE` where it holds a number above 0;
+/// else the most, up to Verus's own number (one less than the cores, `cores`), whose estimate for
+/// the largest context (`memory_needed`) fits in `MEMORY_ROOM` of the memory available; one where
+/// none fits, and the line says so. Where the memory cannot be read, `None`: Verus's own number.
+pub fn threads_for(
+    largest: usize,
+    set: Option<&str>,
+    memory: Option<&Memory>,
+    cores: usize,
+) -> Result<(Option<usize>, String)> {
     if let Some(set) = set {
         return match set.trim().parse::<usize>() {
             Ok(threads) if threads > 0 => {
-                Ok(Some((threads, format!("{THREADS_VARIABLE} sets it"))))
+                Ok((Some(threads), format!("{THREADS_VARIABLE} sets it")))
             }
             _ => bail!("{THREADS_VARIABLE} is `{set}`: write a number of threads above 0"),
         };
     }
-    Ok(THREADS_BY_SIZE
-        .iter()
-        .find(|(over, _)| largest > *over)
-        .map(|(over, threads)| {
-            (
-                *threads,
-                format!(
-                    "the largest bounded context holds {largest} commands, over {over}, and each \
-                     thread of Verus needs memory that grows with it; {THREADS_VARIABLE} sets \
-                     another number"
-                ),
-            )
-        }))
+    let most = cores.saturating_sub(1).max(1);
+    let Some(memory) = memory else {
+        return Ok((
+            None,
+            format!(
+                "the memory available cannot be read, so Verus takes its own number, one less \
+                 than the cores; {THREADS_VARIABLE} sets another"
+            ),
+        ));
+    };
+    let room = memory.bytes as f64 / GB * MEMORY_ROOM;
+    let fits = (1..=most)
+        .rev()
+        .find(|&threads| memory_needed(largest, threads) <= room);
+    let threads = fits.unwrap_or(1);
+    let estimate = format!(
+        "a context of {largest} commands needs some {:.1} GB with one thread, {:.1} GB with two",
+        memory_needed(largest, 1),
+        memory_needed(largest, 2)
+    );
+    let why = match fits {
+        Some(threads) if threads == most => format!(
+            "{estimate}; {threads} threads ({:.1} GB), one for each core but one, fit in {}; \
+             {THREADS_VARIABLE} sets another number",
+            memory_needed(largest, threads),
+            memory.from
+        ),
+        Some(threads) => format!(
+            "{estimate}; {threads} threads ({:.1} GB) are the most that fit in {:.0}% of {}; \
+             {THREADS_VARIABLE} sets another number",
+            memory_needed(largest, threads),
+            MEMORY_ROOM * 100.0,
+            memory.from
+        ),
+        None => format!(
+            "{estimate}; not even one thread ({:.1} GB) fits in {:.0}% of {}, so Verus may run \
+             out of memory: free memory, or split the context into two that share values",
+            memory_needed(largest, 1),
+            MEMORY_ROOM * 100.0,
+            memory.from
+        ),
+    };
+    Ok((Some(threads), why))
 }
 
 /// Runs the rules before Verus, as the gate `rules` of `check` runs them and by the function it
@@ -382,9 +504,13 @@ pub fn prove(workspace: &Workspace, packages: &[String], explain: bool) -> Resul
         largest = largest.max(crate::document::commands_of(workspace, package)?);
     }
     let set = std::env::var(THREADS_VARIABLE).ok();
-    if let Some((threads, why)) = threads_for(largest, set.as_deref())? {
-        println!("verify: Verus proves with {threads} threads: {why}");
-        command.args(["--num-threads", &threads.to_string()]);
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    match threads_for(largest, set.as_deref(), memory_available().as_ref(), cores)? {
+        (Some(threads), why) => {
+            println!("verify: Verus proves with {threads} threads: {why}");
+            command.args(["--num-threads", &threads.to_string()]);
+        }
+        (None, why) => println!("verify: Verus proves with its own number of threads: {why}"),
     }
     // Verus does not open a condition that carries a message of the blocks, so with `--explain`
     // the blocks write their conditions bare (`trustbelt_dsl::EXPLAINING`).
@@ -466,20 +592,45 @@ mod tests {
         ])
     }
 
-    /// A context of more than 80 commands is proved with 4 threads, of more than 120 with 2, a
-    /// smaller one with Verus's own number, and `TRUSTBELT_VERIFY_THREADS` sets any number.
+    /// The threads are the most whose estimate fits in the memory available, up to one less than
+    /// the cores, at least one, and `TRUSTBELT_VERIFY_THREADS` sets any number.
     #[test]
-    fn a_large_context_is_proved_with_fewer_threads() -> Result<()> {
-        assert_eq!(threads_for(80, None)?, None);
-        let (threads, why) = threads_for(81, None)?.expect("a large context");
-        assert_eq!(threads, 4);
-        assert!(why.contains("holds 81 commands, over 80"), "{why}");
-        assert_eq!(threads_for(120, None)?.map(|(t, _)| t), Some(4));
-        assert_eq!(threads_for(150, None)?.map(|(t, _)| t), Some(2));
-        assert_eq!(threads_for(500, Some("8"))?.map(|(t, _)| t), Some(8));
-        assert!(threads_for(10, Some("0")).is_err());
-        assert!(threads_for(10, Some("many")).is_err());
+    fn verus_is_given_the_threads_that_fit() -> Result<()> {
+        let gb = |n: f64| Memory {
+            bytes: (n * GB) as u64,
+            from: format!("{n} GB"),
+        };
+        // Plenty: one less than the cores.
+        let (threads, why) = threads_for(30, None, Some(&gb(64.0)), 12)?;
+        assert_eq!(threads, Some(11));
+        assert!(why.contains("a context of 30 commands needs"), "{why}");
+        // Less: the most that fit, in room.
+        let (threads, _) = threads_for(150, None, Some(&gb(10.0)), 12)?;
+        let threads = threads.expect("a number");
+        assert!((1..11).contains(&threads), "{threads}");
+        assert!(memory_needed(150, threads) <= 10.0 * MEMORY_ROOM);
+        assert!(memory_needed(150, threads + 1) > 10.0 * MEMORY_ROOM);
+        // None fits: one, and the line says what to do.
+        let (threads, why) = threads_for(150, None, Some(&gb(1.0)), 12)?;
+        assert_eq!(threads, Some(1));
+        assert!(why.contains("not even one thread"), "{why}");
+        // Unknown memory: Verus's own number.
+        assert_eq!(threads_for(150, None, None, 12)?.0, None);
+        // One core: one thread.
+        assert_eq!(threads_for(10, None, Some(&gb(64.0)), 1)?.0, Some(1));
+        assert_eq!(threads_for(500, Some("8"), Some(&gb(1.0)), 12)?.0, Some(8));
+        assert!(threads_for(10, Some("0"), None, 12).is_err());
+        assert!(threads_for(10, Some("many"), None, 12).is_err());
         Ok(())
+    }
+
+    /// The memory of this machine and of this process's group of control is read.
+    #[test]
+    fn the_memory_available_is_read() {
+        if std::path::Path::new("/proc/meminfo").exists() {
+            let memory = memory_available().expect("read on Linux");
+            assert!(memory.bytes > 0, "{memory:?}");
+        }
     }
 
     #[test]

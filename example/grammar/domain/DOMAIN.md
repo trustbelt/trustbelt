@@ -141,16 +141,6 @@ How each external command is proved to keep the invariants: in one step, where i
 
 A condition above may call a formula written by hand beside the blocks, a `spec fn`; what the formula says is part of the condition. Each such formula is here, with its doc comment and as written, and so is each formula one of them calls.
 
-### `is_member`
-
-Whether `member` is a member who joined: stored among `members`, and not in the state Not joined.
-
-```rust
-pub open spec fn is_member(members: Map<MemberId, Member>, member: MemberId) -> bool {
-    members.contains_key(member) && !(members[member] is NotJoined)
-}
-```
-
 ### `belongs_and_is_paid`
 
 The invariant's condition on one booking: its member joined, and once it is collected, a payment of its price is stored under its identifier. A booking not requested meets it.
@@ -185,16 +175,6 @@ pub open spec fn spec_joined(members: Map<MemberId, Member>, command: Enrol) -> 
 }
 ```
 
-### `is_rewarded`
-
-Whether `member` is a member rewarded: stored among `members`, in the state Rewarded.
-
-```rust
-pub open spec fn is_rewarded(members: Map<MemberId, Member>, member: MemberId) -> bool {
-    members.contains_key(member) && members[member] is Rewarded
-}
-```
-
 ### `on_the_course`
 
 The invariant's condition on the safety course: each member on it is a member who joined, and once it is held, a member rewarded.
@@ -209,6 +189,26 @@ pub open spec fn on_the_course(members: Map<MemberId, Member>, course: Course) -
             |attendee: MemberId| is_rewarded(members, attendee),
         ),
     }
+}
+```
+
+### `is_member`
+
+Whether `member` is a member who joined: stored among `members`, and not in the state Not joined.
+
+```rust
+pub open spec fn is_member(members: Map<MemberId, Member>, member: MemberId) -> bool {
+    members.contains_key(member) && !(members[member] is NotJoined)
+}
+```
+
+### `is_rewarded`
+
+Whether `member` is a member rewarded: stored among `members`, in the state Rewarded.
+
+```rust
+pub open spec fn is_rewarded(members: Map<MemberId, Member>, member: MemberId) -> bool {
+    members.contains_key(member) && members[member] is Rewarded
 }
 ```
 

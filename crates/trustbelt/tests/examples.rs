@@ -695,7 +695,7 @@ enum Ends {
 /// true`) changes no count of the examples, and fails this test.
 #[test]
 fn a_meets_that_is_not_what_step_decides_on_does_not_verify() -> Result<()> {
-    let met = "    open spec fn meets(self, id: OrderId) -> Option<Order> {\n        \
+    let met = "        open spec fn meets(self, id: OrderId) -> Option<Order> {\n            \
                ::trustbelt_domain::context::held_in(self.orders, id)\n";
     let (verified, printed) = shop_as_expanded_with(&[(
         met,
@@ -727,15 +727,15 @@ fn a_meets_that_is_not_what_step_decides_on_does_not_verify() -> Result<()> {
 /// changed, and Verus is run on it directly.
 #[test]
 fn a_step_that_changes_what_no_event_says_does_not_verify() -> Result<()> {
-    let placed = "created_in::<OrderId, PlaceOrder, DomainEvent>(\n            self.orders,\n            \
-                  id,\n            command,\n        ) {\n            Some((orders, happened)) => \
+    let placed = "created_in::<OrderId, PlaceOrder, DomainEvent>(\n                self.orders,\n                \
+                  id,\n                command,\n            ) {\n                Some((orders, happened)) => \
                   Ok((Shop { orders, ..self },";
     let packed = "Shop { orders, parcels: if self.parcels.contains_key(id) { \
                   self.parcels.insert(id, Parcel::Packed) } else { self.parcels } }";
-    let applied = "create_in::<OrderId, PlaceOrder, DomainEvent>(\n            &mut \
-                   self.orders,\n            Ghost(self.port.shows().orders),\n            \
-                   id,\n            found,\n            &command,\n        );\n        match \
-                   result {\n            Ok(happened) => Ok(happened),";
+    let applied = "create_in::<OrderId, PlaceOrder, DomainEvent>(\n                &mut \
+                   self.orders,\n                Ghost(self.port.shows().orders),\n                \
+                   id,\n                found,\n                &command,\n            );\n            match \
+                   result {\n                Ok(happened) => Ok(happened),";
     let packs = "Ok(happened) => { if Self::read_parcel(&mut self.port, &self.parcels, id).is_some() \
                  { let ghost before = self.parcels@; self.parcels.put(id, Parcel::Packed); \
                  proof { ::trustbelt_domain::table::lemma_write_over(self.port.shows().parcels, \
@@ -751,14 +751,12 @@ fn a_step_that_changes_what_no_event_says_does_not_verify() -> Result<()> {
     assert_eq!(printed.matches("error: ").count(), 2, "{printed}");
     assert!(
         printed.contains("error: postcondition not satisfied")
-            && printed.contains("done.0 == match done.1")
+            && printed.contains("<Shop as ::trustbelt_domain::context::BoundedContext>::step(")
+            && printed.contains("None => self,")
             && printed.contains(" verified, 1 errors"),
         "{printed}"
     );
-    page_points_at(
-        "a step changes what no event says",
-        "done.0 == match done.1",
-    )
+    page_points_at("a step changes what no event says", "None => self")
 }
 
 /// The obligation of `docs/failures.md` broken by hand that starts with `row` quotes, where Verus

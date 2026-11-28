@@ -47,7 +47,7 @@
 //!
 //! ```sh
 //! TRUSTBELT_SCALE_COPY=<dir> TRUSTBELT_SCALE=150 cargo test -p trustbelt --test scale generate_only -- --exact --ignored
-//! cd <dir> && systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 cargo run -p trustbelt -- verify -p scale-domain
+//! cd <dir> && systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 cargo run -p trustbelt -- verify -p scale-domain
 //! ``` The tests read the repository this crate is developed in, so they are left out
 //! of the published package.
 

@@ -4,6 +4,19 @@ use super::model::{Block, ByHand, Decision, Helper, Model, Sender, SentBy, Then}
 use super::process::{Edge, Kind, processes};
 
 /// The frame's blocks of a file, in order.
+/// The blocks of every file of the grammar example, each at its file.
+fn grammar_blocks() -> Vec<Block> {
+    crate::tests::GRAMMAR_FILES
+        .iter()
+        .flat_map(|(path, text)| {
+            blocks(text).into_iter().map(|block| Block {
+                at: path.to_string(),
+                ..block
+            })
+        })
+        .collect()
+}
+
 fn blocks(text: &str) -> Vec<Block> {
     let file = syn::parse_file(text).expect("the file parses");
     file.items
@@ -317,11 +330,11 @@ fn a_row_of_several_states_is_printed_as_written() {
 /// arrow, and each arrow its example.
 #[test]
 fn a_line_of_events_of_several_states_is_printed_as_written() {
-    let text = include_str!("../../../../example/grammar/domain/src/lib.rs");
+    let text = crate::tests::grammar_text();
     assert!(text.contains(
         "Expired: Requested(booking) | Quoted(booking) | Referred(booking) | Accepted(booking) => Expired { member: booking.member },"
     ));
-    let grammar = super::model("grammar-domain", &blocks(text), &ByHand::default())
+    let grammar = super::model("grammar-domain", &grammar_blocks(), &ByHand::default())
         .expect("the grammar example is read")
         .expect("it has a bounded context");
     let expire = grammar.command("Expire").expect("Expire");
@@ -348,8 +361,7 @@ fn a_line_of_events_of_several_states_is_printed_as_written() {
 /// whole command, and apart, what an attempt drops without a trace (the grammar's `Collect`).
 #[test]
 fn what_the_frame_rejects_is_said_in_one_sentence() {
-    let text = include_str!("../../../../example/grammar/domain/src/lib.rs");
-    let grammar = super::model("grammar-domain", &blocks(text), &ByHand::default())
+    let grammar = super::model("grammar-domain", &grammar_blocks(), &ByHand::default())
         .expect("the grammar example is read")
         .expect("it has a bounded context");
     let document = written(&grammar);

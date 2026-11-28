@@ -17,12 +17,21 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use grammar_domain::{
-    Accredit, Actor, Ask, Attendees, Awaited, Bay, BayId, Booking, BookingId, Card, CardUse,
-    Course, Day, Daybook, DomainEvent, Enrol, External, Hire, HireInMemory, HirePort, HireWorking,
-    Join, Member, MemberId, Membership, Payment, Rack, RackId, Rejection, Request, Till, TillId,
-    Voucher, VoucherId,
+use grammar_domain::book::{Daybook, Voucher};
+use grammar_domain::booking::{Ask, Booking};
+use grammar_domain::context::{
+    Actor, Awaited, DomainEvent, External, Hire, HireInMemory, HirePort, HireWorking, Rejection,
+    Request,
 };
+use grammar_domain::course::{Accredit, Course, Enrol};
+use grammar_domain::member::{Join, Member};
+use grammar_domain::rack::Rack;
+use grammar_domain::till::{Payment, Till};
+use grammar_domain::values::{
+    Attendees, BayId, BookingId, Card, CardUse, Day, MemberId, Membership, RackId, TillId,
+    VoucherId,
+};
+use grammar_domain::yard::Bay;
 use proptest::prelude::Just;
 use proptest::prop_oneof;
 use proptest::strategy::{BoxedStrategy, Strategy};

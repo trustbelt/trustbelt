@@ -1599,9 +1599,7 @@ pub fn expand(command: Command) -> syn::Result<TokenStream> {
         }
     };
     let traits = crate::names::spec_traits();
-    Ok(quote! {
-        ::vstd::prelude::verus! {
-            #traits
+    let written = quote! {
             #(#docs)*
             #[derive(Clone, Copy, Debug, PartialEq, Eq, ::vstd::prelude::StructuralEq)]
             pub struct #name #fields
@@ -1708,6 +1706,24 @@ pub fn expand(command: Command) -> syn::Result<TokenStream> {
                     #gives_errors
                 }
             }
+    };
+    // The types stand where the block does; the event's functions and the frame's traits, with
+    // what Verus proves of the decision, in a module of the block's own, so that a proof by hand
+    // beside the block is proved apart from them.
+    // Everything in a module of the block's own, each name given back where the block stands:
+    // so that a proof by hand beside the block is proved apart from what Verus proves of it, and
+    // from the functions the compiler derives for its types (`crate::apart`).
+    let apart = crate::apart::whole(
+        &crate::apart::named(name, "command"),
+        &format!(
+            "What `command!` writes for `{name}`: the command, its event, kinds, errors and arrows, how its event is applied, and the frame's `Decider`."
+        ),
+        written,
+    );
+    Ok(quote! {
+        ::vstd::prelude::verus! {
+            #traits
+            #apart
         }
     })
 }

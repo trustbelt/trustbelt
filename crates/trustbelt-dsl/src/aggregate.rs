@@ -1803,9 +1803,7 @@ pub fn expand(aggregate: Aggregate) -> syn::Result<TokenStream> {
     };
 
     let traits = crate::names::spec_traits();
-    Ok(quote! {
-        ::vstd::prelude::verus! {
-            #traits
+    let written = quote! {
             #(#structs)*
 
             #container
@@ -1884,6 +1882,24 @@ pub fn expand(aggregate: Aggregate) -> syn::Result<TokenStream> {
             }
 
             #process
+    };
+    // The types stand where the block does; the frame's traits, with what Verus proves of the
+    // aggregate, in a module of the block's own, so that a proof by hand beside the block is
+    // proved apart from them.
+    // Everything in a module of the block's own, each name given back where the block stands:
+    // so that a proof by hand beside the block is proved apart from what Verus proves of it, and
+    // from the functions the compiler derives for its types (`crate::apart`).
+    let apart = crate::apart::whole(
+        &crate::apart::named(name, "aggregate"),
+        &format!(
+            "What `aggregate!` writes for `{name}`: its states, its event and invariants, the frame's `Aggregate`, and `Process` and `Step` where it is a process."
+        ),
+        written,
+    );
+    Ok(quote! {
+        ::vstd::prelude::verus! {
+            #traits
+            #apart
         }
     })
 }

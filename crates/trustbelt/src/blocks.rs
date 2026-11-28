@@ -313,6 +313,17 @@ pub fn paired_formula(function: &ItemFn) -> Result<String, String> {
 /// procedural macro calls, so that what the rules read is what Verus is given. Or why it does not
 /// expand: the line, and the block's own message.
 pub fn expand(name: &str, input: TokenStream) -> Result<TokenStream, (usize, String)> {
+    let expanded = written(name, input)?;
+    match refused_beside(&expanded) {
+        Some(refused) => Err(refused),
+        None => Ok(expanded),
+    }
+}
+
+/// What a block becomes, with a refusal it writes beside what it becomes among its items (a
+/// context of more commands than it holds is written all the same): what the names of the crate
+/// are read in, so that `trustbelt fmt` imports them, and the compiler says the refusal alone.
+pub fn written(name: &str, input: TokenStream) -> Result<TokenStream, (usize, String)> {
     let expanded = match name {
         "value_objects" => trustbelt_dsl::expand_value_objects(input),
         "aggregate" => trustbelt_dsl::expand_aggregate(input),
@@ -321,11 +332,7 @@ pub fn expand(name: &str, input: TokenStream) -> Result<TokenStream, (usize, Str
         "scenario" => trustbelt_dsl::expand_scenario(input),
         other => return Err((0, format!("`{other}!` is not one of the frame's blocks"))),
     };
-    let expanded = expanded.map_err(|error| (error.span().start().line, error.to_string()))?;
-    match refused_beside(&expanded) {
-        Some(refused) => Err(refused),
-        None => Ok(expanded),
-    }
+    expanded.map_err(|error| (error.span().start().line, error.to_string()))
 }
 
 /// A refusal a block writes beside what it becomes, `compile_error!` among its items (a context of
@@ -469,10 +476,19 @@ struct Enum {
     plain: bool,
 }
 
-/// The items of an emitted file, the inside of `verus!` included.
+/// The items of an emitted file, the inside of `verus!` included, and the inside of each module
+/// a block writes its items in, a module written inline that reads every name of its parent
+/// (`use super::*;`), in place of the module.
 pub(crate) fn items_of(items: &[Item], out: &mut Vec<Item>) {
     for item in items {
-        if let Item::Macro(macro_) = item
+        if let Item::Mod(verus_syn::ItemMod {
+            content: Some((_, inside)),
+            ..
+        }) = item
+            && inside.iter().any(crate::erased::reads_its_parent)
+        {
+            items_of(inside, out);
+        } else if let Item::Macro(macro_) = item
             && macro_
                 .mac
                 .path

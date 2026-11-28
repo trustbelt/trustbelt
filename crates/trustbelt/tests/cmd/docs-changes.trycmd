@@ -18,11 +18,23 @@ Changed:
   other file: the forms, the shop, the proofs and the failures are pages of `trustbelt docs`.
 
 - **A bounded context holds at most 150 commands**, where 0.2.0 refused more than 100, and a
-  context past it is written all the same beside its refusal, so the compiler says the refusal
-  alone. `trustbelt verify` proves a context of more than 80 commands with 4 threads of Verus and
-  one of more than 120 with 2, since Verus's memory grows with its threads times the context;
-  `TRUSTBELT_VERIFY_THREADS` sets another number. A context of 150 commands verifies in some 10
-  minutes under 8 GB.
+  context past it is written all the same beside its refusal, and `trustbelt fmt` imports its
+  names, so the compiler says the refusal alone. `trustbelt verify` gives Verus the most threads
+  whose estimate fits in the memory there is (the limit of its group of control, else the
+  machine's), and says how many and why in one line; `TRUSTBELT_VERIFY_THREADS` sets another
+  number. Under 10 GB a context of 150 commands verifies in some 9 minutes with one thread in 6.2
+  GB, and in 6 minutes 20 seconds with two in 8.8 GB.
+- **Each block writes what it becomes in a module of its own**, beside it in your file, and gives
+  each name back where it stands, so a name is read as before: `order_aggregate`,
+  `record_payment_command`, `shop_context`, and for a context of more than 15 commands its pieces
+  `shop_proofs_1`, `shop_working_1`, ..; `value_objects!` keeps its types in place. What you write
+  by hand beside the blocks is then proved apart from them, faster. `trustbelt expand` shows the
+  modules; rustc and Verus name a type by the module it stands in (`shop_context::Shop`). A
+  module of yours named as a block's clashes with it: rename yours. A `broadcast use` at the top
+  of the file still reaches what the blocks prove (`trustbelt docs proofs list`).
+- **A context in parts is gathered from at most 120 parts**, refused at the first past it in
+  `parts` (`trustbelt docs limits parts`); each part is one expansion of rustc deeper, where it was
+  two, so a context of 64 parts or more no longer meets rustc's limit.
 - **A proof by hand begins `hide(<Context as BoundedContext>::step); broadcast use
   group_context;`**, so that it reads the arms of `step` of its own chain alone and costs the
   same in a context of any size (0.2 s at 140 commands, where reading every arm took 1.6 s, and

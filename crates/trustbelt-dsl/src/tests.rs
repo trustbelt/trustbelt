@@ -78,6 +78,88 @@ fn given_back(out: &str) -> String {
 /// prelude a block writes (`Map`, `Seq`, `map!`, `seq!`, `int`, `nat`, `StructuralEq`, and
 /// `Ghost` as a type) stands in a path (`::vstd::prelude::Seq`, `::vstd::seq::Seq`). `Ghost(..)` as a value stands bare, since
 /// `verus!` reads it by that name and writes its path itself.
+/// The files of the grammar example, each with its path in the crate: a crate of several files,
+/// as an author writes one of its size.
+pub(crate) const GRAMMAR_FILES: [(&str, &str); 17] = [
+    (
+        "src/lib.rs",
+        include_str!("../../../example/grammar/domain/src/lib.rs"),
+    ),
+    (
+        "src/values.rs",
+        include_str!("../../../example/grammar/domain/src/values.rs"),
+    ),
+    (
+        "src/member.rs",
+        include_str!("../../../example/grammar/domain/src/member.rs"),
+    ),
+    (
+        "src/booking.rs",
+        include_str!("../../../example/grammar/domain/src/booking.rs"),
+    ),
+    (
+        "src/till.rs",
+        include_str!("../../../example/grammar/domain/src/till.rs"),
+    ),
+    (
+        "src/course.rs",
+        include_str!("../../../example/grammar/domain/src/course.rs"),
+    ),
+    (
+        "src/rack.rs",
+        include_str!("../../../example/grammar/domain/src/rack.rs"),
+    ),
+    (
+        "src/book.rs",
+        include_str!("../../../example/grammar/domain/src/book.rs"),
+    ),
+    (
+        "src/yard.rs",
+        include_str!("../../../example/grammar/domain/src/yard.rs"),
+    ),
+    (
+        "src/context.rs",
+        include_str!("../../../example/grammar/domain/src/context.rs"),
+    ),
+    (
+        "src/scenarios/mod.rs",
+        include_str!("../../../example/grammar/domain/src/scenarios/mod.rs"),
+    ),
+    (
+        "src/scenarios/joining.rs",
+        include_str!("../../../example/grammar/domain/src/scenarios/joining.rs"),
+    ),
+    (
+        "src/scenarios/booking.rs",
+        include_str!("../../../example/grammar/domain/src/scenarios/booking.rs"),
+    ),
+    (
+        "src/scenarios/rack.rs",
+        include_str!("../../../example/grammar/domain/src/scenarios/rack.rs"),
+    ),
+    (
+        "src/scenarios/course.rs",
+        include_str!("../../../example/grammar/domain/src/scenarios/course.rs"),
+    ),
+    (
+        "src/scenarios/book.rs",
+        include_str!("../../../example/grammar/domain/src/scenarios/book.rs"),
+    ),
+    (
+        "src/scenarios/yard.rs",
+        include_str!("../../../example/grammar/domain/src/scenarios/yard.rs"),
+    ),
+];
+
+/// The grammar example's files joined, as text.
+pub(crate) fn grammar_text() -> String {
+    GRAMMAR_FILES
+        .iter()
+        .map(|(_, text)| *text)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[test]
 fn the_blocks_write_what_they_write_of_vstd_by_its_path() {
     use proc_macro2::TokenTree;
@@ -115,14 +197,13 @@ fn the_blocks_write_what_they_write_of_vstd_by_its_path() {
             }
         }
     }
-    for text in [
+    for text in GRAMMAR_FILES.iter().map(|(_, text)| *text).chain([
         include_str!("../../../example/shop/domain/src/lib.rs"),
-        include_str!("../../../example/grammar/domain/src/lib.rs"),
         include_str!("../../../example/lender/domain/src/value_objects.rs"),
         include_str!("../../../example/lender/domain/src/application/aggregate.rs"),
         include_str!("../../../example/lender/domain/src/application/accept_offer.rs"),
         include_str!("../../../example/lender/domain/src/scenarios.rs"),
-    ] {
+    ]) {
         let file = syn::parse_file(text).expect("the example parses");
         for item in file.items {
             let syn::Item::Macro(call) = item else {
@@ -1063,7 +1144,7 @@ fn context_refuses_more_commands_than_verify_and_says_to_split_it() {
         &refused,
         &[
             "`Shop` holds 151 commands, and a bounded context holds at most 150",
-            "a context of 150 commands needs some 7.7 GB and 10 minutes, and a larger one more than 8 GB",
+            "a context of 150 commands needs some 6.2 GB and 9 minutes with one thread, and one of 200 some 8.7 GB and 17 minutes",
             "Split it in two bounded contexts",
             "a crate of `value_objects!` both depend on",
         ],
@@ -4884,7 +4965,10 @@ fn a_part_becomes_the_macro_that_carries_it_and_the_declaring_block_calls_the_fi
     holds(
         &part,
         &[
-            "#[doc(hidden)] macro_rules! __part_orders_of_shop { ($($gathered:tt)*) => { ::trustbelt_macros::bounded_context! { $($gathered)* { #[doc = \" What the shop does with an order.\"] part orders of Shop;",
+            // With a part left to visit, the macro calls the next part's macro itself, one
+            // expansion deeper; with none, the block.
+            "#[doc(hidden)] macro_rules! __part_orders_of_shop { (@gathered [$next:path $(, $rest:path)*] $($gathered:tt)*) => { $next! { @gathered [$($rest),*] $($gathered)* { #[doc = \" What the shop does with an order.\"] part orders of Shop;",
+            "($($gathered:tt)*) => { ::trustbelt_macros::bounded_context! { $($gathered)* { #[doc = \" What the shop does with an order.\"] part orders of Shop;",
             "#[doc(hidden)] pub(crate) use __part_orders_of_shop;",
         ],
     );
@@ -4971,6 +5055,39 @@ fn a_declaring_block_with_parts_none_and_a_path_not_from_the_crate_are_refused()
             &DECLARING.replace("crate::parcel::parcels", "crate::parcel::orders"),
         ),
         &["`orders` is written twice in `parts`"],
+    );
+}
+
+/// A context is gathered from at most `MOST_PARTS` parts: one more is refused at its path in
+/// `parts`, with what to write instead, before rustc meets its limit of expansions inside the
+/// parts' macros; as many is gathered, the first part's macro called with the rest to visit.
+#[test]
+fn context_refuses_more_parts_than_rustc_gathers_and_says_to_join_them() {
+    let most = crate::bounded_context::MOST_PARTS;
+    let with = |count: usize| {
+        let paths: Vec<String> = (1..=count)
+            .map(|n| format!("crate::part{n}::piece{n}"))
+            .collect();
+        DECLARING.replace(
+            "parts: crate::order::orders, crate::parcel::parcels,",
+            &format!("parts: {},", paths.join(", ")),
+        )
+    };
+    let gathering = crate::expand_bounded_context(tokens(&with(most)))
+        .expect("as many parts as the context takes are gathered")
+        .to_string();
+    assert!(gathering.contains("__part_piece1_of_shop"), "{gathering}");
+    let refusal = refused(crate::expand_bounded_context, &with(most + 1));
+    says(
+        &refusal,
+        &[
+            &format!(
+                "`Shop` names {} parts, and a context is gathered from at most {most}",
+                most + 1
+            ),
+            "stops 128 deep",
+            "Write fewer parts: a part holds the rows of as many commands and aggregates as you put in it",
+        ],
     );
 }
 
@@ -7012,7 +7129,7 @@ fn shown(example: &str) -> Vec<String> {
 #[test]
 fn the_examples_the_messages_show_stand_in_the_examples() {
     let shop = one_spaced(include_str!("../../../example/shop/domain/src/lib.rs"));
-    let grammar = one_spaced(include_str!("../../../example/grammar/domain/src/lib.rs"));
+    let grammar = one_spaced(&grammar_text());
     // The one form the lender alone shows: an error that carries data.
     let lender = one_spaced(include_str!(
         "../../../example/lender/domain/src/loan/repay.rs"

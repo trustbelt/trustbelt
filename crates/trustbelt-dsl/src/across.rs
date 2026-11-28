@@ -1807,6 +1807,12 @@ fn every_state_waits(read: &Crate<'_>, context: &Context<'_>, found: &mut Findin
         seen.push(&aggregate.name);
         let name = &aggregate.name;
         let initial = &aggregate.initial.name;
+        // An `initial` that names no state of the aggregate is refused at its line, by the
+        // aggregate: which states wait follows from the initial one, so nothing is said of them
+        // until it names one.
+        if !aggregate.states.iter().any(|s| s.name == *initial) {
+            continue;
+        }
         // Every row of the aggregate, in the block it stands in: its states, and the key its
         // group binds where the row names what it waits for.
         let mut rows: Vec<(usize, &[StatePat], Option<&Ident>)> = Vec::new();

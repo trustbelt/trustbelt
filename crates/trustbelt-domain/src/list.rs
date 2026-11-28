@@ -3151,6 +3151,9 @@ impl<T: Copy> List<T> {
         ensures
             #[trigger] self.spec_without(holds, limit).spec_count(limit) <= self.spec_count(limit),
     {
+        // What each place adds is read of its length alone (`lemma_with_one_more`): `spec_with`,
+        // a case for each of the 32 places, is not unfolded at each of them.
+        hide(List::spec_with);
         broadcast use List::lemma_with_one_more;
 
         let kept0 = List::<T>::EMPTY;
@@ -3362,6 +3365,9 @@ impl<T: Copy> List<T> {
         ensures
             #[trigger] self.spec_without(holds, limit).spec_all(every, limit),
     {
+        // What each place keeps is read of the element it adds alone (`lemma_with_keeps_all`):
+        // `spec_with`, a case for each of the 32 places, is not unfolded at each of them.
+        hide(List::spec_with);
         broadcast use List::lemma_with_keeps_all;
 
         let kept0 = List::<T>::EMPTY;

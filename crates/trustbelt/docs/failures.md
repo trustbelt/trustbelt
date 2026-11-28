@@ -19,10 +19,10 @@ From the tool hire, `Accepted => 0,` in `steps left` where `Accepted` is not `te
 
 ```text
 error: the steps left in `Accepted` here can be 0, and `Accepted` is not `terminal`: a process is in a terminal state exactly where no step is left, so a state it goes on from has more than 0, for every value that keeps the state's invariant; write a number above 0 for `Accepted` here, or name it in `terminal`
-   --> example/grammar/domain/src/lib.rs:129:9
-    |
-129 |         Accepted => 0,
-    |         ^^^^^^^^ assertion failed
+  --> example/grammar/domain/src/booking.rs:56:9
+   |
+56 |         Accepted => 0,
+   |         ^^^^^^^^ assertion failed
 ```
 
 ## reading: Reading a failure: one can hide the next, and `--explain` opens a condition.
@@ -439,8 +439,8 @@ bounded_context rest`.
 - **Verus points at**: before Verus: the block's refusal, which the rule `unparsed` prints at the
   context's name, and the compiler there too.
 - **Verus says**: `` `Shop` holds 151 commands, and a bounded context holds at most 150 ``
-- **It means**: Verus proves a context in one process, whose memory grows some 50 MB with each
-  command: 150 commands need some 7.7 GB.
+- **It means**: Verus proves a context in one process, whose memory grows with each command and
+  each thread: 150 commands need some 6.2 GB and 9 minutes with one thread.
 - **Do**: split it in two bounded contexts, each a crate with its own commands, that share their
   values through a crate of `value_objects!`, and send each other requests answered by external
   commands.

@@ -10743,12 +10743,12 @@ aggregate! {
     /// written and as each block becomes.
     #[test]
     fn the_grammar_example_written_in_blocks_is_read_clean() -> Result<()> {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../example/grammar/domain/src/lib.rs");
-        let text = std::fs::read_to_string(&path).with_context(|| {
-            format!("this test reads the grammar example at {}", path.display())
-        })?;
-        assert_eq!(findings_in(&text), Vec::<Finding>::new());
+        let files = domain_files("grammar")?;
+        assert!(
+            files.len() > 10,
+            "the grammar example is written in several files"
+        );
+        assert_eq!(findings_in_files(&files), Vec::<Finding>::new());
         Ok(())
     }
 
@@ -10933,16 +10933,24 @@ aggregate! {
     /// its line, and a lemma no block names any more is found unused.
     #[test]
     fn a_lemma_a_block_names_for_an_argument_exists_and_is_used() -> Result<()> {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../example/grammar/domain/src/lib.rs");
-        let text = std::fs::read_to_string(path)?;
-        let named = |text: &str| -> Vec<Finding> {
-            findings_as(text, Kind::Domain)
+        let files = domain_files("grammar")?;
+        // The files with one text changed, wherever it stands.
+        let edited = |old: &str, new: &str| -> Vec<(PathBuf, String)> {
+            let mut files = files.clone();
+            let (_, text) = files
+                .iter_mut()
+                .find(|(_, text)| text.contains(old))
+                .expect("a file of the grammar example holds the text");
+            *text = text.replacen(old, new, 1);
+            files
+        };
+        let named = |files: &[(PathBuf, String)]| -> Vec<Finding> {
+            findings_in_files(files)
                 .into_iter()
                 .filter(|f| f.rule == "named")
                 .collect()
         };
-        assert!(named(&text).is_empty(), "{:#?}", named(&text));
+        assert!(named(&files).is_empty(), "{:#?}", named(&files));
         for (written, missing) in [
             (
                 "fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within {",
@@ -10953,20 +10961,16 @@ aggregate! {
                 "proved by lemma_a_rented_bay_fits_the_yard_well,\n    }",
             ),
         ] {
-            assert!(text.contains(written), "{written}");
-            let changed = text.replacen(written, missing, 1);
-            let found = named(&changed);
+            let found = named(&edited(written, missing));
             assert!(
                 found.iter().any(|f| f.message.contains("which is no `proof fn` written by hand in this crate; write it inside `verus! { .. }` beside the blocks, with the parameters its place gives")),
                 "{found:#?}"
             );
         }
-        let changed = text.replacen(
+        let found = named(&edited(
             "fn times(self, length: Metres) -> Money proved by lemma_a_rate_times_a_length_stays_within {",
             "fn times(self, length: Metres) -> Money {",
-            1,
-        );
-        let found = named(&changed);
+        ));
         assert!(
             found.iter().any(|f| f.message.contains(
                 "no block names `lemma_a_rate_times_a_length_stays_within`, and no proof a block names uses it"
@@ -12351,7 +12355,7 @@ mod known_tests {
     fn a_field_from_facts_is_refused_with_facts_none() {
         let found = changed(
             "grammar",
-            "lib.rs",
+            "context.rs",
             &[(
                 JOIN_FACT,
                 "        external Join(id) creates members, sent by Staff, facts: none,\n",
@@ -12375,7 +12379,7 @@ mod known_tests {
     fn a_fact_reads_each_field_from_facts() {
         let found = changed(
             "grammar",
-            "lib.rs",
+            "context.rs",
             &[(
                 "facts: (command.card_use == CardUse::Taken) == members.any(",
                 "facts: members.any(",
@@ -12469,7 +12473,7 @@ mod known_tests {
                 "",
             ),
         ] {
-            let found = changed("grammar", "lib.rs", &[(fact, written)], "known");
+            let found = changed("grammar", "context.rs", &[(fact, written)], "known");
             if place.is_empty() {
                 // The branch that compares with a constant is told too.
                 assert_eq!(found.len(), 2, "{written}: {found:#?}");
@@ -12510,11 +12514,11 @@ mod known_tests {
             "if command.card <= command.card {{ (command.card_use == CardUse::Taken) == {walk} }} else {{ ((command.card_use == CardUse::Taken) == {walk}) }}"
         );
         for written in [valued.as_str(), branches.as_str()] {
-            let found = changed("grammar", "lib.rs", &[(fact, written)], "known");
+            let found = changed("grammar", "context.rs", &[(fact, written)], "known");
             assert!(found.is_empty(), "{written}: {found:#?}");
         }
         let beside = format!("({fact}) && {walk}");
-        let found = changed("grammar", "lib.rs", &[(fact, &beside)], "known");
+        let found = changed("grammar", "context.rs", &[(fact, &beside)], "known");
         assert_eq!(found.len(), 1, "{found:#?}");
         assert!(
             found[0]
@@ -12632,7 +12636,7 @@ mod known_tests {
     fn a_field_from_facts_is_refused_in_an_internal_command() {
         let found = changed(
             "grammar",
-            "lib.rs",
+            "till.rs",
             &[(
                 "    Take { amount: Money } creates Payment;",
                 "    Take { amount: Money from facts } creates Payment;",
@@ -12909,17 +12913,21 @@ mod known_tests {
             }
         }
         for later in matrix::LATER {
-            let ran = met
+            let (_, ran, copy) = met
                 .iter()
                 .find(|(mistake, _, _)| mistake.name == later.row)
-                .and_then(|(_, met, _)| met.as_ref().ok())
+                .context("a row of `LATER` is a row the gate `rules` stops")?;
+            let ran = ran
+                .as_ref()
+                .ok()
                 .context("a row of `LATER` is a row the gate `rules` stops")?;
             let (file, _, _) = later.at;
-            let line = ran
-                .texts
-                .iter()
-                .find(|(edited, _)| *edited == file)
-                .and_then(|(_, text)| matrix::line_of(text, later.at));
+            // The file as the row leaves it: edited, or as the copy holds it.
+            let text = match ran.texts.iter().find(|(edited, _)| *edited == file) {
+                Some((_, text)) => Some(text.clone()),
+                None => std::fs::read_to_string(copy.join(file)).ok(),
+            };
+            let line = text.and_then(|text| matrix::line_of(&text, later.at));
             let found = ran.findings.iter().any(|f| {
                 f.rule == later.rule
                     && f.path == Path::new(file)

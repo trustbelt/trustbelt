@@ -992,7 +992,18 @@ pub fn expand(value_objects: ValueObjects) -> syn::Result<TokenStream> {
         });
     }
     let traits = crate::names::spec_traits();
-    Ok(quote! { ::vstd::prelude::verus! { #traits #out } })
+    // The types stand where the block does; their implementations, which carry what Verus
+    // proves of the values, in a module of the block's own, named after its first value.
+    let (types, impls) = crate::apart::impls_apart(out);
+    let apart = match names.first() {
+        Some(first) => crate::apart::module(
+            &crate::apart::named(first, "values"),
+            "What `value_objects!` writes for its values beside their types: their operations, as formula and as code, and the frame's traits.",
+            impls,
+        ),
+        None => impls,
+    };
+    Ok(quote! { ::vstd::prelude::verus! { #traits #types #apart } })
 }
 
 /// A list of `element`, holding at most `most`: the frame's list, and each of its operations for

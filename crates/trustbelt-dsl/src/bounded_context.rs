@@ -3516,6 +3516,32 @@ fn macro_path(path: &syn::Path, context: &Ident) -> syn::Path {
     path
 }
 
+/// The parts a context is gathered from, at most. Each part is one expansion of rustc inside the
+/// one before it (its `macro_rules!` calls the next part's), and rustc stops a chain of
+/// expansions 128 deep, where the context's own macros take a few more: measured on 27 November,
+/// a context of 127 parts was gathered and one of 128 met the limit.
+pub(crate) const MOST_PARTS: usize = 120;
+
+/// A context of more parts than `MOST_PARTS` refused at the first part past the limit in
+/// `parts`, with what to write instead, before rustc meets its limit inside the parts' macros.
+fn most_parts(declaring: &Declaring) -> syn::Result<()> {
+    let Some(past) = declaring.parts.get(MOST_PARTS) else {
+        return Ok(());
+    };
+    Err(syn::Error::new_spanned(
+        past,
+        format!(
+            "`{name}` names {count} parts, and a context is gathered from at most {MOST_PARTS}: \
+             rustc gathers each part one expansion inside the one before it, and stops 128 deep. \
+             Write fewer parts: a part holds the rows of as many commands and aggregates as you \
+             put in it, so join the parts of the aggregates of one file or module into one, as \
+             `part loans of Lender;` holds every row of the lender's loans",
+            name = declaring.name,
+            count = declaring.parts.len(),
+        ),
+    ))
+}
+
 /// The call of the next part's macro, with the paths still to visit and the blocks gathered.
 fn visit(paths: &[syn::Path], gathered: TokenStream) -> TokenStream {
     match paths.split_first() {
@@ -3766,6 +3792,7 @@ pub fn expand_written(input: TokenStream) -> syn::Result<TokenStream> {
         }
         Written::Declaring(declaring) => {
             once(declaring.parts.iter().map(part_named), "`parts`")?;
+            most_parts(&declaring)?;
             let calls: Vec<syn::Path> = declaring
                 .parts
                 .iter()
@@ -3776,9 +3803,15 @@ pub fn expand_written(input: TokenStream) -> syn::Result<TokenStream> {
         Written::Part(part) => {
             part.documented()?;
             let carrier = macro_of(&part.name, &part.of);
+            // With a part left to visit, the macro calls the next part's macro itself, and with
+            // none, the block: each part is one expansion deeper, not two, since rustc stops a
+            // chain of expansions 128 deep (`MOST_PARTS`).
             Ok(quote! {
                 #[doc(hidden)]
                 macro_rules! #carrier {
+                    (@gathered [$next:path $(, $rest:path)*] $($gathered:tt)*) => {
+                        $next! { @gathered [$($rest),*] $($gathered)* { #input } }
+                    };
                     ($($gathered:tt)*) => {
                         ::trustbelt_macros::bounded_context! { $($gathered)* { #input } }
                     };
@@ -3867,6 +3900,33 @@ fn camel(name: &Ident) -> Ident {
 }
 
 /// A name written in Rust's way for a function: `AcceptOffer` is `accept_offer`.
+/// The commands of a context whose proofs one piece holds, about: what `bounded_context!` writes
+/// in `<context>_context_<n>` (`crate::apart`). Measured on 27 November with the scale test's
+/// contexts: fewer commands a piece made each piece's module the longest, more pieces cost each
+/// the memory and the set-up a module of Verus takes, which grow with the crate.
+pub(crate) const COMMANDS_A_PIECE: usize = 10;
+
+/// How many pieces a context of `commands` commands writes its proofs in: one up to
+/// `COMMANDS_A_PIECE` commands and a half, then one more for each `COMMANDS_A_PIECE`.
+pub(crate) fn pieces_of(commands: usize) -> usize {
+    if commands <= COMMANDS_A_PIECE + COMMANDS_A_PIECE / 2 {
+        1
+    } else {
+        commands.div_ceil(COMMANDS_A_PIECE)
+    }
+}
+
+/// `items` shared out among `pieces`, in order: the item at `at` of `n` to the piece
+/// `at * pieces / n`, so that each piece takes its share of every kind.
+fn share(items: Vec<TokenStream>, pieces: usize) -> Vec<Vec<TokenStream>> {
+    let count = items.len();
+    let mut shared: Vec<Vec<TokenStream>> = vec![Vec::new(); pieces];
+    for (at, item) in items.into_iter().enumerate() {
+        shared[at * pieces / count.max(1)].push(item);
+    }
+    shared
+}
+
 fn snake(name: &Ident) -> String {
     let mut out = String::new();
     for (at, c) in name.to_string().chars().enumerate() {
@@ -5263,10 +5323,11 @@ fn waiting_not_asked(
     )
 }
 
-/// The most commands a bounded context holds: the largest context measured to verify under 8 GB
-/// (docs/domain.md, "How large a context can be"). Verus proves a crate in one process, whose
-/// memory grows some 50 MB with each command: 150 commands peaked at 7.7 GB, with the 2 threads
-/// `trustbelt verify` gives Verus for a context that large.
+/// The most commands a bounded context holds: the largest context measured to verify under 10 GB
+/// with room (docs/domain.md, "How large a context can be"). Verus proves a crate in one process,
+/// whose memory grows with each command and each thread: measured on 27 November, 150 commands
+/// peaked at 6.2 GB with one thread and 8.8 GB with two, and 200 at 8.7 GB with one, in 17
+/// minutes.
 pub(crate) const MOST_COMMANDS: usize = 150;
 
 /// A context of more commands than `MOST_COMMANDS` refused at its name, with the cure: two
@@ -5281,9 +5342,10 @@ fn most_commands(context: &BoundedContext) -> syn::Result<()> {
         context.name.span(),
         format!(
             "`{name}` holds {count} commands, and a bounded context holds at most {MOST_COMMANDS}: \
-             Verus proves a context in one process, whose memory grows some 50 MB with each \
-             command, so that a context of {MOST_COMMANDS} commands needs some 7.7 GB and 10 \
-             minutes, and a larger one more than 8 GB. Split it in two bounded contexts, each a \
+             Verus proves a context in one process, whose memory grows with each command and \
+             each thread, so that a context of {MOST_COMMANDS} commands needs some 6.2 GB and 9 \
+             minutes with one thread, and one of 200 some 8.7 GB and 17 minutes. Split it in two \
+             bounded contexts, each a \
              crate with its own commands, that share their values through a crate of \
              `value_objects!` both depend on, and where one wants something of the other, send \
              a request the other answers with an external command",
@@ -7617,23 +7679,123 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
     let working_reads = ported.reads();
     let working_writes = ported.writes();
     let over = ported.over();
-    let held = ported.in_memory();
-    let working_fns = quote! {
-        impl<R: #port> #working<R> {
-            #working_reads
+    let (held, held_impls) = ported.in_memory();
+    // What the context proves stands in modules of its own beside its types (`crate::apart`): the
+    // frame's traits for the context and the working set in one, `<context>_context`, and, in a
+    // context of more than `COMMANDS_A_PIECE` commands, the lemmas of its commands and tables and
+    // the working set's functions shared out among pieces of about that many commands each,
+    // `<context>_context_1`, `_2`, ..: Verus proves a module in one process of the solver, one
+    // function after another, and the pieces in parallel, each of comparable weight, since each
+    // takes its share of every kind of function.
+    let pieces = pieces_of(context.commands.len());
+    let step_fns = share(step_fns, pieces);
+    let reaction_fns = share(reaction_fns, pieces);
+    let applied_fns = share(applied_fns, pieces);
+    let invariants_over_tables = share(invariants_over_tables, pieces);
+    let in_one_step = share(in_one_step, pieces);
+    let chained_lemmas = share(chained_lemmas, pieces);
+    let put_off_fns = share(put_off_fns, pieces);
+    let carried_lemmas = share(carried_lemmas, pieces);
+    let working_reads = share(working_reads, pieces);
+    let working_writes = share(working_writes, pieces);
+    let fact_checks = share(fact_checks, pieces);
+    let apply_fns = share(apply_fns, pieces);
+    let react_fns = share(react_fns, pieces);
+    let meets = share(meets, pieces);
+    let readings = share(readings, pieces);
+    let piece_items: Vec<(TokenStream, TokenStream)> = (0..pieces)
+        .map(|at| {
+            let (step_fns, reaction_fns, applied_fns, invariants_over_tables) = (
+                &step_fns[at],
+                &reaction_fns[at],
+                &applied_fns[at],
+                &invariants_over_tables[at],
+            );
+            let (in_one_step, chained_lemmas, put_off_fns, carried_lemmas) = (
+                &in_one_step[at],
+                &chained_lemmas[at],
+                &put_off_fns[at],
+                &carried_lemmas[at],
+            );
+            let (working_reads, working_writes, fact_checks, apply_fns, react_fns) = (
+                &working_reads[at],
+                &working_writes[at],
+                &fact_checks[at],
+                &apply_fns[at],
+                &react_fns[at],
+            );
+            let (meets, readings) = (&meets[at], &readings[at]);
+            let lemmas = crate::apart::visible_from_parent(quote! {
+                impl #name {
+                    #(#step_fns)*
 
-            #working_writes
+                    #(#reaction_fns)*
 
-            #(#fact_checks)*
+                    #(#applied_fns)*
 
-            #(#apply_fns)*
+                    #(#invariants_over_tables)*
 
-            #(#react_fns)*
+                    #(#in_one_step)*
+
+                    #(#chained_lemmas)*
+
+                    #(#put_off_fns)*
+
+                    #(#carried_lemmas)*
+                }
+            });
+            let working_fns = crate::apart::visible_from_parent(quote! {
+                impl<R: #port> #working<R> {
+                    #(#working_reads)*
+
+                    #(#working_writes)*
+
+                    #(#fact_checks)*
+
+                    #(#apply_fns)*
+
+                    #(#react_fns)*
+                }
+            });
+            (
+                quote! {
+                    #lemmas
+
+                    #(#meets)*
+                },
+                quote! {
+                    #working_fns
+
+                    #(#readings)*
+                },
+            )
+        })
+        .collect();
+    let context_module = crate::apart::named(name, "context");
+    let context_doc = format!(
+        "What `bounded_context!` writes for `{name}`: its types, the frame's traits for the \
+         context and for its working set, and the port that holds it in memory{}.",
+        if pieces == 1 {
+            ", with the lemmas of its commands and tables and the working set's functions"
+        } else {
+            "; the lemmas of its commands and tables stand in the pieces `_proofs_` beside it, \
+             and the working set's functions in the pieces `_working_`"
         }
-    };
-    Ok(quote! {
-        ::vstd::prelude::verus! {
-            #traits
+    );
+    let own_impl = crate::apart::visible_from_parent(quote! {
+        impl #name {
+            /// Whether each field of the context holds what it holds in `other`, a table and
+            /// a list by what it holds, an aggregate alone as a value: what a scenario that
+            /// ends in `rest` asserts of the context its command ends in and the one it
+            /// states, so that each field it does not name is compared too.
+            pub open spec fn #same_fields(self, #other: Self) -> bool {
+                #(#field_by_field)&&*
+            }
+
+            #senders_alone
+        }
+    });
+    let types = quote! {
             /// Who can act in the context.
             #[derive(Clone, Copy, Debug, PartialEq, Eq, ::vstd::prelude::StructuralEq)]
             pub enum #actor { #(#actors),* }
@@ -7652,7 +7814,6 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
             #[derive(Debug, PartialEq, Eq)]
             pub enum #domain_event { #(#happened_variants),* }
 
-            #(#happens)*
 
             /// What the context asks of the outside.
             #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -7677,6 +7838,31 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
 
             #awaited_enum
 
+            #(#docs)*
+            pub struct #name { #(#context_fields),* }
+
+            #(#invariants)*
+
+            #invariant_enum
+
+            /// The arm of `step` of each command, of `reaction` of each aggregate and of `applied`
+            /// of each table, each read where its command or its event is the one: what a proof
+            /// the block writes uses (`broadcast use`) with `step` hidden, the lemma of each part
+            /// of a scenario's ending among them, so that what one command does costs nothing
+            /// where another is carried out, and a proof does not grow with the context.
+            pub broadcast group #group {
+                #(#name::#arm_lemmas,)*
+                #(#name::#reaction_lemmas,)*
+                #(#name::#applied_lemmas),*
+            }
+
+            #port_trait
+
+            #working_struct
+            #held
+    };
+    let context_items = quote! {
+            #(#happens)*
             impl Actor {
                 /// Whether this actor may send the command.
                 pub open spec fn may_send(self, #the_routed: External) -> bool {
@@ -7708,24 +7894,7 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
                 }
             }
 
-            #(#docs)*
-            pub struct #name { #(#context_fields),* }
-
-            impl #name {
-                /// Whether each field of the context holds what it holds in `other`, a table and
-                /// a list by what it holds, an aggregate alone as a value: what a scenario that
-                /// ends in `rest` asserts of the context its command ends in and the one it
-                /// states, so that each field it does not name is compared too.
-                pub open spec fn #same_fields(self, #other: Self) -> bool {
-                    #(#field_by_field)&&*
-                }
-            }
-
-            #(#invariants)*
-
-            #invariant_enum
-
-            #(#meets)*
+            #own_impl
 
             impl ::trustbelt_domain::context::Commands for External {
                 type Context = #name;
@@ -7865,43 +8034,6 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
                 }
             }
 
-            /// The arm of `step` of each command, of `reaction` of each aggregate and of `applied`
-            /// of each table, each read where its command or its event is the one: what a proof
-            /// the block writes uses (`broadcast use`) with `step` hidden, the lemma of each part
-            /// of a scenario's ending among them, so that what one command does costs nothing
-            /// where another is carried out, and a proof does not grow with the context.
-            pub broadcast group #group {
-                #(#name::#arm_lemmas,)*
-                #(#name::#reaction_lemmas,)*
-                #(#name::#applied_lemmas),*
-            }
-
-            #port_trait
-
-            #working_struct
-
-            impl #name {
-                #senders_alone
-
-                #(#step_fns)*
-
-                #(#reaction_fns)*
-
-                #(#applied_fns)*
-
-                #(#invariants_over_tables)*
-
-                #(#in_one_step)*
-
-                #(#chained_lemmas)*
-
-                #(#put_off_fns)*
-
-                #(#carried_lemmas)*
-            }
-
-            #working_fns
-
             impl<R: #port> ::trustbelt_domain::work::Working for #working<R> {
                 type Context = #name;
 
@@ -7942,11 +8074,45 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
 
             }
 
-            #(#readings)*
-
             #over
 
-            #held
+            #held_impls
+    };
+    let apart = if pieces == 1 {
+        let (lemmas, working_fns) = &piece_items[0];
+        crate::apart::whole(
+            &context_module,
+            &context_doc,
+            quote! { #types #context_items #lemmas #working_fns },
+        )
+    } else {
+        let mut modules = crate::apart::whole(
+            &context_module,
+            &context_doc,
+            quote! { #types #context_items },
+        );
+        for (at, (lemmas, working_fns)) in piece_items.iter().enumerate() {
+            let proofs = crate::apart::named(name, &format!("proofs_{}", at + 1));
+            let doc = format!(
+                "Piece {} of {pieces} of the lemmas `bounded_context!` proves of `{name}`: its \
+                 share of those of each command and table.",
+                at + 1
+            );
+            modules.extend(crate::apart::module(&proofs, &doc, lemmas.clone()));
+            let working = crate::apart::named(name, &format!("working_{}", at + 1));
+            let doc = format!(
+                "Piece {} of {pieces} of the functions of the working set `bounded_context!` \
+                 writes for `{name}`: its share of those of each command and table.",
+                at + 1
+            );
+            modules.extend(crate::apart::module(&working, &doc, working_fns.clone()));
+        }
+        modules
+    };
+    Ok(quote! {
+        ::vstd::prelude::verus! {
+            #traits
+            #apart
         }
     })
 }

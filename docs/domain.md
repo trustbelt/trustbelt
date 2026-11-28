@@ -857,7 +857,7 @@ The lemma has one statement for every scenario: carrying the command out in `giv
 ending, written by the block as one value, `ended()`:
 
 ```text
-proof fn lemma_a_voucher_of_five_postings_and_a_fee()
+pub proof fn lemma_a_voucher_of_five_postings_and_a_fee()
     ensures
         carried(<scenario>::given(), Routed::External(<scenario>::command()))
             == Ok::<Carried<Hire>, Rejection>(<scenario>::ended()),
@@ -884,6 +884,38 @@ the crate, before the compiler, and says at the author's line what to write; `tr
 rules known` says it in full. A state is spelled the same in every block: `Open` where nothing of it is
 read, `Open(order)` where it is. While a block names another wrongly, the rule
 `reached` says nothing: what it would find unreached is then most often that mistake.
+
+## Where what a block writes stands
+
+Verus proves a crate a module at a time, each module in one process of the solver, the functions
+of a module one after another; before each module it prunes the crate to what that module's
+functions reach. A proof by hand reaches the whole context, and standing in one module with what a
+block proves, it made Verus prove the block's functions against the whole context too. So each
+block writes what it becomes in a module of its own, a child of the module of its file, and gives
+every name back where it stands, so that a name is read as before, from the file and from every
+other (`crate::shop::Order`, `Shop::lemma_step_pack`, `group_context`); what you write by hand
+beside the blocks is a module of Verus of its own, with nothing to move:
+
+| Block | Its module | What stands in it |
+|---|---|---|
+| `value_objects!` | `<first value>_values` (`order_id_values`) | the implementations of its values: their operations as formula and as code, and the frame's traits; the types stand where the block does |
+| `aggregate!` | `<aggregate>_aggregate` (`order_aggregate`) | everything: its states, event and invariants, `Aggregate`, and `Process` and `Step` where it is a process; `pub use order_aggregate::*;` gives each name back |
+| `command!` | `<command>_command` (`record_payment_command`) | everything: the command, its event, kinds, errors and arrows, `Decider`; given back the same way |
+| `bounded_context!` | `<context>_context` (`shop_context`) | its types, the frame's traits for the context and its working set, the port that holds it in memory; given back the same way |
+| `bounded_context!`, more than 15 commands | `<context>_proofs_<n>` and `<context>_working_<n>`, a piece of about ten commands each | the lemmas of its commands and tables, and the working set's functions, each piece a share of every kind, so that the pieces weigh alike |
+| `scenario!` | none | its lemma and the module of its name stand in its file, as before |
+
+The types the compiler derives functions for (`Clone`, `PartialEq`) move with their block: those
+functions too would be proved beside the proof by hand. A child module reads every name of its
+parent (`use super::*;`), so the text of a block means in it what it means beside the block; a
+path in the text that starts at the parent (`super::values::Money`) is written one module deeper,
+and a `broadcast use` written by hand at the top of the file, inside `verus!`, which reaches every
+function of that module, is said again in the block's module, so that it reaches what the block
+proves, as the lender's `broadcast use lemma_sum_along_one;` does. Each module costs Verus memory
+that grows with the crate ([How large a context can be](#how-large-a-context-can-be)), so a block
+writes one, and a context a piece for each ten commands, never one for each item. `trustbelt
+expand` shows each module; rustc and Verus name a type by the module it stands in
+(`shop_context::Shop`).
 
 ## Where a proof the blocks write fails
 
@@ -1342,65 +1374,85 @@ its row on every run; the second row was counted once, on an earlier shop.
 ## How large a context can be
 
 **A context holds at most 150 commands**, and `bounded_context!` refuses more at its name: Verus
-proves a crate in one process, and the memory of that process grows some 50 MB with each command,
-so that 150 commands take 7.7 GB and a larger context more than 8 GB. The refusal names the limit,
-the memory and the cure, two bounded contexts that share values ([Several bounded
-contexts](#several-bounded-contexts)); the context is written all the same beside it, so that the
-compiler says the refusal and not an error at every name of the context. The lender has 11
-commands.
+proves a crate in one process, whose memory grows with each command and with each thread of
+Verus, so that 150 commands take 6.2 GB with one thread and 8.8 GB with two, and 200 commands 8.7
+GB and 17 minutes with one. The refusal names the limit, the memory and the cure, two bounded
+contexts that share values ([Several bounded contexts](#several-bounded-contexts)); the context is
+written all the same beside it, and `trustbelt fmt` imports its names, so that the compiler says
+the refusal and not an error at every name of the context. The lender has 11 commands.
 
-Measured on 26 November by `crates/trustbelt/tests/scale.rs`, which writes a context of the
-lender's shape, ten commands and three tables a group (`TRUSTBELT_SCALE=<n> cargo test -p
-trustbelt --test scale generate_only -- --ignored` writes it into the copy that
-`TRUSTBELT_SCALE_COPY` names), and `trustbelt verify -p scale-domain` run on it under a cap of 8 GB
-(`systemd-run --user --scope -p MemoryMax=8G`), on 12 arm64 cores; the peak is that of the cap's
-group, Verus and Z3 together. `verify` gives Verus fewer threads as a context grows (below); the
-rows of 120, 140 and 150 commands ran `cargo verus` as `verify` does, with the threads shown (140
-with 4, where `verify` gives 2):
+Measured on 27 November by `crates/trustbelt/tests/scale.rs`, which writes a context of the
+lender's shape, ten commands and three tables a group, each aggregate in a file of its own with a
+part of the context, two of the three files with a proof by hand (`TRUSTBELT_SCALE=<n> cargo test
+-p trustbelt --test scale generate_only -- --ignored` writes it into the copy that
+`TRUSTBELT_SCALE_COPY` names), and `trustbelt verify -p scale-domain` run on it under a cap of 10
+GB with no swap (`systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0`), on 12 arm64
+cores shared with another run of Verus; the peak is the scope's `memory.peak`, the tool, Verus and
+Z3 together. Before is the layout of 26 November with the threads `verify` gave it then; after,
+the layout below with the threads `verify` gives now under 10 GB, and in brackets with other
+threads (`TRUSTBELT_VERIFY_THREADS`). 200 commands ran with the limit lifted in the copy:
 
-| Commands | Tables | Verus | `verify` | Threads | Peak memory |
-|---|---|---|---|---|---|
-| 10 | 3 | 481 verified | 8 s | 11 | 1.0 GB |
-| 30 | 9 | 1,317 verified | 28 s | 11 | 2.7 GB |
-| 80 | 24 | 3,407 verified | 1 min 53 s | 11 | 5.7 GB |
-| 100 | 30 | 4,243 verified | 2 min 50 s | 4 | 5.8 GB |
-| 120 | 36 | 5,079 verified | 4 min 7 s | 4 | 6.8 GB |
-| 140 | 42 | 5,915 verified | 6 min | 4 | 7.8 GB |
-| 150 | 45 | 6,333 verified | 9 min 37 s | 2 | 7.7 GB |
+| Commands | Verus | Before: threads, `verify`, peak | After: threads, `verify`, peak | After, other threads |
+|---|---|---|---|---|
+| 30 | 1,317 verified | 11, 24 s, 2.5 GB | 11, 19 s, 2.4 GB | 4: 22 s, 1.9 GB; 1: 36 s, 1.5 GB |
+| 80 | 3,407 verified | 11, 1 min 58 s, 5.7 GB | 11, 1 min 8 s, 5.7 GB | 4: 1 min 29 s, 4.7 GB; 1: 2 min 45 s, 3.4 GB |
+| 150 | 6,333 verified | 2, 10 min 13 s, 8.5 GB | 1, 9 min 19 s, 6.2 GB | 2: 6 min 20 s, 8.8 GB |
+| 200 | 8,423 verified | refused | 1, 17 min 22 s, 8.7 GB | |
+
+The seven crates this repository proves, under the same cap: 2 min 5 s and 2.1 GB before, 1 min
+2 s and 2.8 GB after, with the grammar example in files as an author of its size writes it and the
+frame's slowest lemma made short (below); each crate verifies what it did (billing 153, grammar
+1,299, lender 761, ordering 187, pair values 11, shop 258, the frame 174).
 
 What grows, and what was done, each measured on the same day:
 
-- **Verus proves a crate in one process.** It refuses to prove a part of a crate with
-  `--no-cheating` (`--verify-module` among the options it refuses), so the gate cannot run a
-  context in several processes; one process holds the whole crate.
-- **What the compiler and Verus read before any proof grows some 26 MB a command**: 0.6 GB at 10
-  commands, 2.7 GB at 100, 3.8 GB at 150. Some two thirds of what the blocks write is the
-  scenarios', and most of that the walks of their chains, one for each part of an ending.
-- **Verus sets up state for each module it proves, which grows with the whole crate, and keeps
-  it to the end.** Each part of a scenario's ending stood apart, a prover of its own, which made
-  some eight modules of Verus a command: at 100 commands 4 GB went to that setup before any query
-  ran, and the crate did not verify in 8 GB. The parts are now proved in their scenario's module,
-  and a scenario's items stand in its file's module (`a_paid_order::given()` names them as
-  before), so that a file is one module of Verus. A file of many scenarios is proved in one
-  thread, which made the tool hire's `verify` slower (1 min 50 s for the seven crates, then 2 min
-  28 s).
-- **Each thread of Verus needs memory that grows with the context.** 120 commands passed 8 GB
-  with Verus's 11 threads and peaked at 6.8 GB with 4; 150 passed 8 GB with 4 and peaked at 7.7
-  GB with 2. `trustbelt verify` gives Verus 4 threads for a context of more than 80 commands and 2
-  for one of more than 120, and says so; `TRUSTBELT_VERIFY_THREADS=<n>` sets another number,
-  where a machine has the memory.
-- **An obligation that speaks of every command was one query.** `step_keeps_steady`,
-  `waiting_is_asked_for` and `issued_commands_weigh_less` passed the solver's limit at 120
-  commands. Each obligation over every command is now proved a piece at a time, the commands of
-  one table, twelve at most, in a lemma of their own.
-- **The context's own proofs are one module of Verus**, proved one after another in one thread:
-  163 s of the 247 s at 120 commands, 288 s of the 577 s at 150. They set the time of a large
-  context.
-- **A proof by hand that reads every arm of `step` grows with the context**: the scale test's
-  proofs of a command whose event issues another at once took 0.19 s at 20 commands and 1.6 s at
-  100 (4.2 s at worst), and in the tool hire two such proofs passed the solver's limit.
-  Hidden, as [Writing a proof](proofs.md) says to write first, it reads the arms of its own chain:
-  0.07 s at 20 commands, 0.22 s at 120 and at 140.
+- **Verus proves a module at a time.** It refuses to prove a part of a crate with
+  `--no-cheating` (`--verify-module` among the options it refuses), so the gate proves a context
+  in one process. Inside it, each module of Rust (an inline `mod {}` counts) is proved by one
+  process of the solver, its functions one after another, the modules in parallel on Verus's
+  threads; before each module Verus prunes the crate to what that module's functions reach, at a
+  cost that grows faster than what is reached.
+- **A proof by hand shared its module with what the blocks beside it prove**, the frame's traits
+  and what the compiler derives for the blocks' types, and reached the whole context: each of those
+  functions was proved against the whole context. At 150 commands with 2 threads the 30 modules of
+  files with a proof by hand took 495 s of Verus's time. Each block now writes what it becomes in a
+  module of its own ([Where what a block writes stands](#where-what-a-block-writes-stands)): the
+  30 take 83 s, and the blocks' own modules under a second each.
+- **The context's own proofs were one module of Verus**, proved one after another in one thread:
+  318 s of Verus's time at 150 commands. They now stand in pieces of about ten commands, each a
+  share of every kind of function, the lemmas apart from the working set's functions
+  (`office_proofs_1`, `office_working_1`, ..): at 150, 220 s in 30 modules, the longest 19 s,
+  beside 29 s for the frame's traits of the context in `office_context`. One module for both
+  halves of a piece (15 modules, not 30) took more of the solver (284 s, 255) and more memory (8.9
+  GB, 8.8, with 4 threads).
+- **Each module costs Verus memory and time that grow with the crate.** Verus sets up state for
+  every module at the start and keeps it to the end, some 8 MB a module at 150 commands, and takes
+  some 0.75 s for each before any query: the 195 modules of the aggregates and commands at 150
+  take 146 s of 673 s of Verus's time with 4 threads, and the layout holds 0.3 GB more than before
+  with 2 threads. So a block writes one module, and a context a piece for each ten commands;
+  `#[verifier::spinoff_prover]`, a module for one function, made Verus fail on the context's
+  proofs (`hide(step)` in a function spun off) and doubled the time of the frame's slowest lemma.
+- **Each thread of Verus needs memory that grows with the context**, the second most and each
+  after it less: at 150 commands 6.2 GB with one thread and 8.8 GB with two; at 80, 3.4 GB with
+  one, 4.7 with 4 and 5.7 with 11. `trustbelt verify` estimates what the largest context needs
+  (`MEMORY_HELD`, `MEMORY_THREADS`, fitted to these runs and rounded up), reads the memory free to
+  it (under the limit of its group of control, else what the machine has available), gives Verus
+  the most threads whose estimate fits in 95% of it, and says so in one line;
+  `TRUSTBELT_VERIFY_THREADS=<n>` sets another number.
+- **The frame's slowest lemma read a case for each of 32 places at each place.**
+  `lemma_without_holds_no_more` took 17.5 s and `lemma_without_keeps_all` 4.1 s; each now hides
+  `spec_with` and reads what a place adds through the lemma of one more element: 0.3 s and 0.2 s,
+  and the frame takes 4 s of Verus's time where it took 24.
+- **What the compiler and Verus read before any proof grows with the context** (26 November):
+  some 26 MB a command, 3.8 GB at 150; some two thirds of what the blocks write is the scenarios'.
+- **An obligation that speaks of every command was one query** (26 November):
+  `step_keeps_steady`, `waiting_is_asked_for` and `issued_commands_weigh_less` passed the
+  solver's limit at 120 commands. Each obligation over every command is proved a piece at a time,
+  the commands of one table, twelve at most, in a lemma of their own.
+- **A proof by hand that reads every arm of `step` grows with the context** (26 November): the
+  scale test's proofs of a command whose event issues another at once took 0.19 s at 20 commands
+  and 1.6 s at 100 (4.2 s at worst). Hidden, as [Writing a proof](proofs.md) says to write first,
+  it reads the arms of its own chain: 0.07 s at 20 commands, 0.22 s at 120 and at 140.
 
 **By tables.** Measured earlier on 26 November, before the changes above, by the test
 `measure_tables` of the same file, which writes

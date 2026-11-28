@@ -70,9 +70,18 @@ what the page says instead, tell your person which limit the business met, and g
   the scenario's data; or the ending proved by hand, `proved by lemma_..,` (`trustbelt docs proofs
   scenario`).
 
+## parts: A context in very many parts: at most 120 parts.
+
+- **The business needs**: a context written in very many parts.
+- **The limit**: `parts` names at most 120, refused at the first past the limit: rustc gathers
+  each part one expansion inside the one before it, and stops 128 deep.
+- **Write instead**: fewer parts: a part holds the rows of as many commands and aggregates as you
+  put in it, so join the parts of the aggregates of one file or module into one.
+
 ## size: A very large context: at most 150 commands.
 
 - **The business needs**: a very large context.
-- **The limit**: at most 150 commands, refused at the context's name past that; `trustbelt verify`
-  gives Verus fewer threads over 80.
+- **The limit**: at most 150 commands, refused at the context's name past that: 150 need some
+  6.2 GB and 9 minutes with one thread of Verus, 8.8 GB and 6 minutes with two. `trustbelt verify`
+  gives Verus the threads that fit in the memory there is, and says how many.
 - **Write instead**: two contexts that share a crate of values.

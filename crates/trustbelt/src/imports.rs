@@ -72,9 +72,14 @@ struct Read {
     blocks: BTreeSet<String>,
 }
 
-/// The names the items declare, the inside of a `verus!` among them.
+/// The names the items declare, the inside of a `verus!` among them, and the names of a module
+/// written inline among them that `pub use <module>::*;` gives back, as a block gives back what
+/// it writes in a module of its own.
 fn declared_in(items: &[Item], out: &mut BTreeSet<String>) {
     for item in items {
+        if let Some(module) = given_back(item, items) {
+            declared_in(module, out);
+        }
         let name = match item {
             Item::Fn(function) => Some(function.sig.ident.to_string()),
             Item::Struct(item) => Some(item.ident.to_string()),
@@ -101,6 +106,27 @@ fn declared_in(items: &[Item], out: &mut BTreeSet<String>) {
     }
 }
 
+/// The items of the module written inline among `items` whose every name `item` gives back:
+/// `pub use <module>::*;`.
+fn given_back<'a>(item: &Item, items: &'a [Item]) -> Option<&'a [Item]> {
+    let Item::Use(used) = item else { return None };
+    if !matches!(used.vis, verus_syn::Visibility::Public(_)) || used.leading_colon.is_some() {
+        return None;
+    }
+    let verus_syn::UseTree::Path(path) = &used.tree else {
+        return None;
+    };
+    if !matches!(&*path.tree, verus_syn::UseTree::Glob(_)) {
+        return None;
+    }
+    items.iter().find_map(|other| match other {
+        Item::Mod(module) if module.ident == path.ident => {
+            module.content.as_ref().map(|(_, inside)| inside.as_slice())
+        }
+        _ => None,
+    })
+}
+
 fn inside_verus(item: &verus_syn::ItemMacro) -> Option<File> {
     verus_syn::parse2::<File>(verus_syn::rejoin_tokens(item.mac.tokens.clone())).ok()
 }
@@ -125,9 +151,10 @@ fn block_name(item: &verus_syn::ItemMacro) -> Option<String> {
     crate::blocks::is_block_name(&name).then_some(name)
 }
 
-/// What a block becomes, parsed; `None` when it does not expand or parse.
+/// What a block becomes, parsed, with a refusal it writes beside it (`blocks::written`); `None`
+/// when it does not expand or parse.
 fn expanded(name: &str, tokens: proc_macro2::TokenStream) -> Option<File> {
-    let expanded = crate::blocks::expand(name, tokens).ok()?;
+    let expanded = crate::blocks::written(name, tokens).ok()?;
     verus_syn::parse2::<File>(expanded).ok()
 }
 

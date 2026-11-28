@@ -322,7 +322,7 @@ impl Ported<'_> {
 
     /// The functions of the working set that read one table as the unit of work sees it: what it
     /// wrote, or else what the store holds, through the port.
-    pub(crate) fn reads(&self) -> TokenStream {
+    pub(crate) fn reads(&self) -> Vec<TokenStream> {
         let port = self.port;
         let fns = self.each().map(|(t, n)| {
             let (table, aggregate, read, seen) = (&t.name, &t.aggregate, &n.read, &n.seen);
@@ -378,7 +378,7 @@ impl Ported<'_> {
                 }
             }
         });
-        quote! { #(#fns)* }
+        fns.collect()
     }
 
     /// The functions of the working set that give the port what the unit of work wrote of one
@@ -387,7 +387,7 @@ impl Ported<'_> {
     /// writes, is proved once in a function that names no other table. Proved in `written`, the
     /// loops of every table weighed on each other, and a context of seventeen tables met the
     /// solver's limit there.
-    pub(crate) fn writes(&self) -> TokenStream {
+    pub(crate) fn writes(&self) -> Vec<TokenStream> {
         let (name, port) = (self.name, self.port);
         let the_port = own("port");
         let written = own("written");
@@ -465,7 +465,7 @@ impl Ported<'_> {
                 }
             }
         });
-        quote! { #(#fns)* }
+        fns.collect()
     }
 
     /// `Over` for the working set over every port of the context: made over a port with nothing
@@ -525,8 +525,9 @@ impl Ported<'_> {
     }
 
     /// The port that holds the whole context in memory, the reference store's, each method proved
-    /// against its `ensures`, and `Whole` for the working set over it.
-    pub(crate) fn in_memory(&self) -> TokenStream {
+    /// against its `ensures`, and `Whole` for the working set over it: the type, and its
+    /// implementations.
+    pub(crate) fn in_memory(&self) -> (TokenStream, TokenStream) {
         let (name, working, port, in_memory) = (self.name, self.working, self.port, self.in_memory);
         let key = Ident::new("key", Span::call_site());
         let found = own("found");
@@ -632,12 +633,13 @@ impl Ported<'_> {
              question over a whole table by walking every aggregate, each proved against its \
              `ensures`."
         );
-        quote! {
+        let held = quote! {
             #[doc = #doc]
             pub struct #in_memory {
                 #(#fields),*
             }
-
+        };
+        let implemented = quote! {
             impl #port for #in_memory {
                 open spec fn shows(&self) -> #name {
                     #name { #(#shown),* }
@@ -655,6 +657,7 @@ impl Ported<'_> {
                     #in_memory { #(#copied),* }
                 }
             }
-        }
+        };
+        (held, implemented)
     }
 }

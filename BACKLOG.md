@@ -177,20 +177,27 @@ types and its tests.
 
 Limits of what a domain can say:
 
-- **A context holds at most 150 commands, and one of 150 takes 10 minutes.** Verus proves a crate
-  in one process, and refuses to prove a part of it with `--no-cheating`, so the gate cannot
-  split a context; its memory grows some 50 MB a command, 7.7 GB at 150 with 2 threads, and
-  `bounded_context!` refuses more (`MOST_COMMANDS`; `docs/domain.md`, "How large a context can
-  be"). What remains, measured on 26 November: what the compiler and Verus read before any proof,
-  some 26 MB a command (3.8 GB at 150), two thirds of it the scenarios' walks, one for each part of
-  an ending, each link four calls of the frame; the state Verus sets up and keeps for each module,
-  which grows with the crate; and the context's own proofs, one module of Verus proved in one
-  thread (288 s of 577 s at 150). Leads: a walk of fewer calls (one lemma for a link and what is
+- **A context holds at most 150 commands, and one of 150 takes 6 to 9 minutes.** Verus proves a
+  crate in one process, and refuses to prove a part of it with `--no-cheating`, so the gate cannot
+  split a context; `bounded_context!` refuses more than 150 (`MOST_COMMANDS`; `docs/domain.md`,
+  "How large a context can be"). Since 27 November each block writes what it becomes in a module
+  of its own, the context's lemmas and working set in pieces of ten commands, and `verify` gives
+  Verus the threads that fit in the memory there is: 150 commands verify in 9 min 19 s with one
+  thread in 6.2 GB, or 6 min 20 s with two in 8.8 GB, where they took 10 min 13 s in 8.5 GB; 200
+  commands take 17 min 22 s with one thread in 8.7 GB, too little room under 10 GB to raise the
+  limit. What remains, measured that day: the state Verus sets up for each module it
+  proves, some 8 MB a module at 150 commands, set up for every module at the start and kept to
+  the end, and a fixed time for each, some 0.75 s at 150 (the 195 modules of the aggregates and
+  commands take 146 s of 673 s of CPU, with 4 threads); the scenarios' walks (125 to 145 s); and
+  what the compiler and Verus read before any proof (some 30 s and 5 GB at 150). Leads: one
+  module for the blocks of a file, which each block, seeing only its own text, cannot write
+  alone (the blocks of a file gathered as the parts of a context are); at Verus, the state of each
+  module cloned whole and kept to the end of the run, and the pruning before each module, whose
+  method lookups are quadratic (a Verus with them indexed took 362 s where the pinned one took
+  557, at 150 commands and 2 threads); a walk of fewer calls (one lemma for a link and what is
   carried out in it was tried: stated as implications, Verus met them on every link and the
   grammar example did not end in eight minutes; a form that keeps the call under its `if` is
-  open); the context's proofs in a few modules of their own, for time, at the memory of each
-  module; at Verus, the state of each module cloned whole and kept to the end of the run. The
-  first real domain has 130 to 150 commands: it fits, with little room.
+  open). The first real domain has 130 to 150 commands: it fits.
 - **A proof by hand reads every arm of `step` unless it says not to.** It costs 0.07 s at 20
   commands and 0.22 s at 140 where it begins `hide(<C as BoundedContext>::step); broadcast use
   group_context;`, and grows with the context where it does not (1.6 s, 4.2 s at worst, at 100);
@@ -405,6 +412,12 @@ The store, for whoever writes or runs one:
   order is a count of where each word stands. Enough for the words of the blocks; a reader who
   searches in other words is sent to the index.
 
+- **A context is gathered from at most 120 parts.** Each part's `macro_rules!` calls the next
+  part's, one expansion inside the other, and rustc stops 128 deep, so `bounded_context!` refuses
+  a 121st part in `parts` with what to write instead (`trustbelt docs limits parts`). A context of
+  150 commands written a part to an aggregate has some 50. A gathering that does not nest (the
+  declaring block reading its parts' text from their files, as it reads a `broadcast use` beside
+  it) would lift the limit.
 - **No `each` inside an `each`.** A row issues one thing for each element of a list its event
   carries, and the closure of an `each` gives no `each` of its own, so a list inside each element
   (the parts of each line of an order) is not walked: the block refuses it at the inner `each`.

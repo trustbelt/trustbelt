@@ -72,10 +72,27 @@ fn blocks_in(
             crate::rules::imports_of(&used.tree, &mut Vec::new(), false, &mut imports);
         }
     }
+    // The blocks' modules repeat what the file broadcasts beside them, read from its text, as
+    // the compiler's expansion reads it from the file.
+    trustbelt_dsl::reading(Some(text.to_string()));
+    let found = blocks_of(shown, text, &file, &imports, gatherings, block);
+    trustbelt_dsl::reading(None);
+    found
+}
+
+/// The blocks of a file parsed, as `blocks_in` gives them.
+fn blocks_of(
+    shown: &Path,
+    text: &str,
+    file: &File,
+    imports: &[Import],
+    gatherings: &[Gathering],
+    block: Option<&str>,
+) -> Result<Vec<Found>> {
     let mut found = Vec::new();
     for item in &file.items {
         let Item::Macro(macro_) = item else { continue };
-        let Some((name, Ok(()))) = blocks::block_call(&macro_.mac.path, &imports) else {
+        let Some((name, Ok(()))) = blocks::block_call(&macro_.mac.path, imports) else {
             continue;
         };
         let input = macro_.mac.tokens.clone();
@@ -201,13 +218,18 @@ fn part_printed(expanded: &TokenStream, text: &str, node: &verus_syn::ItemMacro)
         return raw;
     };
     let printed = format!(
-        "#[doc(hidden)]\nmacro_rules! {name} {{\n    ($($gathered:tt)*) => {{\n        \
+        "#[doc(hidden)]\nmacro_rules! {name} {{\n    \
+         (@gathered [$next:path $(, $rest:path)*] $($gathered:tt)*) => {{\n        \
+         $next! {{ @gathered [$($rest),*] $($gathered)* {{{inside}}} }}\n    }};\n    \
+         ($($gathered:tt)*) => {{\n        \
          ::trustbelt_macros::bounded_context! {{ $($gathered)* {{{inside}}} }}\n    }};\n}}\n\
          #[doc(hidden)]\npub(crate) use {name};\n"
     );
+    // The same tokens, whatever their spacing (`,*` in the text is one joint pair).
+    let bare = |text: String| text.replace(' ', "");
     let same = printed
         .parse::<TokenStream>()
-        .is_ok_and(|tokens| tokens.to_string() == expanded.to_string());
+        .is_ok_and(|tokens| bare(tokens.to_string()) == bare(expanded.to_string()));
     if same { printed } else { raw }
 }
 
@@ -456,7 +478,7 @@ mod tests {
         let printed = self::printed(&carried[0])?;
         assert!(
             printed.starts_with(
-                "#[doc(hidden)]\nmacro_rules! __part_reopens_of_desk {\n    ($($gathered:tt)*) => {"
+                "#[doc(hidden)]\nmacro_rules! __part_reopens_of_desk {\n    (@gathered [$next:path $(, $rest:path)*] $($gathered:tt)*) => {"
             ) && printed.contains("    part reopens of Desk;\n")
                 && printed.ends_with("pub(crate) use __part_reopens_of_desk;\n"),
             "{printed}"

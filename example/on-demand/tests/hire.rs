@@ -1,7 +1,9 @@
 //! The tool hire's store that loads on demand: the question of `Join` answered from the store's
 //! index of cards, and the conformance run against the reference.
 
-use grammar_domain::{Actor, Card, CardUse, External, Join, MemberId};
+use grammar_domain::context::{Actor, External};
+use grammar_domain::member::Join;
+use grammar_domain::values::{Card, CardUse, MemberId};
 use on_demand::hire::{Asked, HireModel, reference, store};
 use trustbelt_application::store::{CommandId, Unavailable};
 use trustbelt_conformance::model::Model;

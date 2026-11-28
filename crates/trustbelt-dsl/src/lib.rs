@@ -39,6 +39,8 @@
 //! crate's blocks.
 
 mod across;
+mod apart;
+pub use apart::reading;
 mod aggregate;
 mod bounded_context;
 mod command;
@@ -360,10 +362,11 @@ pub fn gathered(declaring: &TokenStream, parts: &[TokenStream]) -> TokenStream {
 /// files, read where cargo builds it from, with these, byte for byte, so that the two are one
 /// text: a file that differs, is missing or is added refuses the workspace. A test of this crate
 /// holds the list to every `.rs` file of its directory.
-pub const FILES: [(&str, &str); 29] = [
+pub const FILES: [(&str, &str); 30] = [
     ("Cargo.toml", include_str!("../Cargo.toml")),
     ("src/across.rs", include_str!("across.rs")),
     ("src/aggregate.rs", include_str!("aggregate.rs")),
+    ("src/apart.rs", include_str!("apart.rs")),
     ("src/bounded_context.rs", include_str!("bounded_context.rs")),
     ("src/command.rs", include_str!("command.rs")),
     (

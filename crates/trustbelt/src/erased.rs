@@ -75,7 +75,7 @@ pub fn everywhere(file: &File) -> Vec<(String, usize)> {
 const MODULES: [&str; 3] = ["self", "super", "crate"];
 
 /// Whether an item is `use super::*;`, which reads every name of the parent module.
-fn reads_its_parent(item: &Item) -> bool {
+pub(crate) fn reads_its_parent(item: &Item) -> bool {
     matches!(item, Item::Use(used) if used.leading_colon.is_none()
         && matches!(&used.tree, verus_syn::UseTree::Path(path) if path.ident == "super"
             && matches!(&*path.tree, verus_syn::UseTree::Glob(_))))
