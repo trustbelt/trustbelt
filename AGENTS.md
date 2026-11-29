@@ -43,6 +43,7 @@ application, and we trust them with it.
 |---|---|
 | values, aggregates, commands, invariants, policies, scenarios | yes |
 | a chain carried out in memory: a command, its event, everything its policies issue at once | yes: it is what the domain does |
+| several bounded contexts tied and joined: each tie, and the whole sound for every history | yes |
 | the check of a command's facts: the block writes it from the fact's own text and asks the store through the questions of the context's port | yes, the code against the fact; what a store answers is trusted |
 | the store and its write, replies kept, the outbox and its delivery, commands put off, the application that turns what someone sent into a command | no |
 
@@ -73,10 +74,11 @@ application, and we trust them with it.
    person decides.
 3. **The frame carries what every domain shares.** Every `requires` and `ensures`, the boundary
    of a command (a command and everything its policies issue `now` is one unit of work, and a
-   rejection anywhere rejects it all) and the heavy proofs (loops, orders of execution) are in
-   `crates/trustbelt-domain`, once. If a domain needs more than a few lines to carry an invariant
-   across a chain, the frame is missing a lemma: say so. A domain crate depends on `vstd`, the
-   frame, its macros and crates of shared values only, and the frame names no technology.
+   rejection anywhere rejects it all) and the heavy proofs (loops, orders of execution, several
+   contexts joined into one) are in `crates/trustbelt-domain`, once. If a domain needs more than
+   a few lines to carry an invariant across a chain, the frame is missing a lemma: say so. A
+   domain crate depends on `vstd`, the frame, its macros and crates of shared values only, and a
+   tie or a `joins` also on the crates of the contexts it names; the frame names no technology.
 
 What else binds a domain crate is a rule of the tool: `trustbelt docs rules` lists them, and the
 page of each shows a case it accepts and a case it rejects.
@@ -85,8 +87,9 @@ page of each shows a case it accepts and a case it rejects.
 
 - Write everything in English: code, comments, documents, commit messages.
 - **A plain build that passes proves nothing**: it erases specifications and proofs. Work is done
-  when `trustbelt check` ends with every gate passed and you have pasted its summary with the
-  `verified` counts.
+  when `trustbelt check --again` ends with every gate passed and you have pasted its summary with
+  the `verified` counts. Without `--again` a crate nothing changed in stands on the record of an
+  earlier proof under `target/`, which is trusted as `target/` is.
 - A new form of a block, or a new rule, comes with a message that names what is missing and shows
   an example, spans on the author's text, and a test that refuses it so.
 - A document says what exists and marks what is not built. Generated files are never edited by
@@ -110,8 +113,13 @@ page of each shows a case it accepts and a case it rejects.
 - `BACKLOG.md` holds everything open, in three groups by how likely a user of the framework is to
   meet the item: important (nine users in ten or more), medium (one in ten or more), low (the
   rest). Take work from the top. An item that says "the maintainers decide" waits for a person:
-  put the choice to them. In the same change, add an item for a defect you do not fix or work you
-  postpone, and delete an item that is done. A contrived case no author meets gets no item.
+  put the choice to them. A contrived case no author meets gets no item.
+- **You do not write to `BACKLOG.md`: a person does.** Never create, change or delete an item
+  there, with any tool, command, script or subagent. For a defect you do not fix or work you
+  postpone, give the item in your reply as a block of text ready to copy, written as the items
+  of the file are, and say which group it belongs to. For an item your change made done or
+  untrue, quote its first line in your reply and say to delete it, or give the block that
+  replaces it.
 - When you explain something to a person, keep it simple: short tables and one small example.
 - Never publish or yank a crate, or change its owners, unless asked.
 
@@ -119,13 +127,14 @@ page of each shows a case it accepts and a case it rejects.
 
 | Path | What it is |
 |---|---|
-| `crates/trustbelt-domain` | the frame: the blocks' traits with their proof obligations, and the command carried out as a chain in memory (`work`); only the domain is proved |
+| `crates/trustbelt-domain` | the frame: the blocks' traits with their proof obligations, the command carried out as a chain in memory (`work`), and contexts tied and joined into one (`both`, and `pair`, the pair carried out in memory); only the domain is proved |
 | `crates/trustbelt-application` | a plain crate: the skeleton of what stands around a domain, a store (`store`), the reference store in memory (`memory`), and an application (`application`: a command sent by what its sender said, the answer to a request, delivery by place) |
 | `crates/trustbelt-macros`, `crates/trustbelt-dsl` | the five blocks, parsed and expanded by `trustbelt-dsl`, which the tool shares; not proved |
 | `crates/trustbelt` | the command-line tool |
 | `crates/trustbelt-conformance` | the conformance run of a store against the reference ([docs/conformance.md](docs/conformance.md)) |
 | `example/shop` | read it first: one of everything |
 | `example/lender`, `example/pair` | a crate of several files with facts across aggregates; two bounded contexts that share values |
+| `example/hire` | the tool hire as several bounded contexts, each its own crate: four contexts, two ties and the whole, with an application that drives it in memory; `crates/trustbelt/tests/ties.rs` proves a copy of it and makes each mistake of a tie or a `joins` |
 | `example/lender/application` | a plain crate: the lender's application layer ([docs/application.md](docs/application.md)), and its controller, which drives it in memory as an adapter does, every outcome named, with the tests of the layer end to end |
 | `example/grammar` | the forms `trustbelt docs blocks` quotes that no other example writes |
 | `example/*/conformance` | plain crates: a domain's model for the conformance run, and the tests a domain crate cannot hold |
@@ -138,14 +147,16 @@ page of each shows a case it accepts and a case it rejects.
 In this repository the tool is run as `cargo run -q -p trustbelt --`, written `trustbelt` below.
 
 ```sh
-trustbelt setup               # the pinned Verus into ~/.trustbelt, checked by sha256, and the toolchain
-trustbelt check               # the six gates in order: format, the rules, Clippy, the document, the tests, Verus
-trustbelt verify [--explain]  # the rules, then Verus with --no-cheating on every proved crate, from a clean state
-trustbelt fmt                 # the imports of a domain crate, cargo fmt, and verusfmt inside `verus!`
-trustbelt expand -p <crate>   # what each block of a domain crate becomes, as plain Rust
-trustbelt document -p <crate> # the document generated from its blocks; --write writes it, --check checks it
-trustbelt new <name>          # a new domain crate that passes every gate as written
-trustbelt docs [<words>]      # the documentation, a page at a time; `find <words>` searches it
+trustbelt setup                # the pinned Verus into ~/.trustbelt, checked by sha256, and the toolchain
+trustbelt check [--again]      # the six gates in order: format, the rules, Clippy, the document, the tests, Verus
+trustbelt verify [--explain] [--again]  # the rules, then Verus with --no-cheating on each proved crate
+                               # something changed in; --again: every one, from a clean state
+trustbelt fmt                  # the imports of a domain crate, cargo fmt, and verusfmt inside `verus!`
+trustbelt expand -p <crate>    # what each block of a domain crate becomes, as plain Rust
+trustbelt document -p <crate>  # the document generated from its blocks; --write writes it, --check checks it
+trustbelt new <name>           # a new domain crate that passes every gate as written;
+                               # --tie-of <crate> --to <crate>,.. a tie; --joins <crate>,.. the contexts joined
+trustbelt docs [<words>]       # the documentation, a page at a time; `find <words>` searches it
 ```
 
 ## Working with Verus
@@ -157,8 +168,9 @@ trustbelt docs [<words>]      # the documentation, a page at a time; `find <word
   frame (`trustbelt docs rules hidden`). A proof by hand follows a template of `trustbelt docs
   proofs`.
 - `verusfmt` breaks `a matches P || b matches Q`: write `(a matches P) || (b matches Q)`.
-- `cargo verus` does not prove a crate again when it thinks nothing changed; `trustbelt verify`
-  cleans the proved crates first.
+- `trustbelt verify` proves a crate again only when its record under `target/trustbelt/proved/`
+  no longer holds what it was proved from, and cleans it first; `--again` cleans and proves every
+  proved crate. One run holds a workspace at a time; a second waits.
 - Models are weaker in Verus than in Rust. Read the
   [guide](https://verus-lang.github.io/verus/guide/) and the `vstd` source before guessing, and
   keep proofs small.
@@ -175,3 +187,5 @@ trustbelt docs [<words>]      # the documentation, a page at a time; `find <word
   - An obligation a block writes at the author's line is an assertion with its own message
     (`told.rs`). Never put a message on a clause of `ensures`: the pinned Verus then hides the
     clause from the lemmas that call it (`escapes` refuses it).
+  - A wrong locator of a joined pair (`Last`, `Here`, `There`) makes rustc crash under Verus with
+    no message, so `joins` computes each one and checks the order of its rows itself.
