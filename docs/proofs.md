@@ -643,3 +643,111 @@ up to the measure of its one aggregate. A helper of the domain's own that calls 
 (`reveal_with_fuel(helper, 2)`), in a file apart: where the `broadcast use` shares a file with the
 lemma or with the `value_objects!` it reads, Verus refuses it as `found a cyclic self-reference in
 a definition`.
+
+## crossing: Template: a crossing of a tie whose chain the block does not walk.
+
+A tie's block proves a crossing whose chain in the left is a line of at most 8 commands; any other
+is a lemma by hand named in the tie's `proofs`, `Finish proved by lemma_finishing_certifies;`. It
+takes the pair, the key and the command, requires `both.sound()` and the command's facts true, and
+ensures the frame's `faithful(both, ..)`: carried out in the pair, the command does to the left
+what it does alone, changes the contexts after it by entries alone, and keeps every invariant
+across. `T` is what follows the left in the whole, `F1: Finds<Members, T>` where the members stand
+in it, and `courses_across_members(left)` the invariants across the block writes:
+
+```rust
+/// `Finish` in the pair: <what its chain does, and why each entry is admitted>.
+pub proof fn lemma_finishing_certifies<T: Open, F1: Finds<Members, T>>(
+    both: Both<Courses, T, CoursesTie<F1>>, id: SeatId, command: Finish,
+)
+    requires both.sound(), both.truthful(&Either::Left(External::Finish(id, command))),
+    ensures faithful(both, External::Finish(id, command)),
+{
+    hide(<Courses as BoundedContext>::step);
+    broadcast use group_context;
+    let routed = Routed::<External, Internal>::External(External::Finish(id, command));
+    assert(both.step(routed_left::<Courses, T>(routed)) == step_left(both, routed));
+    lemma_handled_in::<SeatId, Finish, DomainEvent>(both.left.seats, id, command);
+    // Each command issued at once in the left, `next`, from the context `before` it follows:
+    lemma_one_command_follows::<Courses>(before, routed, next);
+    lemma_left_command_follows::<Courses, T, CoursesTie<F1>>(put_left(both, before), routed, next);
+    // The command whose event crosses, with `entry` into the members:
+    lemma_left_crosses::<Courses, T, CoursesTie<F1>>(put_left(both, before), routed, F1::internal(entry));
+    F1::part_sound(both.right); F1::entry_lifts(both.right, entry); F1::enters(both.right, entry);
+    F1::part(both.right).entered(entry);
+    lemma_issued_one::<T>(both.right, F1::internal(entry));
+    lemma_members_keeps_courses_across(after);
+    F1::kept_by_entry(both.right, F1::internal(entry), courses_across_members(after));
+}
+```
+
+| Lemma of the frame | What it gives |
+|---|---|
+| `lemma_left_command_follows` | a command of the left issued at once, carried in the pair as alone |
+| `lemma_left_crosses`, `lemma_left_crosses_all` | an event of the left with what it issues into the contexts after it |
+| `lemma_issued_one`, `lemma_issued_then` | an entry, and entries one after another, issued into `T` |
+| `F1::kept_by_entry` | what every entry of the context found keeps, an entry keeps in `T` |
+| `lemma_left_runs_calm_kept`, `lemma_chain_keeps` | a chain that stays in its context, step by step |
+
+## other: Template: a command of a context after the left, proved by hand for an invariant across.
+
+The block proves each command and entry of a context after the left with what Verus finds alone.
+Where one needs an argument, name its lemma in the tie's `proofs`, `Members::Join proved by
+lemma_joining_keeps_the_bookings;`: it takes the left as it stands, the other context, the key and
+the command, and ensures that the command, carried out whole, keeps the invariants across:
+
+```rust
+/// `Join` keeps what holds across with the bookings: <why>.
+pub proof fn lemma_joining_keeps_the_bookings(left: Bookings, right: Members, id: MemberId, command: Join)
+    requires
+        right.sound(),
+        bookings_across_members(left)(right),
+        right.truthful(&members::External::Join(id, command)),
+    ensures
+        carried(right, Routed::External(members::External::Join(id, command))) matches Ok(done)
+            ==> bookings_across_members(left)(done.context),
+{
+    hide(<Members as BoundedContext>::step);
+    broadcast use members::group_context;
+    let routed = Routed::<members::External, members::Internal>::External(members::External::Join(id, command));
+    lemma_created_in::<MemberId, Join, members::DomainEvent>(right.members, id, command);
+    lemma_quiet_command::<Members>(right, routed);
+}
+```
+
+An entry is the same, with `Routed::Internal(..)` and `right.admits(..)` in place of the fact.
+
+## theorem: Template: a theorem of the whole, written by hand and named in `theorems`.
+
+A theorem says what the ties give together, in the crate of the `joins`, named in `theorems {
+lemma_.., }`. The whole is pairs: `whole.left` is the first context, `whole.right.left` the second,
+and the last is `whole.right.right..` to its end. A whole that is sound holds every invariant of
+each context and every invariant across, so a theorem over one often needs no body; one over every
+history calls the lemma the `joins` writes, `<name>_every_history_reaches_a_sound_context`:
+
+```rust
+/// What the two ties say together of the whole.
+pub proof fn lemma_a_member_collecting_on_a_seat_is_rewarded(whole: Hire, booking: BookingId, seat: SeatId)
+    requires
+        whole.sound(),
+        whole.left.bookings.contains_key(booking),
+        whole.left.bookings[booking] is Collected,
+    ensures
+        whole.right.right.right.members[whole.left.bookings[booking]->Collected_0.member] is Rewarded,
+{
+}
+
+/// Every history that leaves a booking collected leaves its member rewarded.
+pub proof fn lemma_every_history_rewards(history: Seq<<Hire as BoundedContext>::External>, booking: BookingId)
+    requires
+        reached::<Hire>(history) matches Some(whole) && whole.left.bookings.contains_key(booking)
+            && whole.left.bookings[booking] is Collected,
+    ensures
+        reached::<Hire>(history) matches Some(whole)
+            && whole.right.right.right.members[whole.left.bookings[booking]->Collected_0.member] is Rewarded,
+{
+    hire_every_history_reaches_a_sound_context(history);
+}
+```
+
+The document of the joined crate prints each theorem with its `requires` and `ensures`, and each
+helper formula it calls with its body.

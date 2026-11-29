@@ -441,9 +441,10 @@ bounded_context rest`.
 - **Verus says**: `` `Shop` holds 151 commands, and a bounded context holds at most 150 ``
 - **It means**: Verus proves a context in one process, whose memory grows with each command and
   each thread: 150 commands need some 6.2 GB and 9 minutes with one thread.
-- **Do**: split it in two bounded contexts, each a crate with its own commands, that share their
-  values through a crate of `value_objects!`, and send each other requests answered by external
-  commands.
+- **Do**: split it in bounded contexts, each a crate with its own commands. Where a command of
+  one needs what another holds in the same unit of work, tie them and join them into one context
+  (`trustbelt docs blocks several`); where they only ask each other, let them share their values
+  through a crate of `value_objects!` and send each other requests answered by external commands.
 
 ### fan-rejected: A command of an `each` can be rejected, so the lemma's second clause fails.
 
@@ -494,6 +495,111 @@ and two obligations the frame's tests break by hand in a copy of the shop's expa
 - **Verus says**: `` postcondition not satisfied ``
 
 Either means a fault of the block, to report (`trustbelt docs failures fault`).
+
+## tie: Where Verus refuses a tie: an invariant across, an entry admitted, a fact, `refuses`.
+
+A tie's block proves each command of the left, each command and entry of the contexts after it,
+and each crossing whose chain is a line, against the invariants across (`trustbelt docs blocks
+several`); each obligation stands at the tie's text with its message. From the tie of the
+bookings to the members (`tie of Bookings to Members;`).
+
+### left: An invariant across is not kept by a command of the left.
+
+- **You wrote**: an invariant across the left and a context after it, and a command of the left
+  whose events issue nothing into it.
+- **Verus points at**: the invariant's name in the tie.
+- **Verus says**: `` the invariant across `asked_by_members` is not kept by `Ask` of `Bookings`,
+  with the contexts after it as they stand ``
+- **It means**: the command's one step may change the left so that the rule across no longer
+  holds, with the other context as it is: a booking asked by someone who never joined.
+- **Do**: give the command the fact that keeps it (`facts: tied` in its row, and the fact in the
+  tie's `facts`), or fix its decision; where it keeps it by an argument Verus does not find, write
+  a lemma by hand and name it in `proofs`, `Ask proved by lemma_..;` (`trustbelt docs proofs
+  crossing`).
+
+### crossing: An invariant across is not kept by a crossing.
+
+- **You wrote**: a command of the left whose chain issues an entry into a context after it.
+- **Verus points at**: the invariant's name in the tie.
+- **Verus says**: `` the invariant across `asked_by_members` is not kept by `Collect` of `Bookings`
+  with what it issues into the contexts after it ``
+- **It means**: the left after the chain and the other context after its entry break the rule.
+- **Do**: issue the entry that keeps it, or admit the entry only where it does; where it keeps it
+  by an argument, write the crossing by hand (`trustbelt docs proofs crossing`).
+
+### admitted: An entry is not shown admitted where the tie issues it.
+
+- **You wrote**: a row of the tie's `policies` that issues an entry the other context opens with a
+  condition after `where`.
+- **Verus points at**: the row's event.
+- **Verus says**: `` the entry `Reward` is not shown admitted where `Collect::Collected` issues it
+  ``
+- **It means**: nothing shows the condition holds there, so the entry could be issued where the
+  other context does not take it.
+- **Do**: state in an invariant across what makes it hold (every booking asked is of a member who
+  joined), or give the command the fact that says so.
+
+### other: An invariant across is not kept by a command or an entry of the other context.
+
+- **You wrote**: an invariant across, and a context after the left whose command or entry changes
+  what it reads.
+- **Verus points at**: the invariant's name in the tie.
+- **Verus says**: `` the invariant across `collected_are_rewarded` is not kept by
+  `Members::Certify`, an entry of `Members`, with `Bookings` as it stands ``
+- **It means**: the other context, alone, can break the rule across: a member rewarded taken back.
+- **Do**: state the rule in the context that owns the table it changes (a way of `may become`
+  that never leaves the state), or admit the entry only where it keeps it; where it keeps it by an
+  argument, name a lemma, `Members::Certify proved by lemma_..;` (`trustbelt docs proofs other`).
+
+### refused: The contexts after `refuses` keep the invariant across, or break a state.
+
+- **You wrote**: an invariant across with `refuses`, the left and the other context it breaks.
+- **Verus points at**: the invariant's name, or the value of a state written there.
+- **Verus says**: `` the contexts written after `refuses` keep `asked_by_members` ``, or `` the
+  `Booking::Asked` written here in the context `asked_by_members` refuses breaks the invariant of
+  its state ``
+- **It means**: the example does not break the rule, or is no context that can stand.
+- **Do**: write a steady left and a steady other context that break it together; an invariant
+  nothing breaks says nothing, and is deleted.
+
+### start: An invariant across does not hold before anything happened, or a fact of an example.
+
+- **You wrote**: an invariant across, or a fact of a command of the left that an example sends.
+- **Verus points at**: the invariant's name, or the fact.
+- **Verus says**: `` `Bookings` and `Members` before anything happened, each table empty, break
+  `asked_by_members` ``, or `` the fact of `Ask` is not true of a command `Ask` of the examples of
+  `Bookings` wherever `Members` stand as their `stands` says ``
+- **It means**: the rule across must hold of the empty contexts; an example of the left runs after
+  the other context's `stage`, so its fact must be true there.
+- **Do**: write the invariant so that empty tables keep it; make `stands` say what the fact reads,
+  or change the example's command.
+
+## open: Where Verus refuses what a context opens: an entry, `stands`.
+
+A context's `open` lets the contexts tied to it issue its entries at once, wherever the condition
+after `where` admits them, and says what holds at its `stage` and every entry keeps (`trustbelt
+docs blocks tie open`). From the members of the tool hire as several contexts.
+
+### rejected: An entry is rejected where its condition admits it.
+
+- **You wrote**: an entry with a condition after `where`.
+- **Verus points at**: the entry's name in `open`.
+- **Verus says**: `` the entry `Reward` is rejected in a context where its condition after `where`
+  admits it ``
+- **It means**: a tie issues it at once wherever it is admitted, and there its decision rejects it.
+- **Do**: admit it only in the states its arrows leave from, or name a lemma written by hand that
+  proves it, `, proved by lemma_..`.
+
+### stands: What `stands` says does not hold at the stage, or an entry does not keep it.
+
+- **You wrote**: `stage` and `stands` in `open`.
+- **Verus points at**: `stands`.
+- **Verus says**: `` what `stands` says of `Members` does not hold where `a_member_joins` ends ``,
+  or `` the entry `Reward` does not keep what `stands` says of `Members` ``
+- **It means**: the examples of the contexts tied to it start after that scenario and suppose what
+  `stands` says there, and after every entry they issued.
+- **Do**: write in `stands` what the scenario's `then` holds and every entry keeps, or name in
+  `stage` the scenario after which it holds, or admit the entry only where it keeps it.
 
 ## scenario: Where Verus refuses a `scenario!`: the context it starts from, `when:`, its ending, its walk.
 

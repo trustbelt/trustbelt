@@ -951,7 +951,7 @@ compiler's note says which block writes the trait and what in the block is missi
 | `table::Key` | `value_objects!` for each number, record and text | `same_key` is equality |
 | `context::BoundedContext` | `bounded_context!` | the commands, the domain events, requests, rejections, actors, `permitted`, `answers`, `awaited`, `asked_for`, `truthful`, `external_kind`, `initial`, `step`, `applied`, `reaction`, `weight`, `steady` and `sound` |
 | `context::Chained` | `bounded_context!` | every step keeps the bounded context steady; every step is the context before it with its one event applied, or as it was where nothing happened, and nothing else changed (`step_is_what_happened`); a command put off carries no fact; a command issued at once weighs less than the command that led to it; the policy of every event that leaves an aggregate in a state that waits sends what `asked_for` names, but a request the aggregate already waited for before a step whose command does not answer it (`waiting_is_asked_for`) |
-| `context::Sound` | `bounded_context!` | a context is sound exactly where it is steady and `keeps` each invariant of `Invariant`; the `unsound_example` of each invariant is steady and does not `keep` it, or (`NoInvariant`) every steady context is sound; the initial bounded context is sound; `command_keeps_sound`: every external command, carried out whole, leaves a sound context sound, and nothing after its own step rejects it; `example_is_carried` for each kind of external command, in a context its example's history reaches from the initial one |
+| `context::Sound` | `bounded_context!` | a context is sound exactly where it is steady and `keeps` each invariant of `Invariant`; the `unsound_example` of each invariant is steady and does not `keep` that invariant, or, where it gives none, every steady context keeps it (for `NoInvariant`, the one invariant of `invariants: none`, every steady context is sound); the initial bounded context is sound; `command_keeps_sound`: every external command, carried out whole, leaves a sound context sound, and nothing after its own step rejects it; `example_is_carried` for each kind of external command, in a context its example's history reaches from the initial one |
 | `context::Commands` | `bounded_context!`, for `External` | that the context it names has these external commands: a bound the compiler checks |
 | `context::Meets` | `bounded_context!`, for each external command, with the key of its table, or `()` on an aggregate alone | `step` rejects the command where `meets` gives no aggregate, and otherwise exactly where the decision on the aggregate it gives rejects it (`step_decides_on_what_it_meets`) |
 | `table::Happens` | `bounded_context!`, for each table | `made` equals `of` |
@@ -960,7 +960,12 @@ compiler's note says which block writes the trait and what in the block is missi
 | `decider::FieldsFromFacts` | `command!`, for a command with a field `from facts` | nothing: `sent_alike` holds two commands alike in every field but those `from facts` |
 | `decider::ChoiceOfTwo` | `value_objects!`, for a choice of two variants that carry nothing | `other` is the variant that is not the one given |
 | `work::Over` | `bounded_context!`, for the working set over every port of the context | `over` shows what the port shows, with nothing written; `written` gives a port that shows the view |
-| `work::Whole` | `bounded_context!`, for the working set over the port that holds the context in memory | `initial` holds the initial bounded context; `copied` holds what it copies |
+| `work::Held` | `bounded_context!`, for the working set over the port that holds the context in memory | `initial` holds the initial bounded context; `copied` holds what it copies |
+| `work::Whole` | `bounded_context!`, for the working set over every port, but of a context with a command whose fact a tie states (`facts: tied`); `joins`, for the joined working set | nothing: a marker that `carry` and a store's `Working` ask, so that a context whose fact a tie states is carried out only joined with its tie |
+| `work::Joinable`, `work::Completes` | `bounded_context!`, for a context that writes `open` | an entry and a command carried out as one side of a pair: `Joinable` the step of each, `Completes` the command with each field `from facts` read, those a tie states left as they came |
+| `both::Open` | `bounded_context!`, for a context that writes `open` | `entry` and `admits` what `open` says; each entry admitted is carried out whole and keeps the context sound and what `stands` says (`entered`); `stands` holds after `stage` (`staged`) |
+| `both::Tie`, `both::Joint`, `both::Link` | a tie (`tie of .. to ..;`) | the facts it states, what an event of the left issues into the contexts after it and the invariants across, as formulas; every command of the left `faithful` in the pair; every command and entry of a context after it keeps the invariants across |
+| `pair::Knit` | a tie, for the working sets of the pair | `issues`, `checks` and `completes` equal the tie's formulas |
 
 A part of a bounded context writes none of these: they are written once, for the whole context,
 where the declaring block stands. What the frame assumes of the names the blocks write and Verus
@@ -1040,7 +1045,7 @@ opens a working set over its port, checks the command's permit and facts, carrie
 of its own. The domain is consistent given that only its chains write the store's tables.
 `trustbelt-application` holds a skeleton of it, with the reference store in memory
 (`memory::Memory`, over the port that holds the whole context in memory, which the block writes and
-proves), and the conformance run compares a store with it ([Writing a store](writing-a-store.md),
+proves; it asks the working set `Whole` and `Held`), and the conformance run compares a store with it ([Writing a store](writing-a-store.md),
 [conformance.md](conformance.md)). The actor is told a `reply::Reply`, which the domain decides:
 `Rejected`, `Done`, or `Waiting` with what `waiting` names. The skeleton gives it as
 `store::Decided`, which tells three outcomes apart: rejected and why, nothing happened (the
@@ -1048,17 +1053,21 @@ command's own step decided nothing), or something happened.
 
 ## Several bounded contexts
 
-A system larger than one context is one domain crate for each bounded context. `example/pair` is
-the smallest such system: ordering and billing, and the values they share ([its
-README](../example/pair/README.md)).
+A system larger than one context is one domain crate for each bounded context, in one of two
+ways. Contexts that only ask each other share a crate of values and send each other requests:
+`example/pair`, ordering and billing ([its README](../example/pair/README.md)). Contexts where a
+command of one needs what another holds, in the same unit of work, are tied and joined into one
+context: `example/hire`, the tool hire as four contexts, two ties and the whole.
+
+### Contexts that ask each other
 
 | Between two contexts | How |
 |---|---|
 | what is shared | a crate of shared values: a domain crate of `value_objects!` alone, with the helper formulas and codes of formulas over its values (`pair-values`: a customer, an order's number, a sum of money, and `within_limit`) |
 | what one wants of the other | a request of the one (`outside AskCharge(id, customer, amount)`), answered by an external command of the other (billing's `Charge`), sent by an actor that stands for whatever delivers it (billing's `Ordering`); the answer comes back the same way (billing's `TellCharged`, ordering's `RecordCharge`) |
 | what each says of the answer | each context says it of its own requests: ordering's request names what comes back to it (`AskCharge(OrderId, CustomerId, Money), answered by RecordCharge;`), and billing's requests, which bring nothing back to billing, say `answered by nothing`; that billing's `Charge` is what carries ordering's `AskCharge` is the delivery's, and no block says it |
-| what is refused | a domain crate that depends on another holding an `aggregate!`, a `command!`, a `bounded_context!` or a `scenario!` (the rule `manifest`, at the line of the dependency): a context does not read another's aggregates, it sends a request |
-| what is not built | a delivery between them ready made: `trustbelt-application` delivers one context's outbox to an `Outside` its author writes, whose `hand` may send the other context the command ([The application layer](application.md)); and any proof about the two together: each context is proved alone, and nothing says that what one asks the other answers, or answers once |
+| what is refused | a domain crate that depends on another holding an `aggregate!`, a `command!`, a `bounded_context!` or a `scenario!` (the rule `manifest`, at the line of the dependency), but the crate of a tie on the contexts it names and the crate of a `joins` on its contexts and their ties: a context does not read another's aggregates, it sends a request |
+| what is not built | a delivery between them ready made: `trustbelt-application` delivers one context's outbox to an `Outside` its author writes, whose `hand` may send the other context the command ([The application layer](application.md)); and, between contexts that are not tied, any proof about the two together: nothing says that what one asks the other answers, or answers once |
 
 A context that depends on a crate of shared values imports its values by name, as any import of
 another crate (`trustbelt fmt` leaves it as written), and uses them as its own: in fields, keys and
@@ -1076,6 +1085,42 @@ contexts that depend on it, so each needs a doc comment whether a block of its o
 not (the rule `named`). Each crate passes every gate on its own: `trustbelt check -p
 billing-domain` reads `pair-values` and proves billing alone.
 
+### Contexts tied and joined
+
+A context of 30 to 90 commands is proved in some 20 s to a minute and a half on 12 cores, and one
+holds at most 150 ([How large a context can be](#how-large-a-context-can-be)); a domain larger
+than that is split into contexts, each a crate proved alone, and joined back into one context that
+a store drives as it drives one. The forms are the pages of `trustbelt docs blocks tie`.
+
+| Crate | What it holds |
+|---|---|
+| each context | its blocks as alone, and `open` last: the tables and questions it lets the contexts tied to it read, the entries they may issue into it at once, each with the condition after `where` that admits it, the scenario their examples start after (`stage`), and what holds there and every entry keeps (`stands`); `open: nothing,` for one that opens nothing; `facts: tied` on a command whose fact a tie states |
+| its tie | `tie of Bookings to Members;` and three things it states: `facts`, what each `facts: tied` command says of the contexts after it, a table read by key or a question they open; `policies`, what an event of the left issues `now` into them; `invariants`, each across the left and one context after it, with `refuses`; and `proofs`, lemmas by hand |
+| the whole | `Hire joins { Bookings tied by BookingsTie, Courses tied by CoursesTie, Racks untied, Members, }`, the contexts in order, and `theorems`, lemmas by hand about the whole, or `theorems: none` |
+
+**The order is the order of the ties**: a context is tied only to contexts after it, as crates
+depend one way, so the last has no tie, and two contexts that each issue into the other are one.
+The rule `tied` holds the workspace to it: each row names its context's tie, none is left out, a
+context has one tie and stands in one `joins`, and every entry is issued by a tie.
+
+**What is proved, and by whom.** Each context is proved alone, as any. A tie's block proves, with
+what Verus finds alone: every command of the left whose chain stays in it, every command and entry
+of a context after it, and a crossing whose chain in the left is a line of at most 8 commands;
+each keeps the invariants across, each entry is admitted where it is issued, and each fact it
+states is the one the left's examples meet after the other context's `stage`. Any other chain that
+crosses is a lemma by hand named in `proofs` (`trustbelt docs proofs crossing`). The frame proves,
+once, that the whole is sound for every history (`both::Both`, `Link`); a theorem says what the
+ties give together, and the document of the joined crate prints it with its statement and each
+helper formula it calls.
+
+**What an application and a store see**: one bounded context. Its working set is
+`HireWorking<BookingsInMemory, CoursesInMemory, RacksInMemory, MembersInMemory>` in memory, over a
+port of each context in the order of `joins`, with one enum for each kind of thing
+(`HireExternal`, `HireEvent`, ..); a command that crosses is one unit of work, and a fact a tie
+states is read from the other context's store. A context whose fact a tie states is never driven
+alone: its working set is not `Whole`, which `carry` and a store ask
+([Writing a store](writing-a-store.md)).
+
 ## The document generated from the blocks
 
 Each domain crate keeps a document for a reader who has never seen the code: how each aggregate
@@ -1085,7 +1130,10 @@ context, its aggregates, its invariants and how each command is proved to keep t
 formulas the blocks call, as written, and the value objects), and a file for each aggregate in
 `DOMAIN/` (`Order` is `DOMAIN/order.md`: its diagram and states, its commands, what never goes
 back, what happens when each external command is sent, and its stories). A crate of shared values
-has one file, `DOMAIN.md`, of its values and helpers.
+has one file, `DOMAIN.md`, of its values and helpers; so has a tie's crate (its facts, what
+crosses, its invariants across, its proofs by hand) and a joined crate (its contexts in order, each
+with its tie, and its theorems with their `requires` and `ensures`), each with the helper formulas
+of its crate, as written.
 
 It is generated from the blocks, read by the parser the macros use, and the helper formulas they
 call, and from nothing else; it is never an input to a proof or a rule, and it says nothing of what
@@ -1360,6 +1408,39 @@ played, undoes it, and plays it again.
 | a command that `changes` a type that is no aggregate: `Cancel { by: BuyerId } changes Payment;` | ``known: example/shop/domain/src/lib.rs:198: `Cancel` changes `Payment`, and no `aggregate!` of this crate is `Payment`: a command changes one aggregate of the crate, one of `Order` and `Parcel`; write it after `changes`, as in `Cancel { .. } changes Order;` `` |
 | the scenario's actor written without who they are: `when: Buyer sends Cancel(OrderId(7)) { by: BuyerId(1) },` | ``known: example/shop/domain/src/lib.rs:428: `Buyer` carries who it is (`Buyer(BuyerId)` in `actors`): write which one sends the command, `when: Buyer(BuyerId(1)) sends ..` `` |
 
+## What `trustbelt verify` does, and what it holds
+
+`trustbelt verify`, and the last gate of `trustbelt check`, proves each proved crate with Verus,
+`--no-cheating`, in this order:
+
+1. **The rules**, on every crate the run proves, takes from a record, or that a crate named
+   depends on, and the rules of the workspace; Verus runs once they hold. A crate whose rules
+   were not read is named on one line, `rules: not read, ..`.
+2. **The records.** A crate proved with no error has a record under `target/trustbelt/proved/`:
+   the sha256 of every file the compiler read for it and for the crates of path or git below it,
+   its manifests, `Cargo.lock`, the root manifest, cargo's configuration, the toolchain, the Verus
+   that `setup` checked, the tool's release, the flags, the count, and the records of the proved
+   crates it depends on. A crate whose record stands is not proved again and is said `N verified,
+   0 errors (proved before, nothing changed)`; any other is cleaned and proved with every crate
+   above it. A record is never written after a failure or a run cut short. `--again` proves every
+   crate from a clean state: a record is trusted as `target/` is, so a gate that must not trust the
+   machine runs it.
+3. **The jobs and threads.** Crates that do not depend on each other are proved side by side: as
+   many jobs as can run at once, up to the cores but one, and the threads shared among them, both
+   fewer until the estimate of the largest crates fits in 95% of the memory free (under the limit
+   of the group of control, else the machine's). One line says how many and why;
+   `TRUSTBELT_VERIFY_THREADS` sets the threads.
+4. **Whose result is whose.** Verus prints a crate's result without its name, so the tool stands
+   between cargo and the Verus driver (`target/trustbelt/between/`) and reads each result where
+   its crate was built; a crate is proved only with its own clean result, no error of the
+   compiler, and cargo's report that it built.
+
+One run holds a workspace at a time, by a lock on `target/trustbelt/run.lock`; a second says it
+waits. The last line counts the crates the run was asked for, the same on every run, and how many
+of them this run proved and how many stand on a record. A `.cargo/config.toml` above the
+workspace, which cargo reads for every build and no record holds, is refused with the file and
+the two ways out.
+
 ## How many lines a person writes
 
 The lines written by hand, not blank, for a typical task, counted with `git diff` against the
@@ -1375,36 +1456,49 @@ its row on every run; the second row was counted once, on an earlier shop.
 
 **A context holds at most 150 commands**, and `bounded_context!` refuses more at its name: Verus
 proves a crate in one process, whose memory grows with each command and with each thread of
-Verus, so that 150 commands take 6.2 GB with one thread and 8.8 GB with two, and 200 commands 8.7
-GB and 17 minutes with one. The refusal names the limit, the memory and the cure, two bounded
-contexts that share values ([Several bounded contexts](#several-bounded-contexts)); the context is
-written all the same beside it, and `trustbelt fmt` imports its names, so that the compiler says
-the refusal and not an error at every name of the context. The lender has 11 commands.
+Verus. The refusal names the limit, the memory and the cure, contexts tied and joined into one
+([Several bounded contexts](#several-bounded-contexts)); the context is written all the same beside
+it, and `trustbelt fmt` imports its names, so that the compiler says the refusal and not an error
+at every name of the context. The lender has 11 commands.
 
-Measured on 27 November by `crates/trustbelt/tests/scale.rs`, which writes a context of the
+Measured on 29 November by `crates/trustbelt/tests/scale.rs`, which writes a context of the
 lender's shape, ten commands and three tables a group, each aggregate in a file of its own with a
 part of the context, two of the three files with a proof by hand (`TRUSTBELT_SCALE=<n> cargo test
 -p trustbelt --test scale generate_only -- --ignored` writes it into the copy that
-`TRUSTBELT_SCALE_COPY` names), and `trustbelt verify -p scale-domain` run on it under a cap of 10
-GB with no swap (`systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0`), on 12 arm64
-cores shared with another run of Verus; the peak is the scope's `memory.peak`, the tool, Verus and
-Z3 together. Before is the layout of 26 November with the threads `verify` gave it then; after,
-the layout below with the threads `verify` gives now under 10 GB, and in brackets with other
-threads (`TRUSTBELT_VERIFY_THREADS`). 200 commands ran with the limit lifted in the copy:
+`TRUSTBELT_SCALE_COPY` names), and `trustbelt verify -p scale-domain` run on it, its build
+included and the frame on its record, under a cap of 10 GB with no swap (`systemd-run --user
+--scope -p MemoryMax=10G -p MemorySwapMax=0`), on 12 arm64 cores; the threads are those `verify`
+gives Verus there, and the peak is the scope's `memory.peak`, the tool, Verus and Z3 together:
 
-| Commands | Verus | Before: threads, `verify`, peak | After: threads, `verify`, peak | After, other threads |
+| Commands | Verus | Threads | `verify` | Peak |
 |---|---|---|---|---|
-| 30 | 1,317 verified | 11, 24 s, 2.5 GB | 11, 19 s, 2.4 GB | 4: 22 s, 1.9 GB; 1: 36 s, 1.5 GB |
-| 80 | 3,407 verified | 11, 1 min 58 s, 5.7 GB | 11, 1 min 8 s, 5.7 GB | 4: 1 min 29 s, 4.7 GB; 1: 2 min 45 s, 3.4 GB |
-| 150 | 6,333 verified | 2, 10 min 13 s, 8.5 GB | 1, 9 min 19 s, 6.2 GB | 2: 6 min 20 s, 8.8 GB |
-| 200 | 8,423 verified | refused | 1, 17 min 22 s, 8.7 GB | |
+| 30 | 1,317 verified | 11 | 18 s | 2.4 GB |
+| 80 | 3,407 verified | 11 | 1 min 10 s | 5.6 GB |
+| 120 | 5,079 verified | 11 | 2 min 5 s | 8.4 GB |
+| 150 | 6,333 verified | 4 | 4 min 37 s | 8.9 GB |
 
-The seven crates this repository proves, under the same cap: 2 min 5 s and 2.1 GB before, 1 min
-2 s and 2.8 GB after, with the grammar example in files as an author of its size writes it and the
-frame's slowest lemma made short (below); each crate verifies what it did (billing 153, grammar
-1,299, lender 761, ordering 187, pair values 11, shop 258, the frame 174).
+So a context of 30 to 90 commands is proved in some 20 s to a minute and a half, and the last
+tens of commands below the limit cost the most. 200 commands, with the limit lifted in a copy on
+27 November, took 17 min 22 s with one thread and 8.7 GB.
 
-What grows, and what was done, each measured on the same day:
+**A tied domain** (`generate_tied_only` of the same file: contexts of 30 or 32 commands written
+in parts, a hub every context states a fact of through its tie, an entry admitted where the
+invariants across say so, each context tied to its neighbour and to the hub, all joined, with a
+theorem of the whole), measured the same day under the same cap, 5 jobs of 3 threads, nothing
+killed:
+
+| Commands | Contexts | Crates | From no record | From nothing | Memory | One line changed | Nothing changed |
+|---|---|---|---|---|---|---|---|
+| 289 | 9 and a hub | 22 | 2 min 5 s | 2 min 30 s | 8.2 GB | 49 s | 11 s |
+| 1,025 | 32 and a hub | 68 | 8 min 22 s | 8 min 8 s | 8.3 GB | 3 min 2 s | 40 s |
+
+A line changed in one context proves it, its two ties and the whole again; the joined crate is
+proved alone at the end, 12 s at 289 commands and 1 min 53 s at 1,025, and the rules take 36 s of
+the run at 68 crates, which is most of a run with nothing changed. The memory is the scope's
+anonymous memory at its peak: its `memory.peak`, which counts the files cached, stood at 8.7 GB
+for 289 commands and at the limit for 1,025.
+
+What grows, and what was done, each measured on 27 November unless it says otherwise:
 
 - **Verus proves a module at a time.** It refuses to prove a part of a crate with
   `--no-cheating` (`--verify-module` among the options it refuses), so the gate proves a context

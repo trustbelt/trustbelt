@@ -54,3 +54,38 @@ and is refused with what to do where it is.
 A part of a bounded context writes only the fields it holds something in, in the order of the
 declaring block, and never `<field>: none`: where no block of the context holds anything in a
 field, the block that declares it writes `<field>: none,` once (`trustbelt docs blocks part`).
+
+## several: A domain of several bounded contexts: when to split, the order, what is proved.
+
+A context holds at most 150 commands. One of 30 to 90 is proved in some 20 s to a minute and a
+half, and past that every change costs minutes (`trustbelt docs limits size`). Write a larger
+domain as several contexts. Every context is a crate proved alone, and ties and a `joins` make
+them one context again:
+
+| Crate | What it holds |
+|---|---|
+| a context | its blocks, as alone, and `open` last: what it lets the contexts tied to it read (`tables`, `questions`) and issue into it at once (`entries`, each with the condition that admits it), the scenario their examples start after (`stage`) and what holds there and every entry keeps (`stands`) |
+| its tie | `tie of Bookings to Members;`: the facts its `facts: tied` commands state of the contexts after it, what its events issue into them `now`, and the invariants across it and one of them |
+| the whole | `Hire joins { Bookings tied by BookingsTie, Racks untied, Members, }`, in order, and `theorems`: what follows of the whole, by hand |
+
+The order is the order of the ties: a context is tied only to contexts after it, so the last has
+no tie, and two contexts that each need the other are one context. A context with a command whose
+fact a tie states is driven only joined with its tie: alone, its fact would be free.
+
+What is proved, and by whom:
+
+- each context, alone, as any context;
+- by its tie's block: every command of the left whose chain stays in it, every command and entry
+  of a context after it, and a crossing whose chain in the left is a line of at most 8 commands,
+  each keeping the invariants across and each entry admitted where it is issued;
+- by hand, named in `proofs`: any other chain that crosses (`trustbelt docs proofs crossing`);
+- by the frame, once: the whole is sound for every history, every invariant of each context and
+  every invariant across.
+
+An application, a store and the conformance run take the whole as one context: its working set
+`HireWorking<BookingsInMemory, CoursesInMemory, RacksInMemory, MembersInMemory>`, over a port of
+each context in the order of `joins` (`trustbelt docs store given`).
+
+A crate starts as `trustbelt new bookings-tie --tie-of bookings --to members`, and the whole as
+`trustbelt new hire --joins bookings,courses,racks,members`. The forms are the pages of
+`trustbelt docs blocks tie`.

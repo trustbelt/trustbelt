@@ -141,7 +141,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "billing-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pair-values",
  "trustbelt-domain",
@@ -194,6 +194,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "bookings"
+version = "0.3.0"
+dependencies = [
+ "hire-values",
+ "trustbelt-domain",
+ "trustbelt-macros",
+ "vstd",
+]
+
+[[package]]
+name = "bookings-tie"
+version = "0.3.0"
+dependencies = [
+ "bookings",
+ "hire-values",
+ "members",
+ "trustbelt-domain",
+ "trustbelt-macros",
+ "vstd",
 ]
 
 [[package]]
@@ -391,6 +413,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "courses"
+version = "0.3.0"
+dependencies = [
+ "hire-values",
+ "trustbelt-domain",
+ "trustbelt-macros",
+ "vstd",
+]
+
+[[package]]
+name = "courses-tie"
+version = "0.3.0"
+dependencies = [
+ "courses",
+ "hire-values",
+ "members",
+ "trustbelt-domain",
+ "trustbelt-macros",
+ "vstd",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -577,7 +621,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "grammar-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "trustbelt-domain",
  "trustbelt-macros",
@@ -595,6 +639,47 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "hire"
+version = "0.3.0"
+dependencies = [
+ "bookings",
+ "bookings-tie",
+ "courses",
+ "courses-tie",
+ "hire-values",
+ "members",
+ "racks",
+ "trustbelt-domain",
+ "trustbelt-macros",
+ "vstd",
+]
+
+[[package]]
+name = "hire-application"
+version = "0.3.0"
+dependencies = [
+ "bookings",
+ "courses",
+ "hire",
+ "hire-values",
+ "members",
+ "proptest",
+ "racks",
+ "trustbelt-application",
+ "trustbelt-conformance",
+ "trustbelt-domain",
+]
+
+[[package]]
+name = "hire-values"
+version = "0.3.0"
+dependencies = [
+ "trustbelt-domain",
+ "trustbelt-macros",
+ "vstd",
+]
 
 [[package]]
 name = "http"
@@ -771,7 +856,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lender-application"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "lender-domain",
  "trustbelt-application",
@@ -781,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "lender-conformance"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "lender-domain",
  "proptest",
@@ -792,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "lender-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "trustbelt-domain",
  "trustbelt-macros",
@@ -822,6 +907,16 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "members"
+version = "0.3.0"
+dependencies = [
+ "hire-values",
+ "trustbelt-domain",
+ "trustbelt-macros",
+ "vstd",
+]
 
 [[package]]
 name = "memchr"
@@ -924,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "on-demand"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "grammar-domain",
  "proptest",
@@ -949,7 +1044,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ordering-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pair-values",
  "trustbelt-domain",
@@ -975,7 +1070,7 @@ checksum = "13c45bb4a6ae1280ec0803b1ef9d3455eb50f01efbbe1447ab020f1d54fba9d8"
 
 [[package]]
 name = "pair-values"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "trustbelt-domain",
  "trustbelt-macros",
@@ -1146,6 +1241,16 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "racks"
+version = "0.3.0"
+dependencies = [
+ "hire-values",
+ "trustbelt-domain",
+ "trustbelt-macros",
+ "vstd",
+]
 
 [[package]]
 name = "rand"
@@ -1412,7 +1517,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shop-conformance"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "shop-domain",
@@ -1423,7 +1528,7 @@ dependencies = [
 
 [[package]]
 name = "shop-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "trustbelt-domain",
  "trustbelt-macros",
@@ -1743,7 +1848,7 @@ dependencies = [
 
 [[package]]
 name = "trustbelt"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1766,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "trustbelt-application"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "grammar-domain",
  "shop-domain",
@@ -1775,7 +1880,7 @@ dependencies = [
 
 [[package]]
 name = "trustbelt-conformance"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "proptest-state-machine",
@@ -1785,14 +1890,14 @@ dependencies = [
 
 [[package]]
 name = "trustbelt-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "vstd",
 ]
 
 [[package]]
 name = "trustbelt-dsl"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1801,7 +1906,7 @@ dependencies = [
 
 [[package]]
 name = "trustbelt-macros"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "trustbelt-dsl",
 ]

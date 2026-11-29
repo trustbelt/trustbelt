@@ -40,12 +40,6 @@ what the page says instead, tell your person which limit the business met, and g
 - **The limit**: none in a domain.
 - **Write instead**: a value the command carries (`Day(u32);`).
 
-## requests: A context that asks nothing outside: `requests: none` does not verify.
-
-- **The business needs**: a context that asks nothing outside.
-- **The limit**: `requests: none` does not verify.
-- **Write instead**: one request that no row sends.
-
 ## fit: A fact that the elements of a list fit one aggregate together.
 
 - **The business needs**: a fact that the elements of a list fit one aggregate together (two lines
@@ -81,7 +75,31 @@ what the page says instead, tell your person which limit the business met, and g
 ## size: A very large context: at most 150 commands.
 
 - **The business needs**: a very large context.
-- **The limit**: at most 150 commands, refused at the context's name past that: 150 need some
-  6.2 GB and 9 minutes with one thread of Verus, 8.8 GB and 6 minutes with two. `trustbelt verify`
-  gives Verus the threads that fit in the memory there is, and says how many.
-- **Write instead**: two contexts that share a crate of values.
+- **The limit**: at most 150 commands, refused at the context's name past that. Verus holds a
+  context in one process, whose memory grows with each command and each thread: 150 commands need
+  some 5.4 GB with one thread and 8.6 GB with four, which `trustbelt verify` gives it under 10 GB;
+  a context of 30 to 90 commands is proved in some 20 s to a minute and a half on 12 cores.
+- **Write instead**: several contexts, each a crate, tied and joined into one (`trustbelt docs
+  blocks several`); or, where they only ask each other, contexts that share a crate of values.
+
+## tie: What a tie and a `joins` hold: each limit, told at your line, and what to write instead.
+
+| The business needs | The limit | Write instead |
+|---|---|---|
+| more than 60 contexts as one | a `joins` joins at most 60 | merge two small contexts into one |
+| a `joins` of joins | not built | one `joins` of every context |
+| two contexts that each issue into the other | ties run one way: a context is tied only to contexts after it | one context; or one way at once and the other by a request |
+| an entry whose chain issues into a third context | an entry's chain stays in its context | issue the further command from the context that issues the entry too |
+| `attempt`, `later` or `each` into another context | a tie issues `now`, one command for each entry it names | an entry that carries the list, fanned out with `each` in its own context; an event for the case where nothing changes |
+| a fact that walks a whole table of another context | a tie reads another context's tables by key | a question that context opens, written by hand (`trustbelt docs blocks tie fact-read`) |
+| an invariant across three contexts | an invariant across reads the left and one context after it | one invariant for each pair, or the contexts merged |
+| an invariant that an entry keeps only with the left beside it | every entry of the other context keeps it alone | the rule stated so each entry keeps it (a member rewarded stays rewarded), in the context that owns the table |
+| a crossing chain of another shape | the block walks a line of at most 8 commands | the crossing by hand (`trustbelt docs proofs crossing`) |
+
+Each is refused at the word it is about, with what to write; the last two are told by Verus, at
+the invariant or the row (`trustbelt docs failures tie`).
+
+The sizes, measured on 12 cores under 10 GB with no swap: a tied domain of 289 commands, nine
+contexts and a hub, is proved from nothing in some 2 min 30 s; one of 1,025, thirty-two contexts
+and a hub, in some 8 min, 8.3 GB at most. A line changed in one context proves it, its two ties
+and the whole again: 49 s at 289 commands, 3 min at 1,025, most of it the joined crate.

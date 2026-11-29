@@ -114,7 +114,7 @@ flowchart TD
 
 | Layer | What it is | Status |
 |---|---|---|
-| Domain | a crate for each bounded context, written in the frame's blocks, and crates of shared values between them | built, proved: the frame (`crates/trustbelt-domain`), its macros (`crates/trustbelt-macros`, `crates/trustbelt-dsl`), `example/shop/domain`, `example/grammar/domain`, `example/lender` and `example/pair` (two contexts and their shared values; the delivery between them is not built) |
+| Domain | a crate for each bounded context, written in the frame's blocks, and crates of shared values between them | built, proved: the frame (`crates/trustbelt-domain`), its macros (`crates/trustbelt-macros`, `crates/trustbelt-dsl`), `example/shop/domain`, `example/grammar/domain`, `example/lender`, `example/pair` (two contexts and their shared values; the delivery between them is not built) and `example/hire` (the tool hire as four contexts, two ties and the whole, proved as one bounded context) |
 | Unit of work | a command carried out as one chain: the command and everything its policies issue at once, in memory | built, proved, in the frame: `work::carry` and the working set `bounded_context!` writes |
 | Ports | a domain reaches a store through named methods that take parameters and nothing else, which `bounded_context!` writes for each context (`ShopPort`: a read and a write for each table, a question for each walk of a whole table a fact makes, each walk of a list that reads a table and each question written by hand); an adapter writes the body of each | built; the port that holds a context in memory (`ShopInMemory`) is proved against each method's condition, a store's own port is trusted to keep them |
 | Store | the port's bodies, the one write of a command, the replies, the outbox | plain: the skeleton `store::Store` and the reference `memory::Memory` in `crates/trustbelt-application`; a store that loads on demand, over maps (`example/on-demand`); no store on a database |
@@ -237,6 +237,10 @@ The details, what each block becomes and a worked example are in [domain.md](dom
 - **The statements.** A proof ties code to its statement and nothing more. Whether the statement
   is the right rule is a person's judgement.
 - **Verus and its solver.** Neither is itself verified.
+- **A record of a proof.** `verify` proves a crate again only when something it was proved from
+  changed since its record under `target/trustbelt/proved/`; a record is trusted as `target/` is,
+  since anything that can write there can write one. `--again` proves every crate from a clean
+  state, trusting no record: a gate that must not trust the machine runs it.
 - **What Verus is not shown.** Code outside `verus!` and callers in plain Rust are not proved, and
   some `verifier::` attributes pass `--no-cheating`. [The domain page](domain.md) lists what was
   demonstrated to get through and what is to refuse it.
@@ -261,7 +265,8 @@ The details, what each block becomes and a worked example are in [domain.md](dom
   | `escapes` | no `assume` or attribute makes Verus accept what it did not prove |
   | `hidden` | Verus and the plain build compile the same code: a name imported for Verus alone stands only where the plain build erases the code |
   | `declared` | a manifest's `[package.metadata.verus]` holds `verify` alone, so Verus treats each crate as the rules do; the line `layer`, of a kind of crate that is gone, is refused with what to write now |
-  | `manifest` | a domain crate depends on `vstd`, the frame, its macros and crates of shared values alone, so no rule of the business rests on a store, an application or anything plain |
+  | `manifest` | a domain crate depends on `vstd`, the frame, its macros, crates of shared values and what its tie or `joins` names alone, so no rule of the business rests on a store, an application or anything plain |
+  | `tied` | each row of a `joins` names its context's tie, none is left out, ties run to contexts after their own, and every entry a context opens is issued by a tie, so no fact a tie states is left unchecked and no invariant across unproved |
   | `plain` | a plain crate (a store, an application, an adapter, a crate of tests) implements no trait of the frame and calls no block, so the domain is written once, in the blocks the other rules read |
   | `patches`, `provenance` | no `[patch]` or `[replace]` in the root manifest, and everything a proved crate builds on is of the workspace or from crates.io with a checksum, so no `vstd` with a lemma that proves `false` is proved with |
   | `unstated` | what the blocks write has the names the frame assumes (kinds, arrows, errors, external kinds, `meets`) |

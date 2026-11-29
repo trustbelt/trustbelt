@@ -34,7 +34,8 @@ come first, in the order of items 1 and 2.
 **What the releases hold.** 0.1.0 published the domain layer alone. 0.2.0 adds a skeleton of the
 store and of the application in plain Rust (`trustbelt-application`), and the lender goes end to
 end in memory (its application by hand, with its controller), on no store for real and with no
-blocks. Items 1 and 2, a worked example end to end on a real store and versions of stored records
+blocks. 0.3.0 makes a domain of several bounded contexts one context (ties and `joins`), and the
+tool documents itself (`trustbelt docs`) and proves only what changed. Items 1 and 2, a worked example end to end on a real store and versions of stored records
 are left for a release after it. Only the domain is proved: what stands around it rests on Rust's
 types and its tests.
 
@@ -94,9 +95,9 @@ types and its tests.
    - who sent a command and when, for an audit trail: the journal names neither, and the reply
      kept names the actor but not when. Proposed: who sent a command, with its identifier, in the
      journal.
-3. **After a release.** The six crates are released together at one version, 0.2.0
-   (`trustbelt-application` joined the five of 0.1.0), each naming the others at exactly that
-   version; how a release is rehearsed and made is in
+3. **After a release.** The six crates are released together at one version, 0.3.0 the next
+   (`trustbelt-application` joined the five of 0.1.0 in 0.2.0), each naming the others at exactly
+   that version; how a release is rehearsed and made is in
    [docs/release.md](docs/release.md). Left: `trustbelt` 0.0.1 and `trustbelt-domain` 0.0.0 are
    still there as placeholders that say no licence is granted (whether to yank them, the
    maintainers decide); the repository is private, so the links on the crates' pages lead
@@ -177,6 +178,21 @@ types and its tests.
 
 Limits of what a domain can say:
 
+- **An invariant across must be kept by every entry of the other context alone.** The frame's
+  `Link::right_enters` asks of each entry that it keep the invariants across with the left as it
+  stands, so "a booking collected has its reward" is stated, but "every reward has its booking"
+  is not: the entry `Reward` does not keep it without the booking beside it. Write the rule so
+  that each entry keeps it, or in the context that owns the table (`docs/limits.md`, "tie").
+  Lead: an obligation of the crossing, which knows the left, in place of the entry's alone.
+- **A crossing whose chain is no line is proved by hand.** The block walks a line of at most 8
+  commands to one crossing (`MOST_LINKS`), and a chain that stays in its context; a chain that
+  issues two commands at once, crosses twice or is longer is a lemma by hand of some 20 lines
+  (`docs/proofs.md`, "crossing"). The walk of `scenario!` depth first is the lead.
+- **`attempt`, `later` and `each` into another context are refused.** A tie issues `now`, one
+  command for each entry it names; an author fans out with an entry that carries the list, or
+  puts off inside the other context. A tie's `attempt` needs the frame to say what a rejected
+  entry leaves in both contexts.
+
 - **A context holds at most 150 commands, and one of 150 takes 6 to 9 minutes.** Verus proves a
   crate in one process, and refuses to prove a part of it with `--no-cheating`, so the gate cannot
   split a context; `bounded_context!` refuses more than 150 (`MOST_COMMANDS`; `docs/domain.md`,
@@ -243,11 +259,6 @@ Limits of what a domain can say:
   domain does not. A reader of the document sees "done" for a command that changed nothing. Wanted:
   a reply of the domain that says nothing happened, which `scenario!` proves from
   `lemma_nothing_happened`, and a `reply:` that names it.
-- **A context that asks nothing of the outside does not verify.** `requests: none` writes `pub
-  enum Request {}`, and Verus refuses an enum without a variant ("datatype must have at least one
-  non-recursive variant"), as it does for a context without internal commands, which the block
-  gives a unit `Internal` instead. No example writes `requests: none`, so no gate met it; found by
-  the probe of a ledger.
 - **What a whole chain sends out is asked of one event.** `waiting_is_asked_for` speaks of the
   policy of one event, so a state that waits must be entered by the event that sends its request,
   as a fixed thing of its row: a request a row sends for each element of a list does not count,
@@ -396,6 +407,27 @@ The store, for whoever writes or runs one:
 
 ## Low: everything else
 
+- **The joined crate costs more than its contexts and runs alone at the end.** At 1,025 commands
+  in 32 contexts it took 113 s of the 502 of `verify` (12 s at 289), most of it Verus reading
+  every context on one thread, and a line changed in any context proves it again: the edit loop
+  was 182 s, 49 at 289 (`crates/trustbelt/tests/scale.rs`, its header). Leads: the whole's
+  obligations per pair, proved in the crate of each tie.
+- **The rules read 68 crates in 36 s.** At 1,025 commands in 32 contexts the rules take 36 s of
+  each run of `verify`, and of a run with nothing changed 40 s of 40; a record of the rules per
+  crate, as of a proof, is the lead.
+- **An invariant across reads the left and one context after it.** A rule across three contexts
+  is stated pairwise, or the contexts merged; refused at the invariant.
+- **A `joins` of joins is not built**, nor more than 60 contexts in one `joins` (`MOST_CONTEXTS`:
+  past it the solver's proof of the whole fails).
+- **A tie's `refuses` names the states of a context in parts by imports written by hand.** A
+  tie's formulas take each aggregate through the context's names module, but a state written in
+  `refuses` (`Case6::Checking { .. }`) needs `use part_02::group6::case::{Case6, CheckingCase6};`
+  under `#[cfg(verus_only)]`, which `trustbelt fmt` does not write.
+- **A working set carried out by hand in plain code is not stopped.** `carry` and a store ask
+  `Whole`, so a context whose fact a tie states is driven only joined; but an application may still
+  call `over`, `complete` and `apply` of its working set itself, without `carry`. It is plain Rust
+  beyond the domain, which the rules trust; a sealed constructor of the working set is the lead.
+
 - **The worked example and the domain layer are not pages of `trustbelt docs`.** `docs/domain.md`
   says what each block becomes and what Verus proves of it, and adds a command to the shop step
   by step with what the tool says at each step; the tool carries neither, so an author with the
@@ -472,7 +504,11 @@ The store, for whoever writes or runs one:
   (`everything` in the controller's tests). Who may give
   a request up, or run a step of delivery, is the adapter's to decide, and nothing in the layer
   says so (the controller's `Message::GiveUp` and `Message::Deliver` take no actor).
-- **To report to Verus and verusfmt.** A message (`custom_err`, `proof_note`) on a clause of
+- **To report to Verus and verusfmt.** Before each module it proves, Verus prunes the crate to
+  what the module reaches, and its method lookups there are quadratic: a Verus with them indexed
+  took 362 s where the pinned one took 557, at 150 commands and 2 threads.
+  `#[verifier::spinoff_prover]` on a function that hides `step` makes the pinned Verus fail, and
+  doubled the time of the frame's slowest lemma where it did not. A message (`custom_err`, `proof_note`) on a clause of
   `ensures` hides the clause from the lemmas that call it (`vir/src/sst_to_air_func.rs`,
   `LabeledAxiom`). `hide` of more than one function in a proof, or of any in executable code, makes
   the solver instantiate the axiom of fuel hundreds of thousands of times, so the blocks hide
@@ -556,7 +592,8 @@ Do not propose these again without a new reason:
 - a part of a bounded context taken from another crate (a library of aggregates, commands and
   their invariants, as a ledger shared by two regions): a context and its crate stay one whole,
   so that what a domain depends on is a decision taken in it, and its dependencies stay the
-  fewest. Crates share values and formulas over values, and nothing else;
+  fewest. Crates share values and formulas over values; contexts in crates of their own are tied,
+  each opening what the others read and issue, and joined;
 - protecting the statements from the agent that writes the domain (protected paths, statements
   written by one pass and made to hold by another): an agent is not an adversary. The blocks,
   their messages and the generated document are there to help it find its way and not err.

@@ -9,11 +9,11 @@ every technology around it stays your choice.
 | Built | Not built |
 |---|---|
 | the frame, the five blocks a domain is written in, and the unit of work that carries a command out, reading each aggregate through the port of its context when it needs it | a store on a database |
-| four example domains | the loop of delivery, which is an adapter's |
+| five example domains, one of several bounded contexts tied and joined into one | the loop of delivery, which is an adapter's |
 | the document generated from each domain's blocks (`DOMAIN.md`, `DOMAIN/`) | the blocks of the application layer; real adapters, which are the user's |
 | around the domain, in plain Rust and not proved: a skeleton of a store, of the outbox and its delivery and of an application (`trustbelt-application`), and the lender's application, written by hand above its domain and driven in memory | |
 | the command-line tool, and the conformance run, `Memory` against itself and against a store that loads on demand (`example/on-demand`) | |
-| the tool, the frame, its macros, the skeleton around the domain and the conformance run, six crates released on crates.io at one version, 0.2.0 | |
+| the tool, the frame, its macros, the skeleton around the domain and the conformance run, six crates released on crates.io at one version, 0.2.0, and 0.3.0 next | |
 
 In a repository of your own, with the root manifest [docs/start.md](docs/start.md) shows
 (`trustbelt docs start install`):
@@ -44,6 +44,7 @@ crate on the frame of the checkout.
 | the shop ([`example/shop`](example/shop/domain/src/lib.rs), [its document](example/shop/domain/DOMAIN.md)) | read it first: one of everything |
 | the lender ([`example/lender`](example/lender)) | a crate of several files, a context in parts, facts across aggregates; and above it an application layer in plain Rust, with a controller in memory that drives it end to end |
 | the pair ([`example/pair`](example/pair)) | two bounded contexts that share values |
-| the tool hire ([`example/grammar`](example/grammar/domain/src/lib.rs)) | not to read through: the forms `trustbelt docs blocks` quotes that no other example writes (`attempt`, `later .. because`, a chain with an attempt) |
+| the tool hire as several contexts ([`example/hire`](example/hire), [its whole](example/hire/hire/DOMAIN.md)) | a domain of several bounded contexts, each its own crate: four contexts, two ties and the whole, with an application that drives it in memory |
+| the grammar ([`example/grammar`](example/grammar/domain/src/lib.rs)) | not to read through: a tool hire in one context, with the forms `trustbelt docs blocks` quotes that no other example writes (`attempt`, `later .. because`, a chain with an attempt) |
 
 Licensed under the Apache License, Version 2.0: [LICENSE](LICENSE), [NOTICE](NOTICE).

@@ -1,9 +1,9 @@
-//! The tool hire, a domain of several bounded contexts each its own crate, tied and joined, in a
-//! workspace of its own (`example/hire`): copied with the frame beside it into a temporary
-//! directory, its documents written there, it passes every gate of `trustbelt check`; and each
-//! mistake an author makes of a tie or a `joins` there gives the message it must, first. The test
-//! needs the pinned Verus from `trustbelt setup`, and reads the repository this crate is developed
-//! in, so it is left out of the published package.
+//! The tool hire, a domain of several bounded contexts each its own crate, tied and joined
+//! (`example/hire`, members of the repository's workspace): copied with the frame beside it into
+//! a temporary directory, a workspace of an author's, its documents written there, it passes
+//! every gate of `trustbelt check`; and each mistake an author makes of a tie or a `joins` there
+//! gives the message it must, first. The test needs the pinned Verus from `trustbelt setup`, and
+//! reads the repository this crate is developed in, so it is left out of the published package.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -52,6 +52,60 @@ const FRAME: [&str; 5] = [
     "trustbelt-application",
     "trustbelt-conformance",
 ];
+
+/// The root manifest of the copy's workspace, an author's that holds the tool hire: its crates at
+/// the root, and the frame under `crates/`, which `copy_hire` adds as members.
+const HIRE_WORKSPACE: &str = r#"[workspace]
+resolver = "3"
+members = ["values", "members", "bookings", "courses", "racks", "bookings-tie", "courses-tie", "hire", "application"]
+
+[workspace.package]
+version = "VERSION"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+trustbelt-application = { path = "../../crates/trustbelt-application" }
+trustbelt-conformance = { path = "../../crates/trustbelt-conformance" }
+trustbelt-domain = { path = "../../crates/trustbelt-domain" }
+trustbelt-macros = { path = "../../crates/trustbelt-macros" }
+vstd = "=0.0.0-2026-11-01-0251"
+hire-values = { path = "values" }
+members = { path = "members" }
+bookings = { path = "bookings" }
+courses = { path = "courses" }
+racks = { path = "racks" }
+bookings-tie = { path = "bookings-tie" }
+courses-tie = { path = "courses-tie" }
+hire = { path = "hire" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(verus_only)", "cfg(verus_keep_ghost)", "cfg(verus_keep_ghost_body)"] }
+
+[workspace.lints.clippy]
+new_without_default = "allow"
+
+[workspace.metadata.trustbelt.verus]
+release = "0.2026.11.02.8bf68ee"
+toolchain = "1.99.1"
+vstd = "0.0.0-2026-11-01-0251"
+
+[workspace.metadata.trustbelt.verus.sha256]
+arm64-linux = "bc28850dd5efd1679a4cf4ffd3309921c3523c69fa4757079e5d12d4122d400d"
+arm64-macos = "3086974d1afebf8b9f6fee2939b626486a12248c0dab528b9262ea652b863326"
+arm64-win = "736715248fd3a3299a837bc41a4d12b8006cec61d443baf542dbf04acdd8a8b6"
+x86-linux = "f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c"
+x86-macos = "c43dc9bac0a35a7551ffd56c838abe6145b85867b50506200631eccf221acd2e"
+x86-win = "221f471d5925c4b55362cbd20a1bb15333338962902c2283b3f2b4d4c8930456"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+"#;
 
 /// Every file under `from` copied to `to`, but what is built and what `skip` names.
 fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
@@ -109,8 +163,14 @@ fn copy_hire(to: &Path) -> Result<()> {
         )?;
     }
     std::fs::copy(repository.join("Cargo.lock"), to.join("Cargo.lock"))?;
+    std::fs::copy(
+        repository.join("rust-toolchain.toml"),
+        to.join("rust-toolchain.toml"),
+    )?;
+    let version = env!("CARGO_PKG_VERSION");
     let manifest = to.join("Cargo.toml");
-    let text = std::fs::read_to_string(&manifest)?
+    let text = HIRE_WORKSPACE
+        .replace("VERSION", version)
         .replace("\"../../crates/", "\"crates/")
         .replace(
             "members = [\"values\",",
@@ -125,13 +185,18 @@ fn copy_hire(to: &Path) -> Result<()> {
         )
         .replace(
             "trustbelt-domain = { path = \"crates/trustbelt-domain\" }",
-            "trustbelt-domain = { path = \"crates/trustbelt-domain\", version = \"=0.2.0\" }\n\
-             trustbelt-dsl = { path = \"crates/trustbelt-dsl\", version = \"=0.2.0\" }",
+            &format!(
+                "trustbelt-domain = {{ path = \"crates/trustbelt-domain\", version = \
+                 \"={version}\" }}\ntrustbelt-dsl = {{ path = \"crates/trustbelt-dsl\", version = \
+                 \"={version}\" }}"
+            ),
         )
         .replace(
             "trustbelt-application = { path = \"crates/trustbelt-application\" }",
-            "trustbelt-application = { path = \"crates/trustbelt-application\", version = \
-             \"=0.2.0\" }",
+            &format!(
+                "trustbelt-application = {{ path = \"crates/trustbelt-application\", version = \
+                 \"={version}\" }}"
+            ),
         );
     std::fs::write(manifest, text)?;
     Ok(())

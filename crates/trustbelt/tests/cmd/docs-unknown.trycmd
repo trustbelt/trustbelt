@@ -13,6 +13,7 @@ The pages under `trustbelt docs blocks`:
   trustbelt docs blocks scenario         `scenario!`: one command carried out in a stated context, and all that comes of it, proved.
   trustbelt docs blocks where            Where each rule of the business is written: a state, the context, a fact, a count, a list.
   trustbelt docs blocks defaults         Nothing is by default: every field is written, in its order, and nothing twice.
+  trustbelt docs blocks several          A domain of several bounded contexts: when to split, the order, what is proved.
 
 Or search them: `trustbelt docs find <words>`.
 

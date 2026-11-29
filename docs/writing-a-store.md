@@ -31,6 +31,30 @@ The working set carries a command out in memory, with everything its policies is
 condition. The conditions are proved of the port that holds the context in memory
 (`ShopInMemory`); your port is trusted to keep them, and the conformance run tests it.
 
+### whole: `Whole` and `Held`: which working set a store carries out, and which a store in memory holds.
+
+`carry` and `Store::Working` ask `Whole`: the working set of a context over any port, which
+`bounded_context!` writes `Whole`, but of a context with a command whose fact a tie states (`facts:
+tied`), which is driven only joined with its tie; and the joined working set of a `joins`.
+`Memory`, the reference store, asks `Held` too: `initial` and `copied`, which the block writes
+for the working set over the port that holds the context in memory (`ShopInMemory`). A store over
+your own port needs `Whole` alone.
+
+### joined: A domain of several contexts: the joined working set, its ports, its enums.
+
+A `joins` is one bounded context to a store, written by the block:
+
+| What | Example | What it is |
+|---|---|---|
+| the working set | `HireWorking<B, C, R, M>` | over a port of each context, in the order of `joins`; `HireWorking<BookingsInMemory, CoursesInMemory, RacksInMemory, MembersInMemory>` in memory |
+| its port | `hire_ports(b, c, r, m)`, `hire_ports_apart(port)` | the ports of the contexts, in pairs, and taken apart again |
+| its kinds | `HireExternal`, `HireActor`, `HireEvent`, `HireRequest`, `HireRejection`, `HireWaiting` | an enum of each kind, a variant for each context: `HireExternal::Bookings(..).into_joined()` builds what the working set takes, `HireEvent::from_joined(..)` reads what it gives |
+
+Your store implements each context's port as for that context alone. The working set checks a
+fact a tie states against the port of the context it reads, carries a command and what it issues
+into the other contexts in one unit of work, and gives back each port's writes; write them all in
+one transaction.
+
 ## carry: A command carried out, with nothing but the frame.
 
 A store needs no crate but the frame. These are the lines that carry a command out:

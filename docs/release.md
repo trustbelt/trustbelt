@@ -40,8 +40,8 @@ vX.Y.Z -- crates/trustbelt-dsl`) for a form the section leaves out.
 
 It needs `trustbelt check` passed in the repository, Verus installed (`trustbelt setup`) and
 about 2 GB of disk; cargo takes every crate from its cache, and only `trustbelt setup` reaches the
-network, for rustup. On an arm64 machine of 12 cores, installing the tool takes about 45 s and the
-first `trustbelt check` of the new crate about 85 s. Every dependency is vendored into a
+network, for rustup. On an arm64 machine of 12 cores, installing the tool takes about 40 s, and
+the first full `trustbelt check` of two new contexts, a tie and a `joins` some 35 s. Every dependency is vendored into a
 directory, the six packaged crates are put beside them, and a scratch `CARGO_HOME` makes that
 directory stand in for crates.io, so a lockfile still names crates.io with a checksum for each
 crate. Never put a `.cargo/` directory in a workspace for it: `verify` and `check` refuse one.
@@ -108,13 +108,14 @@ manifest of `trustbelt docs start install` has no `[workspace.package]` to take 
 true`. `trustbelt check` passes again, and its gate
 `test` runs the conformance run on the packaged `trustbelt-conformance`.
 
-What to expect, from 0.2.0:
+What to expect, from 0.3.0:
 
 | Step | What it prints |
 |---|---|
-| `cargo install trustbelt --locked` | `` Installed package `trustbelt v0.2.0` ``; `trustbelt --version` prints `trustbelt 0.2.0` |
-| `new desk` | that it wrote `desk-domain` "on the frame and its macros 0.2.0 from crates.io" |
-| `check` | `verify: desk-domain: 94 verified, 0 errors`; with the shop, also `shop-domain: 248 verified, 0 errors`, and the gate `test` runs the shop's 14 tests of the conformance run on the packaged `trustbelt-conformance` and `trustbelt-application` |
+| `cargo install trustbelt --locked` | `` Installed package `trustbelt v0.3.0` ``, in some 40 s; `trustbelt --version` prints `trustbelt 0.3.0` |
+| `new desk` | that it wrote `desk-domain` "on the frame and its macros 0.3.0 from crates.io" |
+| `check` | `verify: desk-domain: 100 verified, 0 errors`; with the shop, also `shop-domain: 258 verified, 0 errors`, and the gate `test` runs the shop's 14 tests of the conformance run on the packaged `trustbelt-conformance` and `trustbelt-application` |
+| two contexts, a tie of one to the other and a `joins` of both, each begun by `new` (`--tie-of .. --to ..`, `--joins ..`) | the first full `check` in some 35 s, and a `check` with nothing changed in some 1 s |
 | a tool built from the checkout, on the same workspace | refused by the rule `macros`: the manifest of `trustbelt-dsl` differs from line 1 |
 
 Verus proves `vstd` and the frame again in the user's workspace, as dependencies (`--no-cheating`

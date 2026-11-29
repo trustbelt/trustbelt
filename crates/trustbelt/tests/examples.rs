@@ -353,12 +353,13 @@ fn a_workspace_whose_macros_are_not_the_tools_is_refused() -> Result<()> {
         text.replacen(token, &token.replace("true", "false"), 1),
     )?;
     let refusal = format!(
-        "macros: crates/trustbelt-dsl/src/aggregate.rs:{line}: `trustbelt-dsl 0.2.0`, which this \
+        "macros: crates/trustbelt-dsl/src/aggregate.rs:{line}: `trustbelt-dsl {}`, which this \
          workspace builds its blocks with, is not the one this tool was built with: this file \
          differs from that one's from line {line}, so the rules, `trustbelt expand` and \
          `trustbelt document` would read another expansion of the blocks than the one the \
          compiler builds and Verus proves; build the tool from this workspace's source and run \
-         that build: in the repository of the frame, `cargo run -q -p trustbelt -- <command>`"
+         that build: in the repository of the frame, `cargo run -q -p trustbelt -- <command>`",
+        env!("CARGO_PKG_VERSION")
     );
     for args in [
         &["expand", "-p", "shop-domain"][..],

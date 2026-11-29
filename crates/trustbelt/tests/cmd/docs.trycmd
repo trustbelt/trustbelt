@@ -1,7 +1,7 @@
 ```
 $ trustbelt docs
 # trustbelt docs
-TrustBelt 0.2.0, pinned to Verus 0.2026.11.02.8bf68ee, the Rust toolchain 1.99.1 and vstd 0.0.0-2026-11-01-0251.
+TrustBelt 0.3.0, pinned to Verus 0.2026.11.02.8bf68ee, the Rust toolchain 1.99.1 and vstd 0.0.0-2026-11-01-0251.
 
 TrustBelt is a framework for business applications in Rust. The rules of a business are written
 as statements in the five blocks of a domain crate, and Verus proves that the code keeps them; a

@@ -9840,3 +9840,79 @@ fn a_chain_the_block_does_not_walk_is_refused_at_its_row() {
     );
     assert_eq!(refused_line(input), line_of(&tie, "Award::Awarded"));
 }
+/// Each obligation a tie writes at the author's line, and each a context that opens writes, is an
+/// assertion with its own message, in the block's words: the tool hire's members, and its two ties,
+/// each read with the contexts it names. `docs/failures.md` quotes them (`trustbelt docs failures
+/// tie`, `trustbelt docs failures open`).
+#[test]
+fn each_obligation_of_a_tie_and_of_what_a_context_opens_says_what_it_means() {
+    let messages = |input: TokenStream| -> Vec<String> {
+        let out = crate::expand_bounded_context(input)
+            .unwrap_or_else(|error| panic!("refused: {error}"))
+            .to_string();
+        out.split("custom_err (\"")
+            .skip(1)
+            .filter_map(|piece| piece.split("\")").next().map(str::to_string))
+            .collect()
+    };
+    let members = messages(tokens(&hire_context("members")));
+    let bookings = messages(gathered_hire(
+        &hire_context("bookings-tie"),
+        &["bookings", "members"],
+    ));
+    for (said, wanted) in [
+        (
+            &members,
+            "what `stands` says of `Members` does not hold where `a_member_joins` ends, the stage the examples of the contexts tied to it start from: write in `stands` what that scenario's `then` holds",
+        ),
+        (
+            &members,
+            "the entry `Reward` is rejected in a context where its condition after `where` admits it: a tie issues it at once, so where it is admitted its step is carried out",
+        ),
+        (
+            &members,
+            "the entry `Reward` does not keep what `stands` says of `Members`: the examples of the contexts tied to it suppose it wherever the entry was taken before",
+        ),
+        (
+            &bookings,
+            "the invariant across `asked_by_members` is not kept by `Ask` of `Bookings`, with the contexts after it as they stand: the block proves the command's one step with what Verus finds alone",
+        ),
+        (
+            &bookings,
+            "the invariant across `asked_by_members` is not kept by `Collect` of `Bookings` with what it issues into the contexts after it: the block proves a crossing with what Verus finds alone",
+        ),
+        (
+            &bookings,
+            "the entry `Reward` is not shown admitted where `Collect::Collected` issues it: wherever `Bookings` and the contexts after it are sound and the command's fact true",
+        ),
+        (
+            &bookings,
+            "the invariant across `collected_are_rewarded` is not kept by `Members::Certify`, an entry of `Members`, with `Bookings` as it stands: the block proves its one step with what Verus finds alone",
+        ),
+        (
+            &bookings,
+            "the invariant across `asked_by_members` is not kept by `Members::Join`, a command of `Members`, with `Bookings` as it stands",
+        ),
+        (
+            &bookings,
+            "the `Booking::Asked` written here in the context `asked_by_members` refuses breaks the invariant of its state: the contexts written after `refuses` are steady",
+        ),
+        (
+            &bookings,
+            "the contexts written after `refuses` keep `asked_by_members`: write a steady left and a steady `Members` that `asked_by_members` refuses together",
+        ),
+        (
+            &bookings,
+            "`Bookings` and `Members` before anything happened, each table empty, break `asked_by_members`: an invariant across holds from the start",
+        ),
+        (
+            &bookings,
+            "the fact of `Ask` is not true of a command `Ask` of the examples of `Bookings` wherever `Members` stand as their `stands` says: an example of `Bookings` is carried out after their stage in the joined context",
+        ),
+    ] {
+        assert!(
+            said.iter().any(|message| message.starts_with(wanted)),
+            "no message begins `{wanted}`: {said:#?}"
+        );
+    }
+}

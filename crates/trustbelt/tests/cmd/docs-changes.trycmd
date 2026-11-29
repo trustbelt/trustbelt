@@ -1,51 +1,12 @@
 ```
 $ trustbelt docs changes next
 # trustbelt docs changes next
-The next release, after 0.2.0: `trustbelt docs`, and a context of 150 commands.
+The next release, after 0.3.0.
 
-Changed:
-
-- **`trustbelt docs` prints all the documentation**, a small page at a time, from the release
-  installed: the index, then the areas, each topic and each part, each page named by its words
-  (`trustbelt docs blocks aggregate states`), and `trustbelt docs find <words>`. It replaces
-  `trustbelt explain`, `trustbelt rules` and `trustbelt skill`, which are gone: what `trustbelt
-  explain escapes` printed is `trustbelt docs rules escapes`, what `trustbelt explain aggregate`
-  printed is `trustbelt docs blocks aggregate`, and what `trustbelt explain proofs` printed is
-  `trustbelt docs proofs`. Each message of the tool and of the blocks names the page that holds
-  its answer.
-- **The skill `trustbelt-domain` is one page**: what is true of every release, and how to install
-  the tool and reach `trustbelt docs`. The tool no longer writes or prints it, and it ships no
-  other file: the forms, the shop, the proofs and the failures are pages of `trustbelt docs`.
-
-- **A bounded context holds at most 150 commands**, where 0.2.0 refused more than 100, and a
-  context past it is written all the same beside its refusal, and `trustbelt fmt` imports its
-  names, so the compiler says the refusal alone. `trustbelt verify` gives Verus the most threads
-  whose estimate fits in the memory there is (the limit of its group of control, else the
-  machine's), and says how many and why in one line; `TRUSTBELT_VERIFY_THREADS` sets another
-  number. Under 10 GB a context of 150 commands verifies in some 9 minutes with one thread in 6.2
-  GB, and in 6 minutes 20 seconds with two in 8.8 GB.
-- **Each block writes what it becomes in a module of its own**, beside it in your file, and gives
-  each name back where it stands, so a name is read as before: `order_aggregate`,
-  `record_payment_command`, `shop_context`, and for a context of more than 15 commands its pieces
-  `shop_proofs_1`, `shop_working_1`, ..; `value_objects!` keeps its types in place. What you write
-  by hand beside the blocks is then proved apart from them, faster. `trustbelt expand` shows the
-  modules; rustc and Verus name a type by the module it stands in (`shop_context::Shop`). A
-  module of yours named as a block's clashes with it: rename yours. A `broadcast use` at the top
-  of the file still reaches what the blocks prove (`trustbelt docs proofs list`).
-- **A context in parts is gathered from at most 120 parts**, refused at the first past it in
-  `parts` (`trustbelt docs limits parts`); each part is one expansion of rustc deeper, where it was
-  two, so a context of 64 parts or more no longer meets rustc's limit.
-- **A proof by hand begins `hide(<Context as BoundedContext>::step); broadcast use
-  group_context;`**, so that it reads the arms of `step` of its own chain alone and costs the
-  same in a context of any size (0.2 s at 140 commands, where reading every arm took 1.6 s, and
-  4.2 s at worst, at 100). A proof without them still verifies as before.
-- **What a scenario writes beside its lemma stands in the scenario's file**, each item under its
-  name and the scenario's (`given_of_a_paid_order`), and the module of the scenario's name gives
-  each back its own name: `a_paid_order::given()` names it as before. A name of your own that
-  ends in `_of_<scenario>` may now be taken: the rules say which.
+Nothing yet.
 
 Next:
-  trustbelt docs changes 0.2.0  The release 0.2.0: facts on every way, rejections by name, only the domain proved.
+  trustbelt docs changes 0.3.0  The release 0.3.0: several bounded contexts as one, `trustbelt docs`, 150 commands.
   trustbelt docs changes        What each release changed, the newest first, and what to write now.
 
 ```

@@ -47,13 +47,15 @@ store with `abandon`; `Dropping` passes everything on but the one write it drops
 1. Implement the context's port for the rows of your store (`ShopPort`, a body for each named
    method), `trustbelt_application::store::Store` for the store, with
    `<Context>Working<YourRows>` as its working set, and `port::Inspect`: every aggregate, put into
-   the context's port in memory (start from `Whole::initial()` and call its writes), the journal in
+   the context's port in memory (start from `Held::initial()` and call its writes), the journal in
    order, and every entry of the outbox with its place and whether it was delivered. `Inspect::whole` is the run's own way to read every aggregate,
    not a method of the port.
 2. Take the domain's model (`Model`), written once beside the domain, as `example/shop/conformance`
    does: how aggregates are compared, how commands are drawn, the actors, the answers to each
    request (each a command its `answered by` names), and the names of the kinds of commands. `example/lender/conformance` is the model of a
-   larger domain.
+   larger domain. A domain of several contexts is one model of the joined context: its working
+   set over the port of each context in memory, its kinds through `into_joined` and
+   `from_joined` (`example/hire/application/tests/hire.rs` runs it on the reference).
 3. In a test, give `run` a function that makes a fresh store holding what `Model::reference`
    holds, and fail on its `Err`. From `example/shop/conformance/tests/conformance.rs`, where the
    store under test is the reference itself:

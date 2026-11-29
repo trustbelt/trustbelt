@@ -8,29 +8,68 @@ and what to write now; the newest first. A word or form of the blocks a release 
 is still recognised by the next release: the block refuses it at your token and says what to
 write instead.
 
-## next: The next release, after 0.2.0: `trustbelt docs`, and a context of 150 commands.
+## next: The next release, after 0.3.0.
 
-Changed:
+Nothing yet.
 
-- **`trustbelt docs` prints all the documentation**, a small page at a time, from the release
-  installed: the index, then the areas, each topic and each part, each page named by its words
-  (`trustbelt docs blocks aggregate states`), and `trustbelt docs find <words>`. It replaces
-  `trustbelt explain`, `trustbelt rules` and `trustbelt skill`, which are gone: what `trustbelt
-  explain escapes` printed is `trustbelt docs rules escapes`, what `trustbelt explain aggregate`
-  printed is `trustbelt docs blocks aggregate`, and what `trustbelt explain proofs` printed is
-  `trustbelt docs proofs`. Each message of the tool and of the blocks names the page that holds
-  its answer.
-- **The skill `trustbelt-domain` is one page**: what is true of every release, and how to install
-  the tool and reach `trustbelt docs`. The tool no longer writes or prints it, and it ships no
-  other file: the forms, the shop, the proofs and the failures are pages of `trustbelt docs`.
+## 0.3.0: The release 0.3.0: several bounded contexts as one, `trustbelt docs`, 150 commands.
 
-- **A bounded context holds at most 150 commands**, where 0.2.0 refused more than 100, and a
+A domain too large for one context can now be written as several. Every context is a crate
+proved alone; ties and a `joins` make them one context again, and a store drives it like any
+other (`trustbelt docs changes 0.3.0 several`). The tool prints its own documentation in small
+pages and proves only what changed. What a change asks of your crates is in its part.
+
+### several: What 0.3.0 added for a domain of several bounded contexts: `open`, ties, `joins`.
+
+- **`open`, the last field of a `bounded_context!`**: what the context lets the contexts tied to
+  it read and issue into it. `open { tables, questions, entries, stage, stands }`, or `open:
+  nothing,` (`trustbelt docs blocks tie open`). An entry is an internal command with the
+  condition, after `where`, that admits it, and `, proved by lemma_..` where its step needs an
+  argument; `stage` names the scenario the examples of the contexts tied to it start after, or
+  `none`, and `stands` what holds there and that every entry keeps.
+- **`facts: tied`** on a row of `commands`: a tie states the command's fact (`trustbelt docs
+  blocks tie fact-tied`). A context with such a command is driven only joined with its tie.
+- **`tie of <Left> to <Context>, ..;`**, a `bounded_context!` in a crate of its own that
+  depends on the crates of the contexts it names, with four fields, each written, `none` where
+  empty: `facts` (what each `facts: tied` command says of the contexts after it, a table read
+  by key or a question they open), `policies` (what an event of the left issues `now` into
+  them), `invariants` (across the left and one context after it, each with `refuses`) and
+  `proofs` (lemmas by hand, `Finish proved by lemma_..;` for a command of the left,
+  `Members::Join proved by lemma_..;` for one of a context after it) (`trustbelt docs blocks
+  tie`).
+- **`<Name> joins { A tied by ATie, B untied, C, }`**, then `theorems: none,` or `theorems {
+  lemma_.., }`: the contexts as one bounded context, in order, each tied only to contexts after
+  it, the last with nothing after it (`trustbelt docs blocks tie joins`). A theorem is a `proof
+  fn` by hand about the whole (`trustbelt docs blocks tie theorems`). A joined crate holds no
+  `scenario!`: each context keeps its own.
+- **What is proved**: the block proves each command of the left whose chain stays in it, each
+  command of a context after it, and a crossing whose chain in the left is a line of at most 8
+  commands; any other chain is a lemma by hand named in `proofs` (`trustbelt docs proofs
+  crossing`). The frame proves the whole sound for every history, once.
+- **A tie and a `joins` name a context written in parts**, and a joined context may say
+  `requests: none`.
+- **The document of a tie and of a joined crate** shows its facts, what crosses, its
+  invariants across, its theorems with their `requires` and `ensures`, and each helper formula
+  of the crate with its body.
+- **`trustbelt new <name> --tie-of <crate> --to <crate>,..`** writes the crate of a tie, and
+  **`trustbelt new <name> --joins <crate>,..`** the crate that joins them; each refuses, before
+  writing anything, what would not pass the gates: a crate of no context, a context that writes
+  no `open`, a context that has a tie already or is joined already, and a context named last
+  whose tie ties it to contexts after it.
+- **The rules**: `tied` is new, of the workspace as a whole: each row of a `joins` names its
+  context's tie, no tie is left out, ties run to contexts after their own, a context has one tie
+  and stands in one `joins`, every entry is issued by a tie, and a `joins` imports each context
+  and tie directly from the crate that declares it. `manifest` takes a tie's crate depending on
+  the contexts it names, and a joined crate on its contexts and ties; `known` and `named` read a
+  tie's names in the crates of its contexts, at your line; `reached` takes an entry a tie issues
+  as issued.
+- **The limit of 150 commands** says to tie and join where it said to split.
+
+### blocks: What 0.3.0 changed in the blocks: modules, 150 commands, parts, proofs by hand.
+
+- **A bounded context holds at most 150 commands**, where 0.2.0 refused more than 100. A
   context past it is written all the same beside its refusal, and `trustbelt fmt` imports its
-  names, so the compiler says the refusal alone. `trustbelt verify` gives Verus the most threads
-  whose estimate fits in the memory there is (the limit of its group of control, else the
-  machine's), and says how many and why in one line; `TRUSTBELT_VERIFY_THREADS` sets another
-  number. Under 10 GB a context of 150 commands verifies in some 9 minutes with one thread in 6.2
-  GB, and in 6 minutes 20 seconds with two in 8.8 GB.
+  names, so the compiler says the refusal alone (`trustbelt docs limits size`).
 - **Each block writes what it becomes in a module of its own**, beside it in your file, and gives
   each name back where it stands, so a name is read as before: `order_aggregate`,
   `record_payment_command`, `shop_context`, and for a context of more than 15 commands its pieces
@@ -50,6 +89,63 @@ Changed:
   name and the scenario's (`given_of_a_paid_order`), and the module of the scenario's name gives
   each back its own name: `a_paid_order::given()` names it as before. A name of your own that
   ends in `_of_<scenario>` may now be taken: the rules say which.
+- **`requests: none`** is taken by Verus, so a context that asks nothing outside writes it.
+
+### tool: What 0.3.0 changed in the tool: `trustbelt docs`, `verify` and `check`.
+
+- **`trustbelt docs` prints all the documentation**, a small page at a time, from the release
+  installed: the index, then the areas, each topic and each part, each page named by its words
+  (`trustbelt docs blocks aggregate states`), and `trustbelt docs find <words>`. It replaces
+  `trustbelt explain`, `trustbelt rules` and `trustbelt skill`, which are gone: what `trustbelt
+  explain escapes` printed is `trustbelt docs rules escapes`, what `trustbelt explain aggregate`
+  printed is `trustbelt docs blocks aggregate`, and what `trustbelt explain proofs` printed is
+  `trustbelt docs proofs`. Each message of the tool and of the blocks names the page that holds
+  its answer.
+- **The skill `trustbelt-domain` is one page**: what is true of every release, and how to install
+  the tool and reach `trustbelt docs`. The tool no longer writes or prints it.
+- **`verify` proves a crate again only when something it was proved from changed.** A crate
+  proved with no error has a record under `target/trustbelt/proved/`: what every file it was
+  built from holds, and the toolchain, Verus, the flags and the records of the crates below it.
+  A crate whose record stands is said `N verified, 0 errors (proved before, nothing changed)`.
+  `--again`, on `verify` and `check`, proves every crate from a clean state; a gate that must not
+  trust what is under `target/` runs it.
+- **Crates that do not depend on each other are proved side by side**, and Verus is given as
+  many jobs and threads as fit in the memory free (under the limit of its group of control, else
+  the machine's), estimated from the size of each crate; one line says how many and why, and
+  `TRUSTBELT_VERIFY_THREADS` sets the threads.
+- **One run of `verify` or `check` holds a workspace at a time**; a second says it waits.
+- **The last line counts the crates the run was asked for**, the same on every run: `verify: 3
+  of 3 crates proved without error`, and how many of them were proved in this run and how many
+  stand on a record.
+- **The rules are read on every crate a run proves or rests on**, and the rules of the workspace
+  always; a crate whose rules were not read is named on one line, `rules: not read, ..`, and
+  never said to have `0 findings`.
+- **A `.cargo/config.toml` above the workspace** is refused, with the file and the two ways
+  out: move the workspace, or the configuration to `$CARGO_HOME`, which a record holds.
+
+### frame: What 0.3.0 changed in the frame and around a domain: `Held` and `Whole`, `both`, `pair`.
+
+- **`work::Whole` is a marker, and `work::Held` holds what it held**: `initial` and `copied`, for
+  the working set over the port in memory. `carry` and `Store::Working`, and so `execute`,
+  `answer` and `send`, ask `Whole`; `Memory` asks `Whole + Held`. A context with a command that
+  says `facts: tied` is not `Whole`: it is driven only as the left of a pair with its own tie,
+  which `joins` writes. A port or a store written by hand: where it named `Whole::initial()` or
+  `Whole::copied(..)`, name `Held::initial()` and `Held::copied(..)`; where it bounded a type by
+  `Whole` for those, bound it by `Held`, and by `Whole` beside it where it carries a command out.
+- **`both`**: `Both<A, B, L>`, two contexts as one, sound wherever each is and `L` ties them
+  (`Tie`, `Joint`, `Link`); `Open`, what a context opens; `Untied`; `Last`, `Here` and `There`,
+  where a tie finds a context among those after it (`Finds`); `faithful` and the lemmas of a
+  crossing by hand.
+- **`pair`**: the pair carried out in memory, `BothWorking`, over `BothPort`; `Knit`, the code of
+  a tie; `Reaches` and `Locates`. `Untied` knits only a left that is `Whole`, and a pair is
+  `Whole` only over a right that is.
+- **`work`** gains `Joinable` and `Completes`, what a context that is joined gives beside
+  `Working`; **`example`** is two contexts tied by hand, as the frame proves them.
+- **The clause of `Sound` for an invariant with no example**: every steady context keeps it, an
+  invariant at a time. For `NoInvariant`, the one place a block writes it, that is what it said.
+- **The joined context** is one bounded context to `trustbelt-application` and
+  `trustbelt-conformance`: its working set `<Name>Working` over a port of each context, in the
+  order of `joins`, one enum for each kind of thing, and the conformance run takes it.
 
 ## 0.2.0: The release 0.2.0: facts on every way, rejections by name, only the domain proved.
 

@@ -180,6 +180,20 @@ with no wildcard arm, so that a new outcome fails the build there and not in fro
 | `Untrue`, `ReservedForAnswers` | never through `send`: it reads the facts itself, and an application sends under `CommandId::Sent` alone |
 | the six of `Delivery` | `trustbelt docs application delivery` |
 
+## joined: An application of a domain of several contexts: one joined context, sent to as one.
+
+A domain tied and joined (`trustbelt docs blocks several`) is one bounded context to an
+application: it sends a command of any context to the joined context, through its enums,
+`HireExternal::Bookings(bookings::External::Ask(id, ask)).into_joined()`, with its actor
+`HireActor::Bookings(..).into_joined()`. A command that crosses is one unit of work: the
+member's reward is written with the collection, or neither. A fact a tie states (that the member
+asking joined) is read from the members' store by the unit of work, as any fact: the application
+never answers it. What comes back is the joined context's: `HireEvent::from_joined(..)` reads
+whose event each is, and a rejection names the context it came from.
+
+A context with a command whose fact a tie states is never sent to alone: its working set is not
+`Whole`, and `execute`, `answer`, `send` and the reference store refuse it at compile time.
+
 ## unbuilt: What is not built around a domain.
 
 - The blocks of an application (entry, call out, read): an application is written by hand, as

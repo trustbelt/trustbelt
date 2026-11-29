@@ -464,8 +464,8 @@ fn every_command_of_the_documentation_prints_a_page() -> Result<()> {
 }
 
 /// The tool's own texts name no command it no longer has (`trustbelt explain`, `trustbelt rules`,
-/// `trustbelt skill`) and no file of the skill: each names the command of the
-/// page that holds the answer. A page printed names no `BACKLOG.md`, no page of `docs/`, no file
+/// `trustbelt skill`), but the pages of what each release changed, which say what it removed, and
+/// no file of the skill: each names the command of the page that holds the answer. A page printed names no `BACKLOG.md`, no page of `docs/`, no file
 /// of the skill and no link, since an author who has the release has none of them.
 #[test]
 fn the_documentation_needs_nothing_but_the_release() -> Result<()> {
@@ -486,7 +486,7 @@ fn the_documentation_needs_nothing_but_the_release() -> Result<()> {
             .chain(&["BACKLOG", "docs/", "](", "SKILL.md", "the skill"])
         {
             if joined.contains(named)
-                && !(command.ends_with("changes next") && gone.contains(named))
+                && !(command.starts_with("trustbelt docs changes") && gone.contains(named))
             {
                 found.push(format!("{command}: `{named}`"));
             }
