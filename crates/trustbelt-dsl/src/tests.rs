@@ -1146,7 +1146,7 @@ fn context_refuses_more_commands_than_verify_and_says_to_split_it() {
         &refused,
         &[
             "`Shop` holds 151 commands, and a bounded context holds at most 150",
-            "a context of 150 commands needs some 6.2 GB and 9 minutes with one thread, and one of 200 some 8.7 GB and 17 minutes",
+            "a context of 150 commands needs some 5.4 GB and 9 minutes with one thread, or 8.9 GB and 4 min 37 s with four, and one of 200 some 8.7 GB and 17 minutes with one",
             "Split it in two bounded contexts",
             "a crate of `value_objects!` both depend on",
             "tie them and join them into one bounded context, each still proved alone",

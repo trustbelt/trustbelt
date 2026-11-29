@@ -5470,9 +5470,9 @@ fn waiting_not_asked(
 
 /// The most commands a bounded context holds: the largest context measured to verify under 10 GB
 /// with room (docs/domain.md, "How large a context can be"). Verus proves a crate in one process,
-/// whose memory grows with each command and each thread: measured on 27 November, 150 commands
-/// peaked at 6.2 GB with one thread and 8.8 GB with two, and 200 at 8.7 GB with one, in 17
-/// minutes.
+/// whose memory grows with each command and each thread: 150 commands peaked at 5.4 GB with one
+/// thread, in some 9 minutes (28 November), and at 8.9 GB with the four threads `verify` gives it
+/// under 10 GB, in 4 min 37 s (29 November); 200 at 8.7 GB with one, in 17 minutes (27 November).
 pub(crate) const MOST_COMMANDS: usize = 150;
 
 /// A context of more commands than `MOST_COMMANDS` refused at its name, with the cure: two
@@ -5488,8 +5488,9 @@ fn most_commands(context: &BoundedContext) -> syn::Result<()> {
         format!(
             "`{name}` holds {count} commands, and a bounded context holds at most {MOST_COMMANDS}: \
              Verus proves a context in one process, whose memory grows with each command and \
-             each thread, so that a context of {MOST_COMMANDS} commands needs some 6.2 GB and 9 \
-             minutes with one thread, and one of 200 some 8.7 GB and 17 minutes. Split it in two \
+             each thread, so that a context of {MOST_COMMANDS} commands needs some 5.4 GB and 9 \
+             minutes with one thread, or 8.9 GB and 4 min 37 s with four, and one of 200 some 8.7 \
+             GB and 17 minutes with one. Split it in two \
              bounded contexts, each a \
              crate with its own commands, that share their values through a crate of \
              `value_objects!` both depend on, and where one wants something of the other, send \

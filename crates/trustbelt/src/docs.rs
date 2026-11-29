@@ -57,8 +57,10 @@ const EXAMPLE_AFTER: &str = "failures";
 const WHAT: &str = "TrustBelt is a framework for business applications in Rust. The rules of a \
 business are written as statements in the five blocks of a domain crate, and Verus proves that \
 the code keeps them; a person reviews the statements, not the code under them. Around the domain \
-(a store, an application, the web) is plain Rust of your choice. Every page here is small: one \
-that holds others says what its subject is and lists them, each with its command.";
+(a store, an application, the web) is plain Rust of your choice. A domain larger than one \
+bounded context is several, tied and joined into one: `trustbelt docs blocks several`. Every page \
+here is small: one that holds others says what its subject is and lists them, each with its \
+command.";
 
 /// The pages that give the whole picture, in the order to read them.
 const READ_FIRST: [&str; 5] = [

@@ -440,7 +440,8 @@ bounded_context rest`.
   context's name, and the compiler there too.
 - **Verus says**: `` `Shop` holds 151 commands, and a bounded context holds at most 150 ``
 - **It means**: Verus proves a context in one process, whose memory grows with each command and
-  each thread: 150 commands need some 6.2 GB and 9 minutes with one thread.
+  each thread: 150 commands need some 5.4 GB and 9 minutes with one thread, or 8.9 GB and 4 min
+  37 s with the four `trustbelt verify` gives them under 10 GB.
 - **Do**: split it in bounded contexts, each a crate with its own commands. Where a command of
   one needs what another holds in the same unit of work, tie them and join them into one context
   (`trustbelt docs blocks several`); where they only ask each other, let them share their values
@@ -531,7 +532,7 @@ bookings to the members (`tie of Bookings to Members;`).
 
 - **You wrote**: a row of the tie's `policies` that issues an entry the other context opens with a
   condition after `where`.
-- **Verus points at**: the row's event.
+- **Verus points at**: the entry the row issues: `Reward` in `now Reward(member)`.
 - **Verus says**: `` the entry `Reward` is not shown admitted where `Collect::Collected` issues it
   ``
 - **It means**: nothing shows the condition holds there, so the entry could be issued where the
@@ -554,7 +555,8 @@ bookings to the members (`tie of Bookings to Members;`).
 ### refused: The contexts after `refuses` keep the invariant across, or break a state.
 
 - **You wrote**: an invariant across with `refuses`, the left and the other context it breaks.
-- **Verus points at**: the invariant's name, or the value of a state written there.
+- **Verus points at**: the word `refuses` where the contexts written keep the invariant; the value
+  of the state where it breaks the invariant of its state.
 - **Verus says**: `` the contexts written after `refuses` keep `asked_by_members` ``, or `` the
   `Booking::Asked` written here in the context `asked_by_members` refuses breaks the invariant of
   its state ``
@@ -565,7 +567,7 @@ bookings to the members (`tie of Bookings to Members;`).
 ### start: An invariant across does not hold before anything happened, or a fact of an example.
 
 - **You wrote**: an invariant across, or a fact of a command of the left that an example sends.
-- **Verus points at**: the invariant's name, or the fact.
+- **Verus points at**: the invariant's name, or the command's name in the tie's `facts`.
 - **Verus says**: `` `Bookings` and `Members` before anything happened, each table empty, break
   `asked_by_members` ``, or `` the fact of `Ask` is not true of a command `Ask` of the examples of
   `Bookings` wherever `Members` stand as their `stands` says ``

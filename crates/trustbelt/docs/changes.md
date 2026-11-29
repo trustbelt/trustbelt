@@ -54,7 +54,8 @@ pages and proves only what changed. What a change asks of your crates is in its 
 - **`trustbelt new <name> --tie-of <crate> --to <crate>,..`** writes the crate of a tie, and
   **`trustbelt new <name> --joins <crate>,..`** the crate that joins them; each refuses, before
   writing anything, what would not pass the gates: a crate of no context, a context that writes
-  no `open`, a context that has a tie already or is joined already, and a context named last
+  no `open`, a context that has a tie already or is joined already, two contexts of a tie that
+  hold a table of one name (it says which to rename in which context), and a context named last
   whose tie ties it to contexts after it.
 - **The rules**: `tied` is new, of the workspace as a whole: each row of a `joins` names its
   context's tie, no tie is left out, ties run to contexts after their own, a context has one tie

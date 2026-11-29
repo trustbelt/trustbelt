@@ -39,9 +39,10 @@ vX.Y.Z -- crates/trustbelt-dsl`) for a form the section leaves out.
 ## The rehearsal
 
 It needs `trustbelt check` passed in the repository, Verus installed (`trustbelt setup`) and
-about 2 GB of disk; cargo takes every crate from its cache, and only `trustbelt setup` reaches the
-network, for rustup. On an arm64 machine of 12 cores, installing the tool takes about 40 s, and
-the first full `trustbelt check` of two new contexts, a tie and a `joins` some 35 s. Every dependency is vendored into a
+about 2 GB of disk. `cargo package` updates the index of crates.io, and `trustbelt setup` reaches
+the network for rustup; past those, cargo takes every crate from its cache. On an arm64 machine
+of 12 cores, installing the tool takes about 40 s, and the first full `trustbelt check` of two new
+contexts, a tie and a `joins`, from a cold target, some 43 s. Every dependency is vendored into a
 directory, the six packaged crates are put beside them, and a scratch `CARGO_HOME` makes that
 directory stand in for crates.io, so a lockfile still names crates.io with a checksum for each
 crate. Never put a `.cargo/` directory in a workspace for it: `verify` and `check` refuse one.
@@ -115,7 +116,7 @@ What to expect, from 0.3.0:
 | `cargo install trustbelt --locked` | `` Installed package `trustbelt v0.3.0` ``, in some 40 s; `trustbelt --version` prints `trustbelt 0.3.0` |
 | `new desk` | that it wrote `desk-domain` "on the frame and its macros 0.3.0 from crates.io" |
 | `check` | `verify: desk-domain: 100 verified, 0 errors`; with the shop, also `shop-domain: 258 verified, 0 errors`, and the gate `test` runs the shop's 14 tests of the conformance run on the packaged `trustbelt-conformance` and `trustbelt-application` |
-| two contexts, a tie of one to the other and a `joins` of both, each begun by `new` (`--tie-of .. --to ..`, `--joins ..`) | the first full `check` in some 35 s, and a `check` with nothing changed in some 1 s |
+| two contexts by `new`, `open: nothing,` written last in each, then their tie by `new --tie-of .. --to ..` and the whole by `new --joins ..` | the first full `check`, from a cold target, in some 43 s, and a `check` with nothing changed in some 1 s |
 | a tool built from the checkout, on the same workspace | refused by the rule `macros`: the manifest of `trustbelt-dsl` differs from line 1 |
 
 Verus proves `vstd` and the frame again in the user's workspace, as dependencies (`--no-cheating`

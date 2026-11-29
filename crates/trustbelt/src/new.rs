@@ -341,6 +341,45 @@ struct Declared {
     tie_of: Option<String>,
     opens: bool,
     joined: Vec<String>,
+    /// The tables its block declares, by name, in its order: a tie names them bare.
+    tables: Vec<String>,
+}
+
+/// The names of the tables a declaring block of the context `name` holds: the first braces after
+/// its name, each entry's word before its `:`.
+fn tables_of(tokens: &proc_macro2::TokenStream, name: &str) -> Vec<String> {
+    use proc_macro2::{Delimiter, TokenTree};
+    let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
+    let Some(at) = trees
+        .iter()
+        .position(|t| matches!(t, TokenTree::Ident(w) if w == name))
+    else {
+        return Vec::new();
+    };
+    let Some(TokenTree::Group(group)) = trees.get(at + 1) else {
+        return Vec::new();
+    };
+    if group.delimiter() != Delimiter::Brace {
+        return Vec::new();
+    }
+    let inside: Vec<TokenTree> = group.stream().into_iter().collect();
+    let mut tables = Vec::new();
+    let mut entry_starts = true;
+    for (i, tree) in inside.iter().enumerate() {
+        match tree {
+            TokenTree::Punct(p) if p.as_char() == ',' => entry_starts = true,
+            TokenTree::Ident(word) if entry_starts => {
+                if matches!(inside.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == ':') {
+                    tables.push(word.to_string());
+                }
+                entry_starts = false;
+            }
+            TokenTree::Punct(p) if p.as_char() == '#' => {}
+            TokenTree::Group(g) if g.delimiter() == Delimiter::Bracket => {}
+            _ => entry_starts = false,
+        }
+    }
+    tables
 }
 
 fn declared(workspace: &Workspace, package: &str) -> Result<Declared> {
@@ -375,6 +414,7 @@ fn declared(workspace: &Workspace, package: &str) -> Result<Declared> {
     let mut tie = None;
     let mut opens = false;
     let mut joined = Vec::new();
+    let mut tables = Vec::new();
     for path in crate::modules::files(found)?.files {
         let text = std::fs::read_to_string(&path)?;
         for (_, _, tokens) in crate::tied::blocks_of(&path, &text) {
@@ -384,6 +424,7 @@ fn declared(workspace: &Workspace, package: &str) -> Result<Declared> {
                         .clone()
                         .into_iter()
                         .any(|t| matches!(t, proc_macro2::TokenTree::Ident(w) if w == "open"));
+                    tables = tables_of(&tokens, &name.0);
                     context = Some(name.0);
                 }
                 crate::blocks::Head::Tie { left, .. } => tie = Some(left.0),
@@ -400,18 +441,21 @@ fn declared(workspace: &Workspace, package: &str) -> Result<Declared> {
             tie_of: None,
             opens,
             joined,
+            tables,
         }),
         (None, Some(left)) => Ok(Declared {
             name: format!("{left}Tie"),
             tie_of: Some(left),
             opens: false,
             joined,
+            tables: Vec::new(),
         }),
         (None, None) => Ok(Declared {
             name: String::new(),
             tie_of: None,
             opens: false,
             joined,
+            tables: Vec::new(),
         }),
     }
 }
@@ -573,6 +617,24 @@ pub fn tie(name: &str, left: &str, to: &[String]) -> Result<bool> {
     let mut others = Vec::new();
     for crate_ in to {
         others.push(joinable(&workspace, crate_)?);
+    }
+    // A tie names the tables of the contexts it ties bare: no two of them hold one of a name.
+    let mut seen: Vec<(String, String, String)> = Vec::new();
+    for (crate_, context) in std::iter::once((left, &left_context))
+        .chain(to.iter().map(String::as_str).zip(others.iter()))
+    {
+        for table in declared(&workspace, crate_)?.tables {
+            if let Some((_, first, first_crate)) = seen.iter().find(|(t, _, _)| *t == table) {
+                bail!(
+                    "`{context}` of `{crate_}` holds a table `{table}`, and so does `{first}` of \
+                     `{first_crate}`: a tie names the tables of the contexts it ties bare, so no \
+                     two of them hold a table of one name. Rename the table `{table}` in \
+                     `{context}` (its row in the block's tables, and each place the crate names \
+                     it), or in `{first}`, then run `new` again"
+                );
+            }
+            seen.push((table, context.clone(), crate_.to_string()));
+        }
     }
     let mut uses: Vec<String> = std::iter::once((left, &left_context))
         .chain(to.iter().map(String::as_str).zip(others.iter()))

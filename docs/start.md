@@ -10,6 +10,9 @@ does not verify. What you write is read by a person as written, or in the docume
 from it (`DOMAIN.md`); what they read is what Verus proves. Everything around the domain, the
 store, the web, the queue, stays the user's choice.
 
+A larger domain is several bounded contexts, each a crate of its own, tied and joined into one:
+`trustbelt docs blocks several`.
+
 ## install: Installing the tool, the root manifest of a workspace, and the pinned Verus.
 
 From crates.io, in a repository of your own. It needs `rustup`, and a network connection once.

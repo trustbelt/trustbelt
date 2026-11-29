@@ -193,15 +193,15 @@ Limits of what a domain can say:
   puts off inside the other context. A tie's `attempt` needs the frame to say what a rejected
   entry leaves in both contexts.
 
-- **A context holds at most 150 commands, and one of 150 takes 6 to 9 minutes.** Verus proves a
+- **A context holds at most 150 commands, and one of 150 takes 4 to 9 minutes.** Verus proves a
   crate in one process, and refuses to prove a part of it with `--no-cheating`, so the gate cannot
   split a context; `bounded_context!` refuses more than 150 (`MOST_COMMANDS`; `docs/domain.md`,
-  "How large a context can be"). Since 27 November each block writes what it becomes in a module
-  of its own, the context's lemmas and working set in pieces of ten commands, and `verify` gives
-  Verus the threads that fit in the memory there is: 150 commands verify in 9 min 19 s with one
-  thread in 6.2 GB, or 6 min 20 s with two in 8.8 GB, where they took 10 min 13 s in 8.5 GB; 200
-  commands take 17 min 22 s with one thread in 8.7 GB, too little room under 10 GB to raise the
-  limit. What remains, measured that day: the state Verus sets up for each module it
+  "How large a context can be"). Each block writes what it becomes in a module of its own, the
+  context's lemmas and working set in pieces of ten commands, and `verify` gives Verus the threads
+  that fit in the memory there is: 150 commands verify in 4 min 37 s with four threads in 8.9 GB
+  (29 November), or in some 9 minutes with one in 5.4 GB; 200 commands took 17 min 22 s with one
+  thread in 8.7 GB (27 November), too little room under 10 GB to raise the limit. What remained
+  on 27 November: the state Verus sets up for each module it
   proves, some 8 MB a module at 150 commands, set up for every module at the start and kept to
   the end, and a fixed time for each, some 0.75 s at 150 (the 195 modules of the aggregates and
   commands take 146 s of 673 s of CPU, with 4 threads); the scenarios' walks (125 to 145 s); and

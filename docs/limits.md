@@ -77,7 +77,8 @@ what the page says instead, tell your person which limit the business met, and g
 - **The business needs**: a very large context.
 - **The limit**: at most 150 commands, refused at the context's name past that. Verus holds a
   context in one process, whose memory grows with each command and each thread: 150 commands need
-  some 5.4 GB with one thread and 8.6 GB with four, which `trustbelt verify` gives it under 10 GB;
+  some 5.4 GB and 9 minutes with one thread, or 8.9 GB and 4 min 37 s with the four `trustbelt
+  verify` gives them under 10 GB;
   a context of 30 to 90 commands is proved in some 20 s to a minute and a half on 12 cores.
 - **Write instead**: several contexts, each a crate, tied and joined into one (`trustbelt docs
   blocks several`); or, where they only ask each other, contexts that share a crate of values.

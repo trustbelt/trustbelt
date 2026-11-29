@@ -1527,9 +1527,10 @@ What grows, and what was done, each measured on 27 November unless it says other
   `#[verifier::spinoff_prover]`, a module for one function, made Verus fail on the context's
   proofs (`hide(step)` in a function spun off) and doubled the time of the frame's slowest lemma.
 - **Each thread of Verus needs memory that grows with the context**, the second most and each
-  after it less: at 150 commands 6.2 GB with one thread and 8.8 GB with two; at 80, 3.4 GB with
-  one, 4.7 with 4 and 5.7 with 11. `trustbelt verify` estimates what the largest context needs
-  (`MEMORY_HELD`, `MEMORY_THREADS`, fitted to these runs and rounded up), reads the memory free to
+  after it less (28 November, once the tool no longer held 0.8 GB while Verus ran): at 150
+  commands 5.4 GB with one thread, 7.9 with two and 8.6 with four; at 80, 3.1 GB with one, 4.3
+  with four and 5.3 with 11. `trustbelt verify` estimates what the largest context needs
+  (`MEMORY_ONE`, `MEMORY_SECOND`, `MEMORY_MORE`, fitted to these runs and rounded up), reads the memory free to
   it (under the limit of its group of control, else what the machine has available), gives Verus
   the most threads whose estimate fits in 95% of it, and says so in one line;
   `TRUSTBELT_VERIFY_THREADS=<n>` sets another number.

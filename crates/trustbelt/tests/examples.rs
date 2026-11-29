@@ -1848,6 +1848,70 @@ fn a_new_domain_passes_every_gate() -> Result<()> {
     Ok(())
 }
 
+/// `trustbelt new <tie> --tie-of <crate> --to <crate>` refuses, before it writes anything, two
+/// contexts that hold a table of one name, which a tie names bare: two crates written by `new`,
+/// each opening nothing, hold `items` both. It says which table to rename in which context.
+#[test]
+fn a_tie_of_two_contexts_with_a_table_of_one_name_is_refused_before_it_is_written() -> Result<()> {
+    let copy = copies::warm("shared")?;
+    let manifest = copy.path().join("Cargo.toml");
+    let (left, right) = [("stall", "booth"), ("kiosk", "counter")]
+        .into_iter()
+        .find(|(a, b)| !copy.path().join(a).exists() && !copy.path().join(b).exists())
+        .ok_or("the checkout holds a stall, a booth, a kiosk and a counter")?;
+    for name in [left, right] {
+        let (code, printed) = trustbelt(copy.path(), &["new", name])?;
+        assert_eq!(code, Some(0), "{printed}");
+        let lib = copy.path().join(name).join("domain/src/lib.rs");
+        let text = std::fs::read_to_string(&lib)?;
+        let last = "    invariants: none,\n}\n\nscenario!";
+        assert_eq!(text.matches(last).count(), 1, "{text}");
+        std::fs::write(
+            &lib,
+            text.replacen(
+                last,
+                "    invariants: none,\n\n    open: nothing,\n}\n\nscenario!",
+                1,
+            ),
+        )?;
+    }
+    let members = std::fs::read_to_string(&manifest)?;
+    let tie = format!("{left}-tie");
+    let (code, printed) = trustbelt(
+        copy.path(),
+        &[
+            "new",
+            &tie,
+            "--tie-of",
+            &format!("{left}-domain"),
+            "--to",
+            &format!("{right}-domain"),
+        ],
+    )?;
+    assert_eq!(code, Some(1), "{printed}");
+    let context = |name: &str| {
+        let mut chars = name.chars();
+        chars
+            .next()
+            .map(|c| c.to_uppercase().chain(chars).collect::<String>())
+            .unwrap_or_default()
+    };
+    for said in [
+        format!(
+            "`{}` of `{right}-domain` holds a table `items`, and so does `{}` of `{left}-domain`",
+            context(right),
+            context(left)
+        ),
+        "a tie names the tables of the contexts it ties bare".to_string(),
+        format!("Rename the table `items` in `{}`", context(right)),
+    ] {
+        assert!(printed.contains(&said), "`{said}` is not in: {printed}");
+    }
+    assert!(!copy.path().join(&tie).exists(), "`new` wrote the tie");
+    assert_eq!(std::fs::read_to_string(&manifest)?, members);
+    Ok(())
+}
+
 /// The manifest of an application crate above the shop as 0.1.0 wrote one: proved, of the layer
 /// `application`. The kind is gone: an application is a plain crate.
 const SHOP_APPLICATION_MANIFEST: &str = r#"[package]
