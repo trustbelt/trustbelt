@@ -309,11 +309,11 @@ pub trait Held: Over {
 /// A working set that is carried out (`carry`) and that a store drives: of a whole bounded
 /// context, every fact of each command checked where it is carried out. A context with a command
 /// whose fact a tie states (`facts: tied`) has no `Whole`: alone, that fact would be free, so it is
-/// driven only joined with the contexts it is tied to, as one side of the pair
-/// (`pair::BothWorking`), which is `Whole` and drives its sides without asking it of them.
+/// driven only joined with the contexts it is tied to, as the left of a pair with its own tie
+/// (`pair::BothWorking`), which is `Whole` where its right is.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a whole bounded context that a store drives alone",
-    note = "a context with a command whose fact a tie states (`facts: tied`) is driven only joined with the contexts it is tied to: drive the working set the `joins` that joins it writes, `<Joined>Working` over a port of each context, in the order of `joins` (the tool hire's `HireWorking<BookingsInMemory, CoursesInMemory, RacksInMemory, MembersInMemory>`; `trustbelt docs blocks tie joins`); any other context gets `Whole` for `<Context>Working` over any port from `bounded_context!`"
+    note = "a context with a command whose fact a tie states (`facts: tied`) is driven only joined with the contexts it is tied to, beside them in a pair with its own tie, never `Untied` and never on the right of a pair: drive the working set the `joins` that joins it writes, `<Joined>Working` over a port of each context, in the order of `joins` (the tool hire's `HireWorking<BookingsInMemory, CoursesInMemory, RacksInMemory, MembersInMemory>`; `trustbelt docs blocks tie joins`); any other context gets `Whole` for `<Context>Working` over any port from `bounded_context!`"
 )]
 pub trait Whole: Working {
 

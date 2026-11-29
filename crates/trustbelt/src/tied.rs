@@ -336,9 +336,31 @@ pub fn tied(blocks: &[Block]) -> Vec<Finding> {
             if let Some(declared) = read
                 .iter()
                 .find(|r| matches!(&r.what, What::Context { name: n, .. } if n == row))
-                && let Some(message) = taken_directly(joins, row, &declared.krate)
             {
-                found(&joins.path, *line, format!("`{name}`: {message}"));
+                // A context, as a tie, is taken directly from the crate that declares it.
+                if let Some(message) = taken_directly(joins, row, &declared.krate) {
+                    found(&joins.path, *line, format!("`{name}`: {message}"));
+                } else if let Some((taken, _)) = joins
+                    .imports
+                    .iter()
+                    .find(|(path, imported)| imported == row && *path != declared.krate)
+                {
+                    found(
+                        &joins.path,
+                        *line,
+                        format!(
+                            "`{name}` takes `{row}` from the crate `{}`, and the context `{row}` \
+                             is the one of the crate `{}` at {}:{}: a `joins` imports each \
+                             context and tie it names directly from the crate that declares it, \
+                             `use {}::{row};`",
+                            taken.replace('_', "-"),
+                            declared.krate.replace('_', "-"),
+                            declared.path.display(),
+                            declared.line,
+                            declared.krate
+                        ),
+                    );
+                }
             }
             match context(row) {
                 Some((false, _)) => found(
@@ -417,8 +439,9 @@ pub fn tied(blocks: &[Block]) -> Vec<Finding> {
                             *line,
                             format!(
                                 "`{name}` takes `{tie}` from the crate `{}`, and the tie of `{row}` \
-                                 is the one of the crate `{}` at {}:{}: import it from there, `use \
-                                 {}::{tie};`",
+                                 is the one of the crate `{}` at {}:{}: a `joins` imports each \
+                                 context and tie it names directly from the crate that declares \
+                                 it, `use {}::{tie};`",
                                 taken.replace('_', "-"),
                                 found_tie.krate.replace('_', "-"),
                                 found_tie.path.display(),

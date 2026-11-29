@@ -48,6 +48,10 @@ pub trait Asks<WC: Working>: Sized {
 
 /// The code of `Finds`: the working set of the context found in the working set of the whole,
 /// asked a question there, and an internal command of that context issued as one of the whole.
+#[diagnostic::on_unimplemented(
+    message = "the tie's locator `{Self}` does not find `{WC}` in `{WT}`",
+    note = "a tie stands in a pair only beside the contexts it names after `to`, where the locators of `joins` find them: drive the working set the `joins` writes, `<Joined>Working` over a port of each context, in the order of `joins` (`trustbelt docs blocks tie joins`), and never name a pair of a tie by hand"
+)]
 pub trait Reaches<WC: Working, WT: Working>: Finds<WC::Context, WT::Context> where
     WC::Context: Open,
     WT::Context: Open,
@@ -125,8 +129,10 @@ pub trait Knit<WA: Completes, WB: Working>: Link<WA::Context, WB::Context> where
 }
 
 /// The code of two contexts side by side that nothing ties: nothing issued into the right, no
-/// fact of the left about it, and each command of the left completed by the left alone.
-impl<WA: Completes, WB: Working> Knit<WA, WB> for Untied where
+/// fact of the left about it, and each command of the left completed by the left alone. Only a
+/// left that is `Whole` stands untied, a context no tie states a fact of: a tied one stands in a
+/// pair only with its own tie, which checks its facts.
+impl<WA: Completes + Whole, WB: Working> Knit<WA, WB> for Untied where
     WA::Context: Open,
     WB::Context: Open,
  {
@@ -506,11 +512,13 @@ impl<WA, WB, K> Over for BothWorking<WA, WB, K> where
     }
 }
 
-/// A pair is a whole a store drives, its sides held in memory, whether or not either is `Whole`
-/// alone: a fact a tie states of one is checked in the pair.
+/// A pair is a whole a store drives: its left stands with the tie that checks the facts stated
+/// of it (`Untied` only for a left that is `Whole`), and its right is a whole itself, a context
+/// no tie states a fact of or the pair of the contexts after, so that no tied context is driven
+/// but joined with its own tie.
 impl<WA, WB, K> Whole for BothWorking<WA, WB, K> where
     WA: Joinable + Completes,
-    WB: Joinable + Completes,
+    WB: Joinable + Completes + Whole,
     WA::Context: Open,
     WB::Context: Open,
     K: Knit<WA, WB>,

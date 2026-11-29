@@ -25,7 +25,7 @@ fn said(docs: &[syn::Attribute]) -> String {
 pub fn document(
     package: &str,
     blocks: &[Block],
-    lemmas: &[crate::document::Lemma],
+    by_hand: &crate::document::ByHand,
 ) -> Result<Option<Vec<Page>>, Refusal> {
     for block in blocks {
         let failed = |error: syn::Error| Refusal {
@@ -35,11 +35,11 @@ pub fn document(
         match crate::read::block(&block.macro_name, &block.tokens) {
             Parsed::Tie(tie) => {
                 let tie = tie.map_err(failed)?;
-                return Ok(Some(vec![tie_page(package, &tie)]));
+                return Ok(Some(vec![tie_page(package, &tie, by_hand)]));
             }
             Parsed::Joins(joins) => {
                 let joins = joins.map_err(failed)?;
-                return Ok(Some(vec![joins_page(package, &joins, lemmas)]));
+                return Ok(Some(vec![joins_page(package, &joins, by_hand)]));
             }
             _ => {}
         }
@@ -59,7 +59,7 @@ fn page(lines: Vec<String>) -> Page {
     }
 }
 
-fn tie_page(package: &str, tie: &crate::tie::Tie) -> Page {
+fn tie_page(package: &str, tie: &crate::tie::Tie, by_hand: &crate::document::ByHand) -> Page {
     let left = &tie.left;
     let to: Vec<String> = tie.to.iter().map(|c| format!("`{c}`")).collect();
     let to = crate::document::text::listed(&to, "and");
@@ -152,7 +152,36 @@ fn tie_page(package: &str, tie: &crate::tie::Tie) -> Page {
         }
         out.push(String::new());
     }
+    out.extend(helpers(by_hand, "An invariant across"));
     page(out)
+}
+
+/// The helper formulas written by hand in the crate of a tie or a `joins`, each with its doc
+/// comment and its body as written: what a condition or a theorem says through one is part of
+/// what it says, so it is printed with it. Nothing where the crate writes none.
+fn helpers(by_hand: &crate::document::ByHand, what: &str) -> Vec<String> {
+    let own: Vec<&crate::document::Helper> = by_hand
+        .helpers
+        .iter()
+        .filter(|h| h.from.is_none())
+        .collect();
+    if own.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![
+        String::new(),
+        "## The helper formulas".to_string(),
+        String::new(),
+        format!(
+            "{what} above may call a formula written by hand in this crate, a `spec fn`; what the \
+             formula says is part of what it says. Each is here, with its doc comment and as written."
+        ),
+        String::new(),
+    ];
+    for helper in own {
+        out.extend(crate::document::write::helper_lines(helper));
+    }
+    out
 }
 
 /// The formula without its trigger, as the document of a context prints an invariant.
@@ -177,7 +206,7 @@ fn without_trigger(formula: &TokenStream) -> TokenStream {
 fn joins_page(
     package: &str,
     joins: &crate::joins::Joins,
-    lemmas: &[crate::document::Lemma],
+    by_hand: &crate::document::ByHand,
 ) -> Page {
     let name = &joins.name;
     let mut out = vec![
@@ -228,7 +257,7 @@ fn joins_page(
         out.push(String::new());
         out.push(format!("### `{named}`"));
         out.push(String::new());
-        match lemmas.iter().find(|lemma| lemma.name == named) {
+        match by_hand.lemmas.iter().find(|lemma| lemma.name == named) {
             Some(lemma) => {
                 if let Some(doc) = &lemma.doc {
                     out.push(doc.clone());
@@ -241,5 +270,6 @@ fn joins_page(
             None => out.push("(no `proof fn` of this name stands in the crate)".to_string()),
         }
     }
+    out.extend(helpers(by_hand, "A theorem"));
     page(out)
 }

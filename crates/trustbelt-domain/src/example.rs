@@ -1130,10 +1130,8 @@ impl Over for BookingsWorking {
     }
 }
 
-impl Whole for BookingsWorking {
-
-}
-
+// The bookings are not `Whole`: what `Ask` says of the members is checked only in the pair, by
+// `Rewards`, so they are driven only as its left.
 impl Held for BookingsWorking {
     fn initial() -> (port: Bookings) {
         Bookings { booking: Booking::NotAsked }

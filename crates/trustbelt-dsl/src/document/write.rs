@@ -2087,7 +2087,7 @@ fn value_table(values: &[super::model::Value]) -> Vec<String> {
 
 /// One helper formula, as lines: its heading, which names its crate when it is a crate of shared
 /// values, its doc comment and its text as written.
-fn helper_lines(helper: &Helper) -> Vec<String> {
+pub(crate) fn helper_lines(helper: &Helper) -> Vec<String> {
     let mut out = vec![match &helper.from {
         None => format!("### `{}`", helper.name),
         Some(package) => format!("### `{}`, of `{package}`", helper.name),

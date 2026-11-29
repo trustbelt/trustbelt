@@ -217,7 +217,7 @@ fn document_of(
         return Ok(Some(pages));
     }
     // A crate of a tie, or of a `joins`: a document of its own, and each context keeps its own.
-    if let Some(pages) = document::tied::document(package, &all, &by_hand.lemmas).map_err(cannot)? {
+    if let Some(pages) = document::tied::document(package, &all, &by_hand).map_err(cannot)? {
         return Ok(Some(pages));
     }
     for crate_ in shared {

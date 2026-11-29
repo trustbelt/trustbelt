@@ -194,10 +194,36 @@ fn the_tool_hire_passes_every_gate_in_a_copy() -> Result<()> {
     let _alone = ONE_AT_A_TIME.lock();
     let dir = tempfile::tempdir()?;
     copy_hire(dir.path())?;
+    // A helper formula by hand in the joined crate, which a theorem says what it says through:
+    // the document prints it with its body.
+    let joined = dir.path().join("hire/src/lib.rs");
+    let text = std::fs::read_to_string(&joined)?;
+    let helper = "/// Whether the member of a booking collected is rewarded, in the whole.\npub open spec \
+                  fn spec_collected_is_rewarded(whole: Hire, booking: BookingId) -> bool {\n    \
+                  whole.left.bookings[booking] is Collected ==> whole.right.right.right.members[\
+                  whole.left.bookings[booking]->Collected_0.member] is Rewarded\n}\n\n} // verus!";
+    let ensures = "    ensures\n        whole.right.right.right.members.contains_key(\n";
+    assert_eq!(text.matches("} // verus!").count(), 1, "{text}");
+    assert_eq!(text.matches(ensures).count(), 1, "{text}");
+    let text = text.replacen("} // verus!", helper, 1).replacen(
+        ensures,
+        "    ensures\n        spec_collected_is_rewarded(whole, booking),\n        \
+         whole.right.right.right.members.contains_key(\n",
+        1,
+    );
+    std::fs::write(&joined, text)?;
+    let (said, formatted) = trustbelt(dir.path(), &["fmt"])?;
+    assert!(formatted, "{said}");
     documents(dir.path())?;
-    // The document of the whole prints each theorem by its statement, as written.
+    // The document of the whole prints each theorem by its statement, as written, and each
+    // helper formula of the crate by its body.
     let whole = std::fs::read_to_string(dir.path().join("hire/DOMAIN.md"))?;
     for part in [
+        "        spec_collected_is_rewarded(whole, booking),",
+        "## The helper formulas",
+        "### `spec_collected_is_rewarded`",
+        "Whether the member of a booking collected is rewarded, in the whole.",
+        "pub open spec fn spec_collected_is_rewarded(whole: Hire, booking: BookingId) -> bool {",
         "### `lemma_a_member_collecting_on_a_seat_is_rewarded_and_joined`",
         "What the two ties say together of the whole",
         "        whole.right.left.seats[seat] is Taken,",
@@ -237,6 +263,8 @@ struct Mistake {
     package: &'static str,
     proved: bool,
     first: &'static str,
+    /// What else the tool or the compiler must say, anywhere in what it printed.
+    also: &'static [&'static str],
 }
 
 /// A crate of a second tie of the bookings, to the racks: its manifest.
@@ -252,6 +280,19 @@ const SECOND_TIE_WRAPPED: &str = "//! A second tie of the bookings.\n\nuse booki
 /// A reviewer's attack: the bookings, whose fact a tie states, carried out alone with `carry`,
 /// and executed by a store of the application's own over them alone.
 const LONE: &str = "//! Reviewer: a context with a fact a tie states, driven alone.\nuse bookings::{Ask, BookingsInMemory, BookingsWorking};\nuse hire_values::{BookingId, MemberId, Membership};\nuse trustbelt_application::store::{\n    CommandId, Conflict, Decided, DecidedOf, Opened, OutgoingOf, Place, ReceiptOf, Store, Tries, execute,\n};\nuse trustbelt_domain::context::Routed;\nuse trustbelt_domain::work::{Held, Over, Work, Working, carry};\n\ntype W = BookingsWorking<BookingsInMemory>;\n\nfn untrue() -> bookings::External {\n    // Member 9 was never enrolled anywhere.\n    bookings::External::Ask(BookingId(1), Ask { member: MemberId(9), membership: Membership::Member })\n}\n\npub fn carried_alone_through_held_and_carry() {\n    let mut working = W::over(<W as Held>::initial());\n    assert!(working.checks(&untrue()));\n    let work = carry(&mut working, &Routed::External(untrue())).expect(\"carried\");\n    println!(\"carry alone: {:?}\", work.happened);\n    let port = working.written();\n    println!(\"stored alone: {:?}\", port.bookings.get(&BookingId(1)));\n}\n\n/// A store of the application's own over the lone context: what a store over a database is.\nstruct Lone {\n    held: BookingsInMemory,\n}\n\nimpl Store for Lone {\n    type Working = W;\n    fn replied(&mut self, _: CommandId) -> Option<ReceiptOf<W>> { None }\n    fn open(&mut self, _: CommandId) -> Opened<W, ReceiptOf<W>> { Opened::Working(W::over(<W as Held>::copied(&self.held))) }\n    fn abandon(&mut self, _: W) {}\n    fn reject(&mut self, _: CommandId, _: &bookings::Actor, _: &bookings::External, _: W, _: &DecidedOf<W>) -> Result<(), Conflict> { Ok(()) }\n    fn commit(&mut self, _: CommandId, _: &bookings::Actor, _: &bookings::External, working: W, _: Work<bookings::Bookings>, _: &DecidedOf<W>) -> Result<(), Conflict> {\n        self.held = working.written();\n        Ok(())\n    }\n    fn entry(&mut self, _: Place) -> Option<OutgoingOf<W>> { None }\n    fn undelivered(&mut self) -> Option<Place> { None }\n    fn deliver(&mut self, _: Place) {}\n}\n\npub fn executed_alone_through_a_store_of_the_applications_own() {\n    let mut store = Lone { held: <W as Held>::initial() };\n    let asked = execute(&mut store, CommandId::Sent(1), &bookings::Actor::Customer(MemberId(9)), &untrue(), Tries { count: 1 });\n    println!(\"execute alone: {asked:?}\");\n    assert_eq!(asked, Ok(Decided::Happened { awaited: None }));\n    println!(\"stored: {:?}\", store.held.bookings.get(&BookingId(1)));\n}\n";
+
+/// The reviewer's pair: the bookings, whose fact of `Ask` a tie states, beside the racks, which
+/// nothing ties, as a pair of the application's own with `Untied`.
+const UNTIED_PAIR: &str = "//! Reviewer: a tied context driven through a pair of the application's own choosing.\nuse bookings::{Ask, BookingsInMemory, BookingsWorking};\nuse hire_values::{BookingId, MemberId, Membership};\nuse racks::{RacksInMemory, RacksWorking};\nuse trustbelt_application::memory::Memory;\nuse trustbelt_application::store::{CommandId, Tries, execute};\nuse trustbelt_domain::both::{Either, Untied};\nuse trustbelt_domain::pair::BothWorking;\n\ntype W = BookingsWorking<BookingsInMemory>;\ntype Mine = BothWorking<W, RacksWorking<RacksInMemory>, Untied>;\n\nfn untrue() -> bookings::External {\n    bookings::External::Ask(BookingId(1), Ask { member: MemberId(9), membership: Membership::Member })\n}\n\npub fn through_a_pair_of_the_applications_own_with_untied() {\n    let mut store: Memory<Mine> = Memory::new();\n    let asked = execute(&mut store, CommandId::Sent(1), &Either::Left(bookings::Actor::Customer(MemberId(9))), &Either::Left(untrue()), Tries { count: 1 });\n    println!(\"{asked:?}\");\n}\n";
+
+/// The same pair turned: the tied context on the right, where nothing could tie it.
+const TURNED_PAIR: &str = "//! Reviewer: the racks beside the bookings, the tied context on the right.\nuse bookings::{Ask, BookingsInMemory, BookingsWorking};\nuse hire_values::{BookingId, MemberId, Membership};\nuse racks::{RacksInMemory, RacksWorking};\nuse trustbelt_application::memory::Memory;\nuse trustbelt_application::store::{CommandId, Tries, execute};\nuse trustbelt_domain::both::{Either, Untied};\nuse trustbelt_domain::pair::BothWorking;\n\ntype W = BookingsWorking<BookingsInMemory>;\ntype Turned = BothWorking<RacksWorking<RacksInMemory>, W, Untied>;\n\nfn untrue() -> bookings::External {\n    bookings::External::Ask(BookingId(1), Ask { member: MemberId(9), membership: Membership::Member })\n}\n\npub fn through_a_pair_with_the_tied_context_on_the_right() {\n    let mut store: Memory<Turned> = Memory::new();\n    let asked = execute(&mut store, CommandId::Sent(1), &Either::Right(bookings::Actor::Customer(MemberId(9))), &Either::Right(untrue()), Tries { count: 1 });\n    println!(\"{asked:?}\");\n}\n";
+
+/// The tie of the bookings, which reads the members, set beside the racks.
+const WRONG_SIDES: &str = "//! A real tie with the wrong sides: the tie of the bookings beside the racks.\nuse bookings::{BookingsInMemory, BookingsWorking};\nuse bookings_tie::BookingsTie;\nuse racks::{RacksInMemory, RacksWorking};\nuse trustbelt_application::memory::Memory;\nuse trustbelt_domain::both::Last;\nuse trustbelt_domain::pair::BothWorking;\n\ntype Wrong = BothWorking<BookingsWorking<BookingsInMemory>, RacksWorking<RacksInMemory>, BookingsTie<Last>>;\n\npub fn the_tie_of_the_bookings_beside_the_racks() {\n    let store: Memory<Wrong> = Memory::new();\n    let _ = store;\n}\n";
+
+/// A crate that hands the bookings on: its manifest, a plain crate.
+const RELAY_MANIFEST: &str = "[package]\nname = \"relay\"\ndescription = \"Hands the bookings on\"\nversion.workspace = true\nedition.workspace = true\npublish.workspace = true\n\n[dependencies]\nbookings.workspace = true\n\n[lints]\nworkspace = true\n";
 
 /// A crate of a tie of the members, to the racks: its manifest.
 const MEMBERS_TIE_MANIFEST: &str = "[package]\nname = \"members-tie\"\ndescription = \"A tie of the members\"\nversion.workspace = true\nedition.workspace = true\npublish.workspace = true\n\n[dependencies]\nvstd.workspace = true\ntrustbelt-domain.workspace = true\ntrustbelt-macros.workspace = true\nmembers.workspace = true\nracks.workspace = true\n\n[package.metadata.verus]\nverify = true\n\n[lints]\nworkspace = true\n";
@@ -281,6 +322,40 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: true,
         first: "`Hire`: `BookingsTie` is imported through `crate::relay`: a `joins` imports each context and tie it names directly from the crate that declares it, `use bookings_tie::BookingsTie;`",
+        also: &[],
+    },
+    Mistake {
+        what: "a context taken through another crate",
+        edits: &[
+            (
+                "Cargo.toml",
+                "\"hire\", \"application\"]",
+                "\"hire\", \"application\", \"relay\"]",
+            ),
+            (
+                "hire/Cargo.toml",
+                "bookings-tie.workspace = true",
+                "bookings-tie.workspace = true\nrelay = { path = \"../relay\" }",
+            ),
+            (
+                "hire/src/lib.rs",
+                "use bookings::Bookings;",
+                "use relay::Bookings;",
+            ),
+        ],
+        added: &[
+            ("relay/Cargo.toml", RELAY_MANIFEST),
+            (
+                "relay/src/lib.rs",
+                "//! Where the bookings come from.\n\npub use bookings::Bookings;\n",
+            ),
+        ],
+        package: "hire",
+        proved: true,
+        first: "`Hire` takes `Bookings` from the crate `relay`, and the context `Bookings` is the one of the crate `bookings` at",
+        also: &[
+            "a `joins` imports each context and tie it names directly from the crate that declares it, `use bookings::Bookings;`",
+        ],
     },
     Mistake {
         what: "a second tie wrapped in `verus!`, taken through a module of the joined crate, with `-p`",
@@ -317,6 +392,7 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: true,
         first: "`Bookings` has two ties, `BookingsTie` of the crate `bookings-",
+        also: &[],
     },
     Mistake {
         what: "a row of the tie that names no event of its command",
@@ -329,6 +405,7 @@ const MISTAKES: &[Mistake] = &[
         package: "bookings-tie",
         proved: true,
         first: "known: bookings-tie/src/lib.rs:27: the row `Collect::Colected` of the tie names `Colected`, and `Collect` has no event `Colected`",
+        also: &[],
     },
     Mistake {
         what: "a fact of the tie that names no state of the other context's aggregate",
@@ -341,6 +418,7 @@ const MISTAKES: &[Mistake] = &[
         package: "bookings-tie",
         proved: true,
         first: "the fact of `Ask` in the tie names `Joind`, and `Member` has no state `Joind`",
+        also: &[],
     },
     Mistake {
         what: "a proof of the tie that is no lemma of its crate",
@@ -353,6 +431,7 @@ const MISTAKES: &[Mistake] = &[
         package: "bookings-tie",
         proved: true,
         first: "`Collect proved by lemma_nowhere` names `lemma_nowhere`, which is no `proof fn` written by hand in this crate",
+        also: &[],
     },
     Mistake {
         what: "a theorem of the whole that is no lemma of its crate",
@@ -365,6 +444,7 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: true,
         first: "`theorems` names `lemma_nowhere`, which is no `proof fn` written by hand in this crate",
+        also: &[],
     },
     Mistake {
         what: "a scenario of the whole",
@@ -377,6 +457,7 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: true,
         first: "a `scenario!` is an example of one bounded context, and this crate joins several into `Hire`",
+        also: &[],
     },
     Mistake {
         what: "a context with a fact a tie states, joined last and untied",
@@ -393,6 +474,7 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: true,
         first: "`Bookings` is not tied in `Hire`, and its command `Ask` says a tie states its fact (`facts: tied`): the last context has nothing after it to be tied to",
+        also: &[],
     },
     Mistake {
         what: "a context with a tie, joined last",
@@ -415,6 +497,7 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: true,
         first: "`Members` is not tied in `Hire`, and the tie of `Members` stands at members-tie/src/lib.rs",
+        also: &[],
     },
     Mistake {
         what: "a second tie of a context, which the joined context takes",
@@ -447,6 +530,7 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: true,
         first: "`Bookings` has two ties, `BookingsTie` of the crate `bookings-",
+        also: &[],
     },
     Mistake {
         what: "a context with a fact a tie states, driven alone: carried, and executed by a store of the application's own",
@@ -459,6 +543,62 @@ const MISTAKES: &[Mistake] = &[
         package: "hire-application",
         proved: false,
         first: "is not a whole bounded context that a store drives alone",
+        also: &[],
+    },
+    Mistake {
+        what: "a tied context beside an untied one, in a pair of the application's own with `Untied`",
+        edits: &[(
+            "application/src/lib.rs",
+            "/// The tool hire's working set over the ports that hold each context in memory.",
+            "pub mod mine;\n\n/// The tool hire's working set over the ports that hold each context in memory.",
+        )],
+        added: &[("application/src/mine.rs", UNTIED_PAIR)],
+        package: "hire-application",
+        proved: false,
+        first: "`bookings::BookingsWorking<BookingsInMemory>` is not a whole bounded context that a store drives alone",
+        also: &[
+            "required for `Untied` to implement `Knit<bookings::BookingsWorking<BookingsInMemory>, RacksWorking<RacksInMemory>>`",
+            "beside them in a pair with its own tie, never `Untied` and never on the right of a pair",
+        ],
+    },
+    Mistake {
+        what: "a tied context on the right of a pair of the application's own",
+        edits: &[(
+            "application/src/lib.rs",
+            "/// The tool hire's working set over the ports that hold each context in memory.",
+            "pub mod turned;\n\n/// The tool hire's working set over the ports that hold each context in memory.",
+        )],
+        added: &[("application/src/turned.rs", TURNED_PAIR)],
+        package: "hire-application",
+        proved: false,
+        first: "`bookings::BookingsWorking<BookingsInMemory>` is not a whole bounded context that a store drives alone",
+        also: &[
+            "required for `BothWorking<RacksWorking<RacksInMemory>, bookings::BookingsWorking<BookingsInMemory>, Untied>` to implement `Whole`",
+            "beside them in a pair with its own tie, never `Untied` and never on the right of a pair",
+        ],
+    },
+    Mistake {
+        what: "a real tie with the wrong sides, in a pair of the application's own",
+        edits: &[
+            (
+                "application/src/lib.rs",
+                "/// The tool hire's working set over the ports that hold each context in memory.",
+                "pub mod wrong;\n\n/// The tool hire's working set over the ports that hold each context in memory.",
+            ),
+            (
+                "application/Cargo.toml",
+                "bookings.workspace = true\n",
+                "bookings.workspace = true\nbookings-tie.workspace = true\n",
+            ),
+        ],
+        added: &[("application/src/wrong.rs", WRONG_SIDES)],
+        package: "hire-application",
+        proved: false,
+        first: "<Last as Locates<RacksWorking<RacksInMemory>>>::Found ==",
+        also: &[
+            "the tie's locator `Last` does not find",
+            "a tie stands in a pair only beside the contexts it names after `to`",
+        ],
     },
     Mistake {
         what: "a fact left out",
@@ -471,6 +611,7 @@ const MISTAKES: &[Mistake] = &[
         package: "bookings-tie",
         proved: false,
         first: "`Ask` of `Bookings` says that a tie states its fact (`facts: tied`), and this tie states none",
+        also: &[],
     },
     Mistake {
         what: "a table not opened",
@@ -483,6 +624,7 @@ const MISTAKES: &[Mistake] = &[
         package: "bookings-tie",
         proved: false,
         first: "`members` is a table of `Members` that it does not open",
+        also: &[],
     },
     Mistake {
         what: "contexts joined in the wrong order",
@@ -495,6 +637,7 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: false,
         first: "`CoursesTie` ties `Courses` to `Members`, which stands before it in `Hire`",
+        also: &[],
     },
     Mistake {
         what: "a tie left out",
@@ -507,6 +650,7 @@ const MISTAKES: &[Mistake] = &[
         package: "hire",
         proved: false,
         first: "`Bookings` is `untied`, and its command `Ask` says a tie states its fact",
+        also: &[],
     },
     Mistake {
         what: "nothing issued",
@@ -519,6 +663,7 @@ const MISTAKES: &[Mistake] = &[
         package: "bookings-tie",
         proved: true,
         first: "`Members` opens the entry `Reward`, and no tie issues it",
+        also: &[],
     },
     Mistake {
         what: "an entry not admitted where it is issued",
@@ -531,6 +676,7 @@ const MISTAKES: &[Mistake] = &[
         package: "bookings-tie",
         proved: true,
         first: "the entry `Reward` is not shown admitted where `Collect::Collected` issues it",
+        also: &[],
     },
     Mistake {
         what: "an invariant across broken by a command of the other context",
@@ -567,6 +713,7 @@ const MISTAKES: &[Mistake] = &[
         package: "bookings-tie",
         proved: true,
         first: "the invariant across `collected_are_rewarded` is not kept by `Members::Certify`",
+        also: &[],
     },
     Mistake {
         what: "a context refused that keeps the invariant",
@@ -586,6 +733,7 @@ const MISTAKES: &[Mistake] = &[
         package: "courses-tie",
         proved: true,
         first: "the contexts written after `refuses` keep `seats_are_taken_by_members`",
+        also: &[],
     },
 ];
 
@@ -647,6 +795,14 @@ fn each_mistake_of_a_tie_or_a_joins_gives_its_message_first() -> Result<()> {
                 "{}: the first message is `{first}`, not `{}`\n{said}",
                 mistake.what, mistake.first
             ));
+        }
+        for also in mistake.also {
+            if !said.contains(also) {
+                failed.push(format!(
+                    "{}: nothing printed says `{also}`\n{said}",
+                    mistake.what
+                ));
+            }
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n\n"));
