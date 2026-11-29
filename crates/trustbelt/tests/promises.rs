@@ -301,8 +301,8 @@ fn a_cargo_directory_or_a_build_script_is_refused_before_anything_runs() -> Resu
         "[build]\nrustflags = [\"--cfg\", \"leaked\"]\n",
     )?;
     let configured = format!(
-        "{} sets cargo's configuration",
-        small.root().join(".cargo").display()
+        "cargo reads {} for every build under",
+        small.root().join(".cargo/config.toml").display()
     );
     for command in ["check", "verify"] {
         let (code, printed) = small.run(&[command], &[])?;

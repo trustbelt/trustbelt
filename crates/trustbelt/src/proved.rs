@@ -11,9 +11,14 @@
 //!   place the module could stand (`name.rs` or `name/mod.rs`), which must stay empty;
 //! - the manifest of each of those crates, the root manifest, `Cargo.lock`, cargo's own
 //!   configuration in `$CARGO_HOME`, and the crate's name, version, place and targets;
-//! - what Verus wrote for the crate and for each crate it builds on that the record does not
-//!   cover by its sources (`vstd`, the frame's macros), so that an export changed under `target/`
-//!   is never imported unseen;
+//! - what Verus wrote for the crate and for each proved crate it builds on that the record does
+//!   not cover by its sources (`vstd`, and the frame where it comes from a registry), and for each
+//!   crate of path or git, so that an export changed under `target/` is never imported unseen;
+//! - a crate from a registry that is not proved, the frame's macros among them when the frame
+//!   comes from crates.io, is held by `Cargo.lock` alone: the lockfile names its version and the
+//!   sha256 of its archive, cargo refuses an archive that does not match it, and a version a
+//!   registry published never changes, so the macros that wrote the blocks are the ones the
+//!   lockfile names, and any other lockfile is another record;
 //! - the release of the tool, the pinned Verus and the digest of the record `setup` keeps of its
 //!   install, which `verify` checks before anything runs, the toolchain and what its `rustc -vV`
 //!   says, the flags of the proof, and the variables the tool gives cargo that could change it;

@@ -35,8 +35,9 @@ pub struct Block {
     pub scenario: bool,
 }
 
-/// The names a file imports from another crate, each with that crate: `use bookings_tie::BookingsTie;`
-/// gives `("bookings_tie", "BookingsTie")`.
+/// The names a file imports, each with the path it names it by: `use bookings_tie::BookingsTie;`
+/// gives `("bookings_tie", "BookingsTie")`, `use crate::relay::BookingsTie;` gives
+/// `("crate::relay", "BookingsTie")`.
 pub fn imports(text: &str) -> Vec<(String, String)> {
     let Ok(file) = verus_syn::parse_file(text) else {
         return Vec::new();
@@ -49,12 +50,8 @@ pub fn imports(text: &str) -> Vec<(String, String)> {
         let mut found = Vec::new();
         crate::rules::imports_of(&used.tree, &mut Vec::new(), false, &mut found);
         for import in found {
-            if let (Some(first), Some(name)) = (import.path.first(), import.name)
-                && first != "crate"
-                && first != "self"
-                && first != "super"
-            {
-                out.push((first.clone(), name));
+            if let (false, Some(name)) = (import.path.is_empty(), import.name) {
+                out.push((import.path.join("::"), name));
             }
         }
     }
@@ -304,12 +301,16 @@ pub fn tied(blocks: &[Block]) -> Vec<Finding> {
                 &tie.path,
                 tie.line,
                 format!(
-                    "`{left}` has a tie already, in the crate `{}` at {}:{}: a context has one tie \
-                     in a workspace, which names after `to` every context it is tied to. Add the \
-                     contexts this one names to that tie, and delete this one",
+                    "`{left}` has two ties, `{left}Tie` of the crate `{}` at {}:{} and of the crate \
+                     `{}` at {}:{}, and a context has one tie in a workspace, which names after \
+                     `to` every context it is tied to: keep one of the two, and name after its \
+                     `to` the contexts of both",
                     first.krate.replace('_', "-"),
                     first.path.display(),
-                    first.line
+                    first.line,
+                    tie.krate.replace('_', "-"),
+                    tie.path.display(),
+                    tie.line
                 ),
             );
         }
@@ -332,6 +333,13 @@ pub fn tied(blocks: &[Block]) -> Vec<Finding> {
                 );
             }
             joined.push((row.clone(), &joins.path, *line));
+            if let Some(declared) = read
+                .iter()
+                .find(|r| matches!(&r.what, What::Context { name: n, .. } if n == row))
+                && let Some(message) = taken_directly(joins, row, &declared.krate)
+            {
+                found(&joins.path, *line, format!("`{name}`: {message}"));
+            }
             match context(row) {
                 Some((false, _)) => found(
                     &joins.path,
@@ -395,13 +403,15 @@ pub fn tied(blocks: &[Block]) -> Vec<Finding> {
                     ),
                 ),
                 (Some(tie), Some((found_tie, to))) => {
-                    // The row is held to the tie of its context by the crate it takes it from.
-                    let taken = joins
+                    // The row is held to the tie of its context by the crate it takes it from,
+                    // which the `joins` names directly.
+                    if let Some(message) = taken_directly(joins, tie, &found_tie.krate) {
+                        found(&joins.path, *line, format!("`{name}`: {message}"));
+                    } else if let Some((taken, _)) = joins
                         .imports
                         .iter()
-                        .find(|(_, imported)| imported == tie)
-                        .map(|(krate, _)| krate.clone());
-                    if let Some(taken) = taken.filter(|k| *k != found_tie.krate) {
+                        .find(|(path, imported)| imported == tie && *path != found_tie.krate)
+                    {
                         found(
                             &joins.path,
                             *line,
@@ -485,13 +495,78 @@ pub fn tied(blocks: &[Block]) -> Vec<Finding> {
     findings
 }
 
+/// Why a `joins` does not take `name` directly from `krate`, the crate that declares it: a
+/// `joins` imports each context and tie it names from its crate, `use bookings_tie::BookingsTie;`,
+/// so that the rules know which one it joins. `None` where it does.
+fn taken_directly(joins: &Read, name: &str, krate: &str) -> Option<String> {
+    // What one crate declares it names without an import.
+    if joins.krate == krate {
+        return None;
+    }
+    let imported: Vec<&String> = joins
+        .imports
+        .iter()
+        .filter(|(_, imported)| imported == name)
+        .map(|(path, _)| path)
+        .collect();
+    let direct = format!("use {krate}::{name};");
+    match imported.as_slice() {
+        [] => Some(format!(
+            "`{name}` is not imported by its name: a `joins` imports each context and tie it \
+             names directly from the crate that declares it, `{direct}`"
+        )),
+        [path] if path.as_str() == krate => None,
+        [path, ..]
+            if path.contains("::") || ["crate", "self", "super"].contains(&path.as_str()) =>
+        {
+            Some(format!(
+                "`{name}` is imported through `{path}`: a `joins` imports each context and tie it \
+                 names directly from the crate that declares it, `{direct}`, and through nothing \
+                 else"
+            ))
+        }
+        [_, ..] => None,
+    }
+}
+
 /// The heads of the `bounded_context!` blocks of a text, each with its line.
 pub fn blocks_of(path: &Path, text: &str) -> Vec<(PathBuf, usize, TokenStream)> {
     let Ok(file) = verus_syn::parse_file(text) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for item in &file.items {
+    blocks_among(path, &file.items, &mut out);
+    out
+}
+
+/// The `bounded_context!` blocks among `items`, those inside `verus! { .. }` and inline modules
+/// among them: a block wrapped there is a block all the same, and the rules read it.
+fn blocks_among(
+    path: &Path,
+    items: &[verus_syn::Item],
+    out: &mut Vec<(PathBuf, usize, TokenStream)>,
+) {
+    for item in items {
+        if let verus_syn::Item::Mod(module) = item
+            && let Some((_, inside)) = &module.content
+        {
+            blocks_among(path, inside, out);
+            continue;
+        }
+        if let verus_syn::Item::Macro(call) = item
+            && call
+                .mac
+                .path
+                .segments
+                .last()
+                .is_some_and(|s| s.ident == "verus")
+            && let Ok(inside) = verus_syn::parse2::<verus_syn::File>(verus_syn::rejoin_tokens(
+                call.mac.tokens.clone(),
+            ))
+        {
+            blocks_among(path, &inside.items, out);
+            continue;
+        }
         let verus_syn::Item::Macro(call) = item else {
             continue;
         };
@@ -509,5 +584,4 @@ pub fn blocks_of(path: &Path, text: &str) -> Vec<(PathBuf, usize, TokenStream)> 
             ));
         }
     }
-    out
 }

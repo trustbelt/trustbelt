@@ -11,7 +11,7 @@ use crate::store::{
     ReceiptOf, Sent, Store, Values,
 };
 use std::collections::BTreeMap;
-use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Whole, Work};
+use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Held, Whole, Work};
 
 /// An entry of the outbox, and whether it was delivered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub struct Entry<Outgoing> {
 
 /// A store that holds everything in memory, and has one writer: a write fails only when the
 /// command already has a reply. Its places are the positions of its entries, each given once.
-pub struct Memory<W: Whole> {
+pub struct Memory<W: Whole + Held> {
     /// The bounded context, whole, in the port of the context that holds it in memory.
     pub held: W::Port,
     /// Everything that happened, in order.
@@ -33,7 +33,7 @@ pub struct Memory<W: Whole> {
     pub replies: BTreeMap<CommandId, ReceiptOf<W>>,
 }
 
-impl<W: Whole> Memory<W> {
+impl<W: Whole + Held> Memory<W> {
     /// A store that holds the bounded context before anything happened.
     pub fn new() -> Self {
         Memory {
@@ -63,7 +63,7 @@ impl<W: Whole> Memory<W> {
     }
 }
 
-impl<W: Whole + Values> Store for Memory<W> {
+impl<W: Whole + Held + Values> Store for Memory<W> {
     type Working = W;
 
     fn replied(&mut self, id: CommandId) -> Option<ReceiptOf<W>> {

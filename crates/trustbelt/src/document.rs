@@ -210,13 +210,14 @@ fn document_of(
         let found = crate::by_hand::by_hand(shown, text);
         by_hand.helpers.extend(found.helpers);
         by_hand.codes.extend(found.codes);
+        by_hand.lemmas.extend(found.lemmas);
     }
     let cannot = |refusal| anyhow::anyhow!("the document cannot be written: {refusal}");
     if let Some(pages) = document::values_document(package, &all, &by_hand).map_err(cannot)? {
         return Ok(Some(pages));
     }
     // A crate of a tie, or of a `joins`: a document of its own, and each context keeps its own.
-    if let Some(pages) = document::tied::document(package, &all).map_err(cannot)? {
+    if let Some(pages) = document::tied::document(package, &all, &by_hand.lemmas).map_err(cannot)? {
         return Ok(Some(pages));
     }
     for crate_ in shared {

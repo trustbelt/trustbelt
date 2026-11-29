@@ -228,7 +228,7 @@ impl Tally {
 
 /// The crates of the workspace `package` depends on, directly or through another, nearest first;
 /// a dependency of its tests aside.
-fn upstream<'a>(workspace: &'a Workspace, package: &Package) -> Vec<&'a Package> {
+pub(crate) fn upstream<'a>(workspace: &'a Workspace, package: &Package) -> Vec<&'a Package> {
     let members = workspace.members();
     let mut found: Vec<&Package> = Vec::new();
     let mut next = vec![package.id.clone()];
@@ -680,13 +680,24 @@ pub fn plan_for(
 /// finding, `verify` refuses, as `check` stops at the gate: so `verify` alone passes no crate that
 /// `check` refuses at its rules.
 fn rules_hold(workspace: &Workspace, proved: &[&Package]) -> Result<bool> {
+    // Every crate the run proves or takes from a record, the named ones and every proved crate
+    // they depend on, and every crate of the workspace a named one depends on: what is proved
+    // here rests on all of them, so the rules read each in full.
+    let mut read: Vec<&Package> = with_upstream(workspace, proved);
+    for package in proved {
+        for up in upstream(workspace, package) {
+            if !read.iter().any(|r| r.id == up.id) {
+                read.push(up);
+            }
+        }
+    }
     let mut held = Vec::new();
     let mut others = Vec::new();
     for package in workspace.members() {
         let Some(kind) = workspace.kind(package) else {
             continue;
         };
-        if proved.iter().any(|p| p.id == package.id) || kind == workspace::Kind::Plain {
+        if read.iter().any(|p| p.id == package.id) || kind == workspace::Kind::Plain {
             held.push((package, kind));
         } else {
             others.push((package, kind));
@@ -694,12 +705,15 @@ fn rules_hold(workspace: &Workspace, proved: &[&Package]) -> Result<bool> {
     }
     let (whole, mut crates) = check::rules_findings(workspace, &held)?;
     for (package, _, findings) in &mut crates {
-        if !proved.iter().any(|p| p.id == package.id) {
+        if !read.iter().any(|p| p.id == package.id) {
             findings.retain(|f| rules::PROOF_RULES.contains(&f.rule));
         }
     }
+    let mut count = check::print_rules(&(whole, crates));
+    // A crate this run neither proves nor rests on: only what it declares is read.
+    let mut not_read = Vec::new();
     for (package, kind) in others {
-        let findings = rules::declared(package, kind)
+        let findings: Vec<rules::Finding> = rules::declared(package, kind)
             .into_iter()
             .map(|f| rules::Finding {
                 path: f
@@ -709,9 +723,19 @@ fn rules_hold(workspace: &Workspace, proved: &[&Package]) -> Result<bool> {
                 ..f
             })
             .collect();
-        crates.push((package, kind, findings));
+        for finding in &findings {
+            println!("{finding}");
+        }
+        count += findings.len();
+        not_read.push(package.name.to_string());
     }
-    let count = check::print_rules(&(whole, crates));
+    if !not_read.is_empty() {
+        println!(
+            "rules: not read, since this run neither proves them nor rests on them, but for what \
+             each declares (`declared`): {}",
+            not_read.join(", ")
+        );
+    }
     if count > 0 {
         println!(
             "verify: refused: {count} findings of the rules; Verus runs once the rules hold, as \
@@ -1088,6 +1112,7 @@ pub fn prove(
             "verify: nothing a crate was proved from changed since its proof, so Verus did not \
              run; `--again` proves every crate again"
         );
+        // Counted as a run that proves something counts: the crates named, and no other.
         let outcome = Outcome {
             passed: true,
             crates: asked.len(),
@@ -1209,11 +1234,14 @@ pub fn prove(
         }
     }
 
-    let said: Vec<&Verdict> = verdicts
+    // The crates named are counted, and no other that holds: whether a crate below them was
+    // proved in this run or stands on a record, two runs of the same crates count the same. A
+    // crate below them that failed is counted too, since the run failed by it.
+    let said: Vec<&Verdict> = proved
         .iter()
-        .zip(&shown)
-        .filter(|(_, shown)| **shown)
-        .map(|(verdict, _)| verdict)
+        .zip(&verdicts)
+        .filter(|(p, verdict)| named.contains(&p.id) || !verdict.ok())
+        .map(|(_, verdict)| verdict)
         .collect();
     let outcome = Outcome {
         passed: verdicts.iter().all(Verdict::ok)

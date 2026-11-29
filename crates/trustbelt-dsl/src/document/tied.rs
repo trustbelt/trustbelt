@@ -22,7 +22,11 @@ fn said(docs: &[syn::Attribute]) -> String {
 }
 
 /// The document of the tie or the `joins` among a crate's blocks; `None` where it holds neither.
-pub fn document(package: &str, blocks: &[Block]) -> Result<Option<Vec<Page>>, Refusal> {
+pub fn document(
+    package: &str,
+    blocks: &[Block],
+    lemmas: &[crate::document::Lemma],
+) -> Result<Option<Vec<Page>>, Refusal> {
     for block in blocks {
         let failed = |error: syn::Error| Refusal {
             block: format!("`{}!` at {}", block.macro_name, block.at),
@@ -35,7 +39,7 @@ pub fn document(package: &str, blocks: &[Block]) -> Result<Option<Vec<Page>>, Re
             }
             Parsed::Joins(joins) => {
                 let joins = joins.map_err(failed)?;
-                return Ok(Some(vec![joins_page(package, &joins)]));
+                return Ok(Some(vec![joins_page(package, &joins, lemmas)]));
             }
             _ => {}
         }
@@ -170,7 +174,11 @@ fn without_trigger(formula: &TokenStream) -> TokenStream {
     out.into_iter().collect()
 }
 
-fn joins_page(package: &str, joins: &crate::joins::Joins) -> Page {
+fn joins_page(
+    package: &str,
+    joins: &crate::joins::Joins,
+    lemmas: &[crate::document::Lemma],
+) -> Page {
     let name = &joins.name;
     let mut out = vec![
         format!("# The bounded context `{name}`"),
@@ -199,6 +207,39 @@ fn joins_page(package: &str, joins: &crate::joins::Joins) -> Page {
             crate::joins::Tied::Last => "(last)".to_string(),
         };
         out.push(format!("| `{}` | {tied} |", row.context));
+    }
+    // Each theorem by its statement as written: its name alone says nothing a person can trust.
+    out.push(String::new());
+    out.push("## Theorems".to_string());
+    out.push(String::new());
+    if joins.theorems.is_empty() {
+        out.push(format!(
+            "`{name}` states no theorem of its own (`theorems: none`)."
+        ));
+    } else {
+        out.push(
+            "What follows of the whole, each written by hand and proved: what it supposes \
+             (`requires`) and what it says (`ensures`), as written."
+                .to_string(),
+        );
+    }
+    for theorem in &joins.theorems {
+        let named = theorem.to_string();
+        out.push(String::new());
+        out.push(format!("### `{named}`"));
+        out.push(String::new());
+        match lemmas.iter().find(|lemma| lemma.name == named) {
+            Some(lemma) => {
+                if let Some(doc) = &lemma.doc {
+                    out.push(doc.clone());
+                    out.push(String::new());
+                }
+                out.push("```rust".to_string());
+                out.push(lemma.statement.clone());
+                out.push("```".to_string());
+            }
+            None => out.push("(no `proof fn` of this name stands in the crate)".to_string()),
+        }
     }
     page(out)
 }

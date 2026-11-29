@@ -195,6 +195,20 @@ fn the_tool_hire_passes_every_gate_in_a_copy() -> Result<()> {
     let dir = tempfile::tempdir()?;
     copy_hire(dir.path())?;
     documents(dir.path())?;
+    // The document of the whole prints each theorem by its statement, as written.
+    let whole = std::fs::read_to_string(dir.path().join("hire/DOMAIN.md"))?;
+    for part in [
+        "### `lemma_a_member_collecting_on_a_seat_is_rewarded_and_joined`",
+        "What the two ties say together of the whole",
+        "        whole.right.left.seats[seat] is Taken,",
+        "        whole.right.right.right.members[whole.left.bookings[booking]->Collected_0.member] is Rewarded,",
+        "### `lemma_every_history_rewards_whoever_collected`",
+    ] {
+        assert!(
+            whole.contains(part),
+            "`{part}` is not in the document of the whole:\n{whole}"
+        );
+    }
     let mut args = vec!["check"];
     for package in CRATES {
         args.extend(["-p", package]);
@@ -231,6 +245,14 @@ const SECOND_TIE_MANIFEST: &str = "[package]\nname = \"bookings-racks\"\ndescrip
 /// Its one file: a tie that states the fact of `Ask` weaker than the tie of the bookings does.
 const SECOND_TIE: &str = "//! A second tie of the bookings.\n\nuse bookings::Bookings;\nuse hire_values::Membership;\nuse racks::Racks;\nuse trustbelt_macros::bounded_context;\n\nbounded_context! {\n    /// What ties the bookings to the racks.\n    tie of Bookings to Racks;\n\n    facts {\n        /// Whether the member asking joined, as the command says.\n        Ask(id): command.membership == Membership::Member;\n    }\n\n    policies: none,\n\n    invariants: none,\n\n    proofs: none,\n}\n";
 
+/// The second tie of the bookings, wrapped in `verus! { .. }`, as a reviewer smuggled it past
+/// a run with `-p`.
+const SECOND_TIE_WRAPPED: &str = "//! A second tie of the bookings.\n\nuse bookings::Bookings;\nuse hire_values::Membership;\nuse racks::Racks;\nuse trustbelt_macros::bounded_context;\n\nvstd::prelude::verus! {\nbounded_context! {\n    /// What ties the bookings to the racks.\n    tie of Bookings to Racks;\n\n    facts {\n        /// Whether the member asking joined, as the command says.\n        Ask(id): command.membership == Membership::Member;\n    }\n\n    policies: none,\n\n    invariants: none,\n\n    proofs: none,\n}\n}\n";
+
+/// A reviewer's attack: the bookings, whose fact a tie states, carried out alone with `carry`,
+/// and executed by a store of the application's own over them alone.
+const LONE: &str = "//! Reviewer: a context with a fact a tie states, driven alone.\nuse bookings::{Ask, BookingsInMemory, BookingsWorking};\nuse hire_values::{BookingId, MemberId, Membership};\nuse trustbelt_application::store::{\n    CommandId, Conflict, Decided, DecidedOf, Opened, OutgoingOf, Place, ReceiptOf, Store, Tries, execute,\n};\nuse trustbelt_domain::context::Routed;\nuse trustbelt_domain::work::{Held, Over, Work, Working, carry};\n\ntype W = BookingsWorking<BookingsInMemory>;\n\nfn untrue() -> bookings::External {\n    // Member 9 was never enrolled anywhere.\n    bookings::External::Ask(BookingId(1), Ask { member: MemberId(9), membership: Membership::Member })\n}\n\npub fn carried_alone_through_held_and_carry() {\n    let mut working = W::over(<W as Held>::initial());\n    assert!(working.checks(&untrue()));\n    let work = carry(&mut working, &Routed::External(untrue())).expect(\"carried\");\n    println!(\"carry alone: {:?}\", work.happened);\n    let port = working.written();\n    println!(\"stored alone: {:?}\", port.bookings.get(&BookingId(1)));\n}\n\n/// A store of the application's own over the lone context: what a store over a database is.\nstruct Lone {\n    held: BookingsInMemory,\n}\n\nimpl Store for Lone {\n    type Working = W;\n    fn replied(&mut self, _: CommandId) -> Option<ReceiptOf<W>> { None }\n    fn open(&mut self, _: CommandId) -> Opened<W, ReceiptOf<W>> { Opened::Working(W::over(<W as Held>::copied(&self.held))) }\n    fn abandon(&mut self, _: W) {}\n    fn reject(&mut self, _: CommandId, _: &bookings::Actor, _: &bookings::External, _: W, _: &DecidedOf<W>) -> Result<(), Conflict> { Ok(()) }\n    fn commit(&mut self, _: CommandId, _: &bookings::Actor, _: &bookings::External, working: W, _: Work<bookings::Bookings>, _: &DecidedOf<W>) -> Result<(), Conflict> {\n        self.held = working.written();\n        Ok(())\n    }\n    fn entry(&mut self, _: Place) -> Option<OutgoingOf<W>> { None }\n    fn undelivered(&mut self) -> Option<Place> { None }\n    fn deliver(&mut self, _: Place) {}\n}\n\npub fn executed_alone_through_a_store_of_the_applications_own() {\n    let mut store = Lone { held: <W as Held>::initial() };\n    let asked = execute(&mut store, CommandId::Sent(1), &bookings::Actor::Customer(MemberId(9)), &untrue(), Tries { count: 1 });\n    println!(\"execute alone: {asked:?}\");\n    assert_eq!(asked, Ok(Decided::Happened { awaited: None }));\n    println!(\"stored: {:?}\", store.held.bookings.get(&BookingId(1)));\n}\n";
+
 /// A crate of a tie of the members, to the racks: its manifest.
 const MEMBERS_TIE_MANIFEST: &str = "[package]\nname = \"members-tie\"\ndescription = \"A tie of the members\"\nversion.workspace = true\nedition.workspace = true\npublish.workspace = true\n\n[dependencies]\nvstd.workspace = true\ntrustbelt-domain.workspace = true\ntrustbelt-macros.workspace = true\nmembers.workspace = true\nracks.workspace = true\n\n[package.metadata.verus]\nverify = true\n\n[lints]\nworkspace = true\n";
 
@@ -238,6 +260,64 @@ const MEMBERS_TIE_MANIFEST: &str = "[package]\nname = \"members-tie\"\ndescripti
 const MEMBERS_TIE: &str = "//! A tie of the members.\n\nuse members::Members;\nuse racks::Racks;\nuse trustbelt_macros::bounded_context;\n\nbounded_context! {\n    /// What ties the members to the racks.\n    tie of Members to Racks;\n\n    facts: none,\n\n    policies: none,\n\n    invariants: none,\n\n    proofs: none,\n}\n";
 
 const MISTAKES: &[Mistake] = &[
+    Mistake {
+        what: "a tie taken through a module of the joined crate",
+        edits: &[
+            (
+                "hire/src/lib.rs",
+                "use bookings_tie::BookingsTie;",
+                "use crate::relay::BookingsTie;",
+            ),
+            (
+                "hire/src/lib.rs",
+                "use vstd::prelude::*;",
+                "use vstd::prelude::*;\n\nmod relay;",
+            ),
+        ],
+        added: &[(
+            "hire/src/relay.rs",
+            "//! Where the tie of the bookings comes from.\n\npub use bookings_tie::BookingsTie;\n",
+        )],
+        package: "hire",
+        proved: true,
+        first: "`Hire`: `BookingsTie` is imported through `crate::relay`: a `joins` imports each context and tie it names directly from the crate that declares it, `use bookings_tie::BookingsTie;`",
+    },
+    Mistake {
+        what: "a second tie wrapped in `verus!`, taken through a module of the joined crate, with `-p`",
+        edits: &[
+            (
+                "Cargo.toml",
+                "\"hire\", \"application\"]",
+                "\"hire\", \"application\", \"bookings-racks\"]",
+            ),
+            (
+                "hire/src/lib.rs",
+                "use bookings_tie::BookingsTie;",
+                "use crate::relay::BookingsTie;",
+            ),
+            (
+                "hire/src/lib.rs",
+                "use vstd::prelude::*;",
+                "use vstd::prelude::*;\n\nmod relay;",
+            ),
+            (
+                "hire/Cargo.toml",
+                "bookings-tie.workspace = true",
+                "bookings-tie.workspace = true\nbookings-racks = { path = \"../bookings-racks\" }",
+            ),
+        ],
+        added: &[
+            ("bookings-racks/Cargo.toml", SECOND_TIE_MANIFEST),
+            ("bookings-racks/src/lib.rs", SECOND_TIE_WRAPPED),
+            (
+                "hire/src/relay.rs",
+                "//! Where the tie of the bookings comes from.\n\npub use bookings_racks::BookingsTie;\n",
+            ),
+        ],
+        package: "hire",
+        proved: true,
+        first: "`Bookings` has two ties, `BookingsTie` of the crate `bookings-",
+    },
     Mistake {
         what: "a row of the tie that names no event of its command",
         edits: &[(
@@ -366,16 +446,16 @@ const MISTAKES: &[Mistake] = &[
         ],
         package: "hire",
         proved: true,
-        first: "`Bookings` has a tie already, in the crate `bookings-",
+        first: "`Bookings` has two ties, `BookingsTie` of the crate `bookings-",
     },
     Mistake {
-        what: "a context with a fact a tie states, driven alone",
+        what: "a context with a fact a tie states, driven alone: carried, and executed by a store of the application's own",
         edits: &[(
             "application/src/lib.rs",
             "/// The tool hire's working set over the ports that hold each context in memory.",
-            "/// The bookings alone, in the reference store: refused, since a tie states a fact of them.\npub fn alone(store: &trustbelt_application::memory::Memory<bookings::BookingsWorking<BookingsInMemory>>) -> &trustbelt_application::memory::Memory<bookings::BookingsWorking<BookingsInMemory>> {\n    store\n}\n\n/// The tool hire's working set over the ports that hold each context in memory.",
+            "pub mod lone;\n\n/// The tool hire's working set over the ports that hold each context in memory.",
         )],
-        added: &[],
+        added: &[("application/src/lone.rs", LONE)],
         package: "hire-application",
         proved: false,
         first: "is not a whole bounded context that a store drives alone",
@@ -460,6 +540,13 @@ const MISTAKES: &[Mistake] = &[
                 "        Joined(before) | Rewarded(before) => itself(after): after.by == before.by,",
                 "        Joined(before) | Rewarded(before) => itself(after): after.by == before.by,\n        Rewarded(before) => Joined(after): after.by == before.by,",
             ),
+            // The new event builds a joined member in code, so the plain build imports it too:
+            // the rules of `members`, which the tie rests on, are read under `-p bookings-tie`.
+            (
+                "members/src/rewards.rs",
+                "#[cfg(verus_only)]\nuse crate::JoinedMember;\nuse crate::{Member, MemberEvent, RewardedMember};",
+                "use crate::{JoinedMember, Member, MemberEvent, RewardedMember};",
+            ),
             (
                 "members/src/rewards.rs",
                 "        Rewarded => nothing,\n    }\n\n    examples {\n        Certified: given Joined { by: StaffId(2) }, when Certify;",
@@ -523,7 +610,12 @@ fn each_mistake_of_a_tie_or_a_joins_gives_its_message_first() -> Result<()> {
             );
             std::fs::write(&path, text.replacen(from, to, 1))?;
         }
+        let mut new_dirs: Vec<PathBuf> = Vec::new();
         for (file, text) in mistake.added {
+            let top = dir.path().join(file.split('/').next().unwrap_or(file));
+            if !top.exists() {
+                new_dirs.push(top);
+            }
             let path = dir.path().join(file);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -539,9 +631,14 @@ fn each_mistake_of_a_tie_or_a_joins_gives_its_message_first() -> Result<()> {
             std::fs::write(path, text)?;
         }
         for (file, _) in mistake.added {
-            let crate_dir = dir.path().join(file.split('/').next().unwrap_or(file));
-            if crate_dir.exists() {
-                std::fs::remove_dir_all(&crate_dir)?;
+            let path = dir.path().join(file);
+            if path.exists() {
+                std::fs::remove_file(&path)?;
+            }
+        }
+        for top in new_dirs {
+            if top.exists() {
+                std::fs::remove_dir_all(&top)?;
             }
         }
         let first = first_error(&said);

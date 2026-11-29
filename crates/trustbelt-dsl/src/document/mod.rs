@@ -23,8 +23,8 @@ pub mod tied;
 mod write;
 
 pub use model::{
-    Block, ByHand, Helper, Model, Refusal, SharedValues, calls, named_helpers, undocumented_helper,
-    undocumented_shared_helper,
+    Block, ByHand, Helper, Lemma, Model, Refusal, SharedValues, calls, named_helpers,
+    undocumented_helper, undocumented_shared_helper,
 };
 pub use write::{DIRECTORY, INDEX, Page, file_of, slug};
 

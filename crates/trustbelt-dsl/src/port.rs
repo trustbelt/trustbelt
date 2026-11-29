@@ -639,7 +639,7 @@ impl Ported<'_> {
         // A context with a fact a tie states is driven only joined: its working set is held in
         // memory as a side of the pair, and no store drives it alone.
         let whole = match self.tied {
-            None => quote! { impl ::trustbelt_domain::work::Whole for #working<#in_memory> {} },
+            None => quote! { impl<R: #port> ::trustbelt_domain::work::Whole for #working<R> {} },
             Some(_) => quote! {},
         };
         let held = quote! {

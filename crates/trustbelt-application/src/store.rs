@@ -13,7 +13,9 @@
 use trustbelt_domain::context::{BoundedContext, Routed};
 use trustbelt_domain::policy::Deferral;
 use trustbelt_domain::reply::Reply;
-use trustbelt_domain::work::{ActorOf, ExternalOf, RejectionOf, RequestOf, Work, Working, carry};
+use trustbelt_domain::work::{
+    ActorOf, ExternalOf, RejectionOf, RequestOf, Whole, Work, Working, carry,
+};
 
 /// A working set whose context's values a plain store copies: its actors, rejections, what an
 /// actor waits for and its requests are `Copy`, as every type a domain block writes is. It is
@@ -190,8 +192,9 @@ pub enum Sent {
 /// the domain's chain write its tables keeps no promise of the domain: the domain is consistent
 /// given what is stored was written so.
 pub trait Store {
-    /// The frame's working set over this store's port: `<Context>Working<YourPort>`.
-    type Working: Values;
+    /// The frame's working set over this store's port: `<Context>Working<YourPort>`, of a whole
+    /// bounded context (`Whole`): a context with a fact a tie states is driven only joined.
+    type Working: Values + Whole;
 
     /// What the store kept of a command it replied to.
     fn replied(&mut self, id: CommandId) -> Option<ReceiptOf<Self::Working>>;

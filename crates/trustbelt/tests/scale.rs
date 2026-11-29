@@ -50,34 +50,57 @@
 //! cd <dir> && systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 cargo run -p trustbelt -- verify -p scale-domain
 //! ```
 //!
-//! A fifth, `generate_tied_only`, writes a tied domain in the grammar of several contexts: the
-//! groups above, each with a tally of the notes the group before hands it (`Deliver<g>`, eleven
-//! commands a group), three groups to a bounded context written in parts, each context its own
-//! crate; a hub, `Registry`, a table of owners whose standing every `OpenCase<g>` states as a fact
-//! through its tie (`facts: .. and tied`); a line, the record entered in the last group of one
-//! context handing the first group of the next its note `now`, with an invariant across each pair
-//! of neighbours; each context tied to the next and to the hub, and all joined, the hub last.
-//! `TRUSTBELT_TIED` contexts, 9 for 299 commands, 31 for 1,025:
+//! A fifth, `generate_tied_only`, writes a tied domain in the grammar of several contexts, whose
+//! ties cost what a real domain's would. Three of the groups above make a bounded context written
+//! in parts, each context its own crate; the first group of each context after the first also
+//! holds an inbox for each owner (`Inbox<g>` by `OwnerId`: staff open it, `CreateInbox<g>`, and
+//! `Deliver<g>` hands it a note), so a context counts 30 or 32 commands. A hub, `Registry`, holds
+//! the owners, whom staff register, suspend and take back, and opens its table and a question,
+//! `spec_in_good_standing`. Each context is tied to the next and to the hub, the last to the hub
+//! alone, and its tie states:
+//!
+//! - a fact of each `OpenCase<g>`, asking the hub's question (`facts: .. and tied`), and of the
+//!   last group's also whether the owner's inbox in the next context stands open, read by key;
+//! - a policy: the record entered in its last group hands its note `now` to the owner's inbox in
+//!   the next context, an entry that context opens `where` that inbox stands open, which only the
+//!   invariants across justify;
+//! - invariants across that read the far side by key: the owner of each case and task of its last
+//!   group has that inbox open, and the owner of each case of each group is registered with the
+//!   hub, which `SuspendOwner` must be shown to keep.
+//!
+//! All are joined, the hub last, with one theorem of the whole, written by hand: the owner of a
+//! task running in the first context has their inbox in the second open. `TRUSTBELT_TIED`
+//! contexts, 9 for 289 commands, 32 for 1,025:
 //!
 //! ```sh
-//! TRUSTBELT_SCALE_COPY=<dir> TRUSTBELT_TIED=31 cargo test -p trustbelt --test scale generate_tied_only -- --exact --ignored
+//! TRUSTBELT_SCALE_COPY=<dir> TRUSTBELT_TIED=32 cargo test -p trustbelt --test scale generate_tied_only -- --exact --ignored
 //! cd <dir> && rm -rf target/trustbelt/proved && systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 trustbelt verify -p tied-values -p hub -p part-01 .. -p whole
 //! ```
 //!
-//! Measured so on 29 November, on 12 cores, the tool built in the dev profile, from no record
-//! (the frame proved too) with the build kept, and the memory the scope's anonymous memory at
-//! its peak (its `memory.peak`, which counts the files cached, stood at the limit):
+//! Measured so on 29 November, on 12 cores shared with another run of Verus, the tool built in the
+//! dev profile, from no record (the frame proved too) with the build kept, and from nothing (no
+//! build either); the memory is the scope's anonymous memory at its peak (its `memory.peak`, which
+//! counts the files cached, stood at 8.7 GB for 289 commands and at the limit for 1,025), and
+//! nothing was killed:
+//!
+//! | commands | contexts | crates, the frame among them | from no record | from nothing | memory | jobs × threads | verified |
+//! |---|---|---|---|---|---|---|---|
+//! | 289 | 9 and the hub | 22 | 125 s | 150 s | 8.2 GB | 5 × 3 | 1,290 and 1,365 a context, 74 to 76 a tie (51 the last), 25 the whole |
+//! | 1,025 | 32 and the hub | 68 | 502 s | 488 s | 8.3 GB | 5 × 3 | the same; the whole 25 |
+//!
+//! Of the 502 s the rules take 36, the contexts and ties 346, and the joined crate 113, alone at
+//! the end; it takes 12 s at 289 commands. A line changed in one context proves that context, its
+//! two ties and the whole again: 49 s at 289 commands, 182 s at 1,025; with nothing changed
+//! `verify` takes 11 s and 40 s, its rules.
+//!
+//! Before the ties cost what a real domain's would (each context's first group a tally of notes
+//! entered `where true`, an invariant across of one tally, no question, no theorem), the same
+//! runs from no record measured:
 //!
 //! | commands | contexts | crates | wall | memory | jobs × threads | verified |
 //! |---|---|---|---|---|---|---|
 //! | 299 | 9 and the hub | 22 | 115 to 132 s | 8.4 GB | 5 × 3 | 1,370 and 1,411 a context, 68 to 71 a tie, 24 the whole |
 //! | 1,025 | 31 and the hub | 66 | 465 s | 8.5 GB | 5 × 3 | the same; the whole 24 |
-//!
-//! Of the 465 s the rules take 33, the contexts and ties 310, and the joined crate 112, alone
-//! at the end: 63 s of Verus reading every context it joins, on one thread, and some 30 s for each
-//! of the three theorems of the whole, side by side; it takes 12 s at 299 commands. In the domain
-//! of 299 commands a line changed in one context proves that context, its two ties and the whole
-//! again in 49 s; with nothing changed `verify` takes 11 s, its rules.
 //!
 //! The tests read the repository this crate is developed in, so they are left out of the
 //! published package.
@@ -1904,12 +1927,13 @@ fn swap(text: &str, from: &str, to: &str) -> Result<String> {
 }
 
 /// The values of the tied domain, which each file imports by name.
-const TIED_VALUES: [&str; 12] = [
+const TIED_VALUES: [&str; 13] = [
     "Amount",
     "Attempts",
     "CaseId",
     "Decision",
     "Finding",
+    "Handed",
     "Notes",
     "Notice",
     "OwnerCases",
@@ -2051,12 +2075,15 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
         Ok(())
     };
     let mut crates = vec!["tied-values".to_string(), "hub".to_string()];
-    // The values, with whether an owner is in good standing and the notes handed over.
+    // The values, with whether an owner is in good standing, whether their inbox stands open, and
+    // the notes handed over.
     let values = swap(
         VALUES,
         "    /// What a member of staff decides.",
         "    /// Fact: whether the owner of a case is in good standing with the office.\n    \
-         Standing { Active, NotActive }\n\n    /// How many notes were handed to a group by the \
+         Standing { Active, NotActive }\n\n    /// Fact: whether the inbox of the owner of a case \
+         stands open in the part after, which\n    /// the record of the case is handed to.\n    \
+         Handed { Open, Closed }\n\n    /// How many notes were handed to a group by the \
          group before.\n    Notes(u64) {\n        const NONE = 0;\n        const MOST = \
          1000000;\n        /// One note more, or as many as are counted.\n        fn one_more(self) \
          -> Notes { if self < MOST { self + 1 } else { self } }\n        /// Some note was handed \
@@ -2085,20 +2112,20 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
         let (context, krate) = part_name(k);
         crates.push(krate.clone());
         let groups: Vec<usize> = groups_of(k).collect();
+        let first = groups[0];
+        let last = groups[groups.len() - 1];
         let src = root.join(&krate).join("src");
         let mut lib = format!(
-            "//! Part {k} of a generated tied domain: groups {} to {}, one bounded context written \
-             in parts.\n//! Written by `crates/trustbelt/tests/scale.rs`; never edited by hand.\n\n\
-             pub mod context;\npub use context::{context};\n",
-            groups[0],
-            groups[groups.len() - 1]
+            "//! Part {k} of a generated tied domain: groups {first} to {last}, one bounded context \
+             written in parts.\n//! Written by `crates/trustbelt/tests/scale.rs`; never edited by \
+             hand.\n\npub mod context;\npub use context::{context};\n"
         );
         let mut tables = String::new();
         let mut parts = String::new();
         let mut part_texts = String::new();
         for &g in &groups {
-            let has_inbox = !(k == 1 && g == groups[0]);
-            let delivers_inside = g != groups[groups.len() - 1];
+            let has_inbox = k > 1 && g == first;
+            let hands_on = k < contexts && g == last;
             lib.push_str(&format!("pub mod group{g};\n"));
             tables.push_str(&format!(
                 "        cases{g}:   Case{g} by CaseId,\n        tasks{g}:   Task{g} by CaseId,\n        \
@@ -2109,10 +2136,10 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
                  crate::group{g}::record::records{g},\n"
             ));
             if has_inbox {
-                tables.push_str(&format!("        inbox{g}:   Inbox{g},\n"));
+                tables.push_str(&format!("        inbox{g}:   Inbox{g} by OwnerId,\n"));
                 parts.push_str(&format!("        crate::group{g}::inbox::inbox{g},\n"));
             }
-            for (name, text) in group_files(g, &context, has_inbox, delivers_inside)? {
+            for (name, text) in group_files(g, &context, has_inbox, hands_on)? {
                 if let Some(at) = text.find("bounded_context! {") {
                     let end = text[at..].find("\n}\n").map_or(text.len(), |e| at + e);
                     part_texts.push_str(&text[at..end]);
@@ -2120,14 +2147,17 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
                 write(src.join(format!("group{g}/{name}.rs")), text)?;
             }
         }
-        let first = groups[0];
         let open = if k == 1 {
             "    open: nothing,\n".to_string()
         } else {
             format!(
                 "    open {{\n        tables: inbox{first},\n        questions: none,\n        entries {{\n            \
-                 /// Hands the note of a record of the context before over to group {first}.\n            \
-                 Deliver{first} where true;\n        }}\n        stage: none,\n        stands: nothing,\n    }}\n"
+                 /// Hands a note of a record of the part before to the inbox of its owner, which \
+                 stands\n            /// open.\n            Deliver{first}(id) where match \
+                 inbox{first}.get(id) {{\n                Some(Open) => true,\n                \
+                 Some(NotOpened) | None => false,\n            }};\n        }}\n        stage: after \
+                 opening_inbox{first},\n        stands: match inbox{first}.get(OwnerId(1)) {{\n            \
+                 Some(Open) => true,\n            Some(NotOpened) | None => false,\n        }},\n    }}\n"
             )
         };
         let context_file = format!(
@@ -2136,11 +2166,12 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
              its invariants are written in\n//! parts, one beside each aggregate.\n\nuse \
              tied_values::*;\nuse trustbelt_macros::bounded_context;\n\nbounded_context! {{\n    \
              /// The office of part {k}: in each of its groups, every case, task and record, by the \
-             number\n    /// of the case, and the notes handed to it.\n    {context} {{\n{tables}    \
-             }}\n\n    parts:\n{parts}\n    actors {{\n        /// A signed-in owner of cases: the \
-             person they are signed in as.\n        Owner(OwnerId),\n        /// A signed-in member \
-             of staff: the member they are signed in as.\n        Staff(StaffId),\n        /// The \
-             office's own system, which records what a check found.\n        System,\n    }}\n\n{open}}}\n"
+             number\n    /// of the case, and in its first the inbox of each owner.\n    {context} \
+             {{\n{tables}    }}\n\n    parts:\n{parts}\n    actors {{\n        /// A signed-in owner \
+             of cases: the person they are signed in as.\n        Owner(OwnerId),\n        /// A \
+             signed-in member of staff: the member they are signed in as.\n        Staff(StaffId),\n        \
+             /// The office's own system, which records what a check found.\n        System,\n    \
+             }}\n\n{open}}}\n"
         );
         std::fs::create_dir_all(&src)?;
         std::fs::write(
@@ -2165,15 +2196,60 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
         let groups: Vec<usize> = groups_of(k).collect();
         let last = groups[groups.len() - 1];
         let snake = krate.replace('-', "_");
+        let next_first = groups_of(k + 1).next().unwrap_or(1);
+        let open_inbox = |owner: &str| {
+            format!(
+                "inbox{next_first}.has({owner}) && match inbox{next_first}.at({owner}) {{ Open => \
+                 true, NotOpened => false }}"
+            )
+        };
         let mut facts = String::new();
+        let mut invariants = String::new();
+        let mut ghosts = Vec::new();
         for &g in &groups {
-            facts.push_str(&format!(
-                "        /// Whether the owner opening a case of group {g} is in good standing, as \
-                 the command says:\n        /// the fact reads the owner by their key.\n        \
-                 OpenCase{g}(id): (command.standing == Standing::Active) == match \
-                 owners.get(command.owner) {{\n            Some(Active) => true,\n            \
-                 Some(NotRegistered) | Some(Suspended) | None => false,\n        }};\n"
+            if k < contexts && g == last {
+                facts.push_str(&format!(
+                    "        /// Whether the owner opening a case of group {g} is in good standing, \
+                     and whether their\n        /// inbox in the part after stands open, as the \
+                     command says: the first asks the\n        /// question the registry opens, the \
+                     second reads the inbox by its key.\n        OpenCase{g}(id): \
+                     ((command.standing == Standing::Active) == spec_in_good_standing(owners, \
+                     command.owner))\n            && ((command.handed == Handed::Open) == match \
+                     inbox{next_first}.get(command.owner) {{\n                Some(Open) => true,\n                \
+                     Some(NotOpened) | None => false,\n            }});\n"
+                ));
+            } else {
+                facts.push_str(&format!(
+                    "        /// Whether the owner opening a case of group {g} is in good standing, \
+                     as the command says:\n        /// the fact asks the question the registry \
+                     opens.\n        OpenCase{g}(id): (command.standing == Standing::Active) == \
+                     spec_in_good_standing(owners, command.owner);\n"
+                ));
+            }
+            let registered = |owner: &str| {
+                format!(
+                    "owners.has({owner}) && match owners.at({owner}) {{ Active | Suspended => true, \
+                     NotRegistered => false }}"
+                )
+            };
+            invariants.push_str(&format!(
+                "        /// The owner of every case of group {g} is registered with the office, \
+                 suspended or not.\n        cases{g}_have_registered_owners: forall |id: CaseId| \
+                 #![trigger cases{g}.has(id)]\n            cases{g}.has(id) ==> match cases{g}.at(id) \
+                 {{\n                Checking(case) => {},\n                Deciding(case) => {},\n                \
+                 Approved(case) => {},\n                Declined(case) => {},\n                \
+                 Withdrawn(case) => {},\n                NotOpened => true,\n            }}\n            \
+                 // A case whose owner the office does not know.\n            refuses {{\n                \
+                 cases{g}: {{ CaseId(1) => Case{g}::Checking {{ owner: OwnerId(1), amount: \
+                 Amount(500), attempts: Attempts(3) }} }},\n                rest: empty,\n            \
+                 }},\n",
+                registered("case.owner"),
+                registered("case.owner"),
+                registered("case.owner"),
+                registered("case.owner"),
+                registered("case.owner"),
             ));
+            ghosts.push(format!("Case{g}"));
         }
         let mut depends = vec!["tied-values".to_string(), "hub".to_string(), krate.clone()];
         let mut uses = vec![
@@ -2182,47 +2258,83 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
             "use tied_values::*;".to_string(),
             "use trustbelt_macros::bounded_context;".to_string(),
         ];
-        let (to, policies, invariants) = if k < contexts {
+        let (to, policies) = if k < contexts {
             let (next, next_crate) = part_name(k + 1);
-            let next_first = groups_of(k + 1).next().unwrap_or(1);
             depends.push(next_crate.clone());
             uses.push(format!("use {}::{next};", next_crate.replace('-', "_")));
-            uses.push(format!(
-                "#[cfg(verus_only)]\nuse {snake}::group{last}::record::{{EnteredRecord{last}, Record{last}}};"
+            invariants.push_str(&format!(
+                "        /// The owner of every case of group {last} waiting or approved has their \
+                 inbox in part {} open,\n        /// which the record of the case will be handed \
+                 to.\n        cases{last}_have_their_inbox_open: forall |id: CaseId| #![trigger \
+                 cases{last}.has(id)]\n            cases{last}.has(id) ==> match cases{last}.at(id) \
+                 {{\n                Checking(case) => {},\n                Deciding(case) => {},\n                \
+                 Approved(case) => {},\n                NotOpened | Declined | Withdrawn => true,\n            \
+                 }}\n            // A case whose owner has no inbox open.\n            refuses {{\n                \
+                 cases{last}: {{ CaseId(1) => Case{last}::Checking {{ owner: OwnerId(1), amount: \
+                 Amount(500), attempts: Attempts(3) }} }},\n                rest: empty,\n            \
+                 }},\n        /// The owner of every task of group {last} has their inbox in part {} \
+                 open, which the\n        /// record the task enters is handed to.\n        \
+                 tasks{last}_have_their_inbox_open: forall |id: CaseId| #![trigger \
+                 tasks{last}.has(id)]\n            tasks{last}.has(id) ==> match tasks{last}.at(id) \
+                 {{\n                Running(task) => {},\n                Finished(task) => {},\n                \
+                 NotStarted => true,\n            }}\n            // A task whose owner has no inbox \
+                 open.\n            refuses {{\n                tasks{last}: {{ CaseId(1) => \
+                 Task{last}::Running {{ owner: OwnerId(1), amount: Amount(500), steps: Steps(0) }} \
+                 }},\n                rest: empty,\n            }},\n",
+                k + 1,
+                open_inbox("case.owner"),
+                open_inbox("case.owner"),
+                open_inbox("case.owner"),
+                k + 1,
+                open_inbox("task.owner"),
+                open_inbox("task.owner"),
             ));
+            ghosts.push(format!("Task{last}"));
             (
                 format!("{next}, Registry"),
                 format!(
                     "    policies {{\n        Record{last}(id) {{\n            \
-                     EnterRecord{last}::Entered {{ owner }} => now Deliver{next_first} {{ case: id, \
-                     owner }};\n        }}\n    }}\n"
-                ),
-                format!(
-                    "    invariants {{\n        /// Every record entered in the last group of part \
-                     {k} has its note handed to part {}.\n        \
-                     records{last}_are_handed_on: forall |id: CaseId| #![trigger \
-                     records{last}.has(id)]\n            records{last}.has(id) ==> \
-                     inbox{next_first}.notes.handed()\n            // A record whose note was \
-                     never handed on.\n            refuses {{\n                records{last}: {{ \
-                     CaseId(1) => Record{last}::Entered {{ owner: OwnerId(1), amount: Amount(500) \
-                     }} }},\n                rest: empty,\n            }},\n    }}\n",
-                    k + 1
+                     EnterRecord{last}::Entered {{ owner }} => now Deliver{next_first}(owner) {{ \
+                     case: id }};\n        }}\n    }}\n"
                 ),
             )
         } else {
-            (
-                "Registry".to_string(),
-                "    policies: none,\n".to_string(),
-                "    invariants: none,\n".to_string(),
+            ("Registry".to_string(), "    policies: none,\n".to_string())
+        };
+        for name in &ghosts {
+            let module = if name.starts_with("Task") {
+                "task"
+            } else {
+                "case"
+            };
+            let group = name.trim_start_matches(|c: char| c.is_alphabetic());
+            let state = if module == "task" {
+                format!("RunningTask{group}")
+            } else {
+                format!("CheckingCase{group}")
+            };
+            uses.push(format!(
+                "#[cfg(verus_only)]\nuse {snake}::group{group}::{module}::{{{state}, {name}}};"
+            ));
+        }
+        uses.sort_by_key(|line| line.trim_start_matches("#[cfg(verus_only)]\n").to_string());
+        let about = if k < contexts {
+            format!(
+                "//! The tie of part {k}: the standing of the owner of each case it opens, which \
+                 the hub holds, and\n//! the inbox open in part {} of the owner of each case of \
+                 its last group, which the record\n//! of the case is handed to.\n",
+                k + 1
+            )
+        } else {
+            format!(
+                "//! The tie of part {k}: the standing of the owner of each case it opens, which \
+                 the hub holds.\n"
             )
         };
-        uses.sort();
         let lib = format!(
-            "//! The tie of part {k}: the standing of the owner of each case it opens, which the \
-             hub holds,\n//! and the note of each record of its last group, handed to the part \
-             after it.\n\n{}\n\nbounded_context! {{\n    /// What ties part {k} to the contexts \
-             after it.\n    tie of {context} to {to};\n\n    facts {{\n{facts}    }}\n\n{policies}\n\
-             {invariants}\n    proofs: none,\n}}\n",
+            "{about}\n{}\n\nbounded_context! {{\n    /// What ties part {k} to the contexts after \
+             it.\n    tie of {context} to {to};\n\n    facts {{\n{facts}    }}\n\n{policies}\n    \
+             invariants {{\n{invariants}    }}\n\n    proofs: none,\n}}\n",
             uses.join("\n")
         );
         write(root.join(&tie_crate).join("src/lib.rs"), lib)?;
@@ -2235,13 +2347,17 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
             ),
         )?;
     }
-    // The whole: each context tied by its tie, the hub last.
+    // The whole: each context tied by its tie, the hub last, and one theorem of what two ties
+    // give together.
     let mut rows = String::new();
     let mut uses = vec![
         "use hub::Registry;".to_string(),
         "use trustbelt_macros::bounded_context;".to_string(),
+        "#[cfg(verus_only)]\nuse tied_values::CaseId;".to_string(),
+        "#[cfg(verus_only)]\nuse trustbelt_domain::context::BoundedContext;".to_string(),
+        "use vstd::prelude::*;".to_string(),
     ];
-    let mut depends = vec!["hub".to_string()];
+    let mut depends = vec!["hub".to_string(), "tied-values".to_string()];
     for k in 1..=contexts {
         let (context, krate) = part_name(k);
         rows.push_str(&format!("        {context} tied by {context}Tie,\n"));
@@ -2250,14 +2366,26 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
         depends.push(krate);
         depends.push(format!("tie-{k:02}"));
     }
-    uses.sort();
+    uses.sort_by_key(|line| line.trim_start_matches("#[cfg(verus_only)]\n").to_string());
+    let last = groups_of(1).last().unwrap_or(1);
+    let next_first = groups_of(2).next().unwrap_or(1);
     let whole = format!(
-        "//! The tied domain as one bounded context: {contexts} contexts of {} commands each and \
-         the hub,\n//! joined in order, each tied to the next and to the hub.\n\n{}\n\n\
-         bounded_context! {{\n    /// The office: every part, and the registry of owners, as \
-         one bounded context.\n    Office joins {{\n{rows}        Registry,\n    }}\n    \
-         theorems: none,\n}}\n",
-        TIED_GROUPS * 11,
+        "//! The tied domain as one bounded context: {contexts} contexts of some {} commands each \
+         and the hub,\n//! joined in order, each tied to the next and to the hub; and a theorem of \
+         the whole, by hand.\n\n{}\n\nbounded_context! {{\n    /// The office: every part, and the \
+         registry of owners, as one bounded context.\n    Office joins {{\n{rows}        \
+         Registry,\n    }}\n    theorems {{\n        \
+         lemma_every_task_of_the_first_part_has_its_inbox_open,\n    }}\n}}\n\nverus! {{\n\n\
+         /// What the tie of the first part says of the whole: the owner of every task running in \
+         its last\n/// group has their inbox in the second part open, so that the record the \
+         task enters is handed\n/// to it.\npub proof fn \
+         lemma_every_task_of_the_first_part_has_its_inbox_open(whole: Office, id: CaseId)\n    \
+         requires\n        whole.sound(),\n        whole.left.tasks{last}.contains_key(id),\n        \
+         whole.left.tasks{last}[id] is Running,\n    ensures\n        \
+         whole.right.left.inbox{next_first}.contains_key(whole.left.tasks{last}[id]->Running_0.owner),\n        \
+         whole.right.left.inbox{next_first}[whole.left.tasks{last}[id]->Running_0.owner] is \
+         Open,\n{{\n}}\n\n}} // verus!\n",
+        TIED_GROUPS * PER_GROUP,
         uses.join("\n")
     );
     write(root.join("whole/src/lib.rs"), whole)?;
@@ -2293,100 +2421,89 @@ fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
 }
 
 /// The files of group `g` of a context of the tied domain: the scale generator's, with the
-/// standing of the owner a fact the tie states, a tally of the notes handed to it where some group
-/// before hands it one, and, where the next group stands in the same context, the record entered
-/// handing that group its note at once.
+/// standing of the owner a fact the tie states; where the group is the first of a context after
+/// the first, the inboxes of the owners, which the records of the context before hand their notes
+/// to; and where the group is the last of a context before the last, whether the inbox of the
+/// owner opening a case stands open there, another fact the tie states.
 fn group_files(
     g: usize,
     context: &str,
     has_inbox: bool,
-    delivers_inside: bool,
+    hands_on: bool,
 ) -> Result<Vec<(&'static str, String)>> {
-    let next = g + 1;
     let mut case = CASE.to_string();
-    case = swap(
-        &case,
-        "owner_cases: OwnerCases from facts }",
-        "owner_cases: OwnerCases from facts, standing: Standing from facts }",
-    )?;
+    let (fields, sent) = if hands_on {
+        (
+            "owner_cases: OwnerCases from facts, standing: Standing from facts, handed: Handed from facts }",
+            ", standing: Standing::Active, handed: Handed::Open }",
+        )
+    } else {
+        (
+            "owner_cases: OwnerCases from facts, standing: Standing from facts }",
+            ", standing: Standing::Active }",
+        )
+    };
+    case = swap(&case, "owner_cases: OwnerCases from facts }", fields)?;
+    let mut errors = "        /// An owner has one case checked at a time.\n        OwnerHasOne,\n        /// Only an owner in good standing opens a case.\n        OwnerNotActive,\n".to_string();
+    let mut rejects = "            else if command.owner_cases == OwnerCases::HasOne { reject OwnerHasOne }\n            else if command.standing == Standing::NotActive { reject OwnerNotActive }\n".to_string();
+    if hands_on {
+        errors.push_str(
+            "        /// A case is opened only for an owner whose inbox the record of the case is \
+             handed to\n        /// stands open.\n        InboxClosed,\n",
+        );
+        rejects.push_str(
+            "            else if command.handed == Handed::Closed { reject InboxClosed }\n",
+        );
+    }
     case = swap(
         &case,
         "        /// An owner has one case checked at a time.\n        OwnerHasOne,\n",
-        "        /// An owner has one case checked at a time.\n        OwnerHasOne,\n        /// Only an owner in good standing opens a case.\n        OwnerNotActive,\n",
+        &errors,
     )?;
     case = swap(
         &case,
         "            else if command.owner_cases == OwnerCases::HasOne { reject OwnerHasOne }\n",
-        "            else if command.owner_cases == OwnerCases::HasOne { reject OwnerHasOne }\n            else if command.standing == Standing::NotActive { reject OwnerNotActive }\n",
+        &rejects,
     )?;
     case = case.replace(
         "owner_cases: OwnerCases::HasNone }",
-        "owner_cases: OwnerCases::HasNone, standing: Standing::Active }",
+        &format!("owner_cases: OwnerCases::HasNone{sent}"),
     );
     case = case.replace(
         "owner_cases: OwnerCases::HasOne }",
-        "owner_cases: OwnerCases::HasOne, standing: Standing::Active }",
+        &format!("owner_cases: OwnerCases::HasOne{sent}"),
     );
-    case = swap(
-        &case,
-        "        reject OwnerHasOne:   given NotOpened, when OpenCase@ { owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasOne, standing: Standing::Active };\n",
-        "        reject OwnerHasOne:   given NotOpened, when OpenCase@ { owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasOne, standing: Standing::Active };\n        reject OwnerNotActive: given NotOpened, when OpenCase@ { owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasNone, standing: Standing::NotActive };\n",
-    )?;
+    let mut refused = "        reject OwnerNotActive: given NotOpened, when OpenCase@ { owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasNone, standing: Standing::NotActive".to_string();
+    refused.push_str(if hands_on {
+        ", handed: Handed::Open };\n"
+    } else {
+        " };\n"
+    });
+    if hands_on {
+        refused.push_str("        reject InboxClosed:    given NotOpened, when OpenCase@ { owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasNone, standing: Standing::Active, handed: Handed::Closed };\n");
+    }
+    let held = format!(
+        "        reject OwnerHasOne:   given NotOpened, when OpenCase@ {{ owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasOne{sent};\n"
+    );
+    case = swap(&case, &held, &format!("{held}{refused}"))?;
     case = swap(
         &case,
         "        /// Whether the owner has a case being checked, as the command says: the fact walks every\n        /// case of the group.\n",
-        "        /// Whether the owner has a case being checked, as the command says: the fact walks every\n        /// case of the group; and whether the owner is in good standing, which the tie states.\n",
+        if hands_on {
+            "        /// Whether the owner has a case being checked, as the command says: the fact walks every\n        /// case of the group; whether the owner is in good standing, and whether their inbox in the\n        /// part after stands open, which the tie states.\n"
+        } else {
+            "        /// Whether the owner has a case being checked, as the command says: the fact walks every\n        /// case of the group; and whether the owner is in good standing, which the tie states.\n"
+        },
     )?;
     case = swap(
         &case,
         "                NotOpened | Deciding | Approved | Declined | Withdrawn => false,\n            }),\n            shown by",
         "                NotOpened | Deciding | Approved | Declined | Withdrawn => false,\n            }) and tied,\n            shown by",
     )?;
-    let mut task = TASK.to_string();
-    let mut record = RECORD.to_string();
-    let mut scenarios = SCENARIOS.replace(
+    let scenarios = SCENARIOS.replace(
         "owner_cases: OwnerCases::HasNone }",
-        "owner_cases: OwnerCases::HasNone, standing: Standing::Active }",
+        &format!("owner_cases: OwnerCases::HasNone{sent}"),
     );
-    if delivers_inside {
-        record = swap(
-            &record,
-            "            EnterRecord@::Entered => nothing;\n",
-            &format!(
-                "            EnterRecord@::Entered {{ owner }} => now Deliver{next} {{ case: id, owner }};\n"
-            ),
-        )?;
-        task = swap(
-            &task,
-            "        lemma_quiet_command::<Office>(finished, Routed::Internal(enter));\n        lemma_one_command_follows::<Office>(office, routed, enter);\n",
-            &format!(
-                "        // The record entered hands its note to the next group at once.\n        \
-                 let delivering = Deliver{next} {{ case: id, owner: task.owner }};\n        \
-                 let deliver = Internal::Deliver{next}(delivering);\n        \
-                 if let Ok(entered) = finished.step(Routed::Internal(enter)) {{\n            \
-                 lemma_handled_alone::<Deliver{next}, DomainEvent>(entered.0.inbox{next}, delivering);\n            \
-                 lemma_quiet_command::<Office>(entered.0, Routed::Internal(deliver));\n        \
-                 }}\n        lemma_one_command_follows::<Office>(finished, Routed::Internal(enter), deliver);\n        \
-                 lemma_one_command_follows::<Office>(office, routed, enter);\n"
-            ),
-        )?;
-        task = swap(
-            &task,
-            "    BoundedContext, Routed, carried, lemma_created_in, lemma_handled_in, lemma_one_command_follows,\n    lemma_quiet_command,\n",
-            "    BoundedContext, Routed, carried, lemma_created_in, lemma_handled_alone, lemma_handled_in,\n    lemma_one_command_follows, lemma_quiet_command,\n",
-        )?;
-        scenarios = swap(
-            &scenarios,
-            "            records@: { CaseId(7) => Record@::Entered { owner: OwnerId(1), amount: Amount(500) } },\n        },\n        events: [\n            Task@(CaseId(7)): FinishTask@::Finished { by: StaffId(2), owner: OwnerId(1), amount: Amount(500) },\n            Record@(CaseId(7)): EnterRecord@::Entered { owner: OwnerId(1), amount: Amount(500) },\n        ],",
-            &format!(
-                "            records@: {{ CaseId(7) => Record@::Entered {{ owner: OwnerId(1), amount: Amount(500) }} }},\n            \
-                 inbox{next}: Inbox{next} {{ notes: Notes(1) }},\n        }},\n        events: [\n            \
-                 Task@(CaseId(7)): FinishTask@::Finished {{ by: StaffId(2), owner: OwnerId(1), amount: Amount(500) }},\n            \
-                 Record@(CaseId(7)): EnterRecord@::Entered {{ owner: OwnerId(1), amount: Amount(500) }},\n            \
-                 Inbox{next}: Deliver{next}::Delivered {{ case: CaseId(7), owner: OwnerId(1) }},\n        ],"
-            ),
-        )?;
-    }
     let values = "use tied_values::*;\n";
     let with_values = |text: &str| -> String {
         text.replacen(
@@ -2406,8 +2523,8 @@ fn group_files(
     let mut module = GROUP.to_string();
     let mut files = vec![
         ("case", at(&with_values(&case))),
-        ("task", at(&with_values(&task))),
-        ("record", at(&with_values(&record))),
+        ("task", at(&with_values(TASK))),
+        ("record", at(&with_values(RECORD))),
         // A scenario is proved and erased from the plain build, and the values with it.
         (
             "scenarios",
@@ -2430,75 +2547,125 @@ fn group_files(
     Ok(files)
 }
 
-/// The tally of the notes a group is handed by the group before it, its one command, and its
-/// part of the context.
-const INBOX: &str = r#"//! The notes group @ is handed by the group before it: a tally, one more for each record entered
-//! there.
+/// The inbox of each owner in group @: staff open it, and each record entered for the owner in
+/// the context before hands it a note, an entry its context opens where the inbox stands open.
+const INBOX: &str = r#"//! The inboxes of group @, one an owner: staff open it, and each record entered for its owner
+//! in the part before hands it a note in the same unit of work.
 
-use trustbelt_macros::{aggregate, bounded_context, command};
+use trustbelt_macros::{aggregate, bounded_context, command, scenario};
 
 aggregate! {
-    /// The notes handed to group @, as one tally.
-    Inbox@ of one state { notes: Notes }
-        invariant notes <= Notes::MOST
-        // More notes than are counted.
-        refuses { notes: Notes(2000000) },
-    handles: Deliver@,
-    initial: Inbox@ { notes: Notes::NONE },
+    /// The inbox of an owner in group @: opened by staff, and counting the notes handed to it.
+    Inbox@ {
+        /// Not opened yet: the inbox before its first event.
+        NotOpened,
+        /// Open, with the notes handed to it.
+        Open { notes: Notes }
+            invariant notes <= Notes::MOST
+            // More notes than are counted.
+            refuses { notes: Notes(2000000) },
+    }
+    handles: CreateInbox@, Deliver@,
+    initial: NotOpened,
     terminal: none,
     may become {
-        // No note handed over is taken back.
-        Inbox@(before) => itself(after): before.notes <= after.notes,
+        NotOpened => itself | Open,
+        // An open inbox stays open, and no note handed to it is taken back.
+        Open(before) => itself(after): before.notes <= after.notes,
     }
 }
 
 command! {
-    /// Hands group @ the note of a record entered in the group before: of which case, and for
-    /// which owner. Only the policy of a record entered issues it, in the same unit of work, so
-    /// it carries no fact.
-    Deliver@ { case: CaseId, owner: OwnerId } changes Inbox@;
+    /// A member of staff opens the inbox of an owner. `by` is who opens it.
+    CreateInbox@ { by: StaffId } creates Inbox@;
 
     events {
-        /// The note is handed over: one more.
-        Delivered { case: CaseId, owner: OwnerId }: Inbox@(before) => Inbox@ { notes: before.notes.one_more() },
+        /// The inbox is created open, with no note yet.
+        Created { by: StaffId }: NotOpened => Open { notes: Notes::NONE },
     }
     errors: none,
 
     decide {
-        Inbox@ => Delivered { case: command.case, owner: command.owner },
+        NotOpened => Created { by: command.by },
     }
 
     examples {
-        Delivered: given Inbox@ { notes: Notes(0) }, when Deliver@ { case: CaseId(7), owner: OwnerId(1) };
+        Created: given NotOpened, when CreateInbox@ { by: StaffId(2) };
+    }
+}
+
+command! {
+    /// Hands the inbox of an owner the note of a record entered for them in the part before: of
+    /// which case. Only the policy of that record issues it, in the same unit of work, and only
+    /// where the inbox stands open.
+    Deliver@ { case: CaseId } changes Inbox@;
+
+    events {
+        /// The note is handed over: one more.
+        Delivered { case: CaseId }: Open(inbox) => Open { notes: inbox.notes.one_more() },
+    }
+    errors: none,
+
+    decide {
+        Open => Delivered { case: command.case },
+    }
+
+    examples {
+        Delivered: given Open { notes: Notes(0) }, when Deliver@ { case: CaseId(7) };
     }
 }
 
 bounded_context! {
-    /// What the office does with the notes handed to group @: the record entered in the group
-    /// before hands each over at once.
+    /// What the office does with the inboxes of group @: staff open them, and the records entered
+    /// in the part before hand them their notes at once.
     part inbox@ of Office;
 
     commands {
-        internal Deliver@ on inbox@;
+        external CreateInbox@(id) creates inbox@, sent by Staff(command.by), facts: none,
+            shown by opening_inbox@;
+        internal Deliver@(id) on inbox@;
+    }
+
+    waiting {
+        Inbox@(id) {
+            Open => nothing;
+        }
     }
 
     policies {
-        Inbox@ {
+        Inbox@(id) {
+            CreateInbox@::Created => nothing;
             Deliver@::Delivered => nothing;
         }
+    }
+}
+
+scenario! {
+    /// Staff open the inbox of owner one.
+    opening_inbox@ {
+        given: initial,
+        when: Staff(StaffId(2)) sends CreateInbox@(OwnerId(1)) { by: StaffId(2) },
+        then: Office {
+            inbox@: { OwnerId(1) => Inbox@::Open { notes: Notes(0) } },
+        },
+        events: [Inbox@(OwnerId(1)): CreateInbox@::Created { by: StaffId(2) }],
+        outside: [],
+        reply: Done,
     }
 }
 "#;
 
 /// The hub of the tied domain: the owners the office knows, whom staff register, suspend and
-/// take back, and what it opens to the contexts tied to it: its table of owners, which every
-/// context's fact reads.
+/// take back, and what it opens to the contexts tied to it: its table of owners, and the question
+/// whether an owner is in good standing, which every context's fact asks.
 const HUB: &str = r#"//! The hub of the tied domain: the owners the office knows, whom staff register, suspend and
-//! take back. Every other context states a fact of this table through its tie: an owner in good
-//! standing opens cases.
+//! take back. Every other context states a fact of this table through its tie, asking the question
+//! the registry opens: an owner in good standing opens cases.
 
 use tied_values::*;
+use trustbelt_domain::table::Table;
 use trustbelt_macros::{aggregate, bounded_context, command, scenario};
+use vstd::prelude::*;
 
 aggregate! {
     /// An owner of cases, as the office knows them: registered by staff, who may suspend them and
@@ -2631,7 +2798,10 @@ bounded_context! {
 
     open {
         tables: owners,
-        questions: none,
+        questions {
+            /// Whether an owner is registered and in good standing.
+            spec_in_good_standing(owners, owner: OwnerId);
+        }
         entries: none,
         stage: after registering_an_owner,
         stands: match owners.get(OwnerId(1)) {
@@ -2682,10 +2852,35 @@ scenario! {
         reply: Done,
     }
 }
+
+verus! {
+
+/// Whether `owner` is in good standing: stored among `owners`, and active.
+pub open spec fn spec_in_good_standing(owners: Map<OwnerId, Owner>, owner: OwnerId) -> bool {
+    owners.contains_key(owner) && owners[owner] is Active
+}
+
+/// The code of `spec_in_good_standing`, over the owners held in memory, which the port that holds
+/// the owners in memory answers the question with.
+pub fn in_good_standing(owners: &Table<OwnerId, Owner>, owner: OwnerId) -> (out: bool)
+    ensures
+        out == spec_in_good_standing(owners@, owner),
+{
+    match owners.get(&owner) {
+        Some(found) => match *found {
+            Owner::NotRegistered => false,
+            Owner::Active(_) => true,
+            Owner::Suspended(_) => false,
+        },
+        None => false,
+    }
+}
+
+} // verus!
 "#;
 
-/// Writes the tied domain of `TRUSTBELT_TIED` contexts (9 for about 300 commands, 31 for about
-/// 1,000) into the copy `TRUSTBELT_SCALE_COPY` names, with its imports and its documents, and
+/// Writes the tied domain of `TRUSTBELT_TIED` contexts (9 for 289 commands, 32 for 1,025) into
+/// the copy `TRUSTBELT_SCALE_COPY` names, with its imports and its documents, and
 /// proves nothing: for `trustbelt verify` under a cap of memory, as its header says.
 #[test]
 #[ignore = "writes a generated tied domain into a kept copy of the repository"]

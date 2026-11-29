@@ -172,7 +172,24 @@ impl<'ast> Visit<'ast> for Finder<'_> {
                         ));
                     }
                 }
-                FnMode::Proof(_) | FnMode::ProofAxiom(_) => {}
+                FnMode::Proof(_) | FnMode::ProofAxiom(_) => {
+                    let start = if matches!(node.vis, verus_syn::Visibility::Inherited) {
+                        node.sig.span().start()
+                    } else {
+                        node.vis.span().start()
+                    };
+                    let end = node.block.brace_token.span.open().start();
+                    self.found.lemmas.push(trustbelt_dsl::document::Lemma {
+                        name: node.sig.ident.to_string(),
+                        doc: doc_of(&node.attrs),
+                        statement: self.cut(start, end).trim_end().to_string(),
+                        at: format!(
+                            "{}:{}",
+                            self.shown.display(),
+                            node.sig.ident.span().start().line
+                        ),
+                    });
+                }
             }
         }
         visit::visit_item_fn(self, node);

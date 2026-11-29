@@ -82,6 +82,20 @@ pub struct ByHand {
     /// The crates of shared values the crate depends on, whose values its blocks use and whose
     /// helpers among `helpers` (each with its `from`) its blocks may call.
     pub shared: Vec<SharedValues>,
+    /// Each lemma written by hand, a `proof fn`: what the document of a `joins` prints of each
+    /// theorem it names.
+    pub lemmas: Vec<Lemma>,
+}
+
+/// A lemma written by hand beside the blocks: its name, its doc comment, and its statement as
+/// written, from `fn` to the brace of its body, `requires` and `ensures` among it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lemma {
+    pub name: String,
+    pub doc: Option<String>,
+    pub statement: String,
+    /// Where it stands: `src/lib.rs:40`.
+    pub at: String,
 }
 
 /// The names a block's text names, in the order written and each once: every name, called

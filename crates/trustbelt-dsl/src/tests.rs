@@ -1084,7 +1084,8 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "<R as ShopPort>::put_order(port, key, aggregate);",
             "Self::write_order(&mut port, &written_orders); Self::write_parcel(&mut port, &written_parcels);",
             "impl ShopPort for ShopInMemory",
-            "impl ::trustbelt_domain::work::Whole for ShopWorking<ShopInMemory> {}",
+            // A whole context, which a store drives alone, over any port.
+            "impl<R: ShopPort> ::trustbelt_domain::work::Whole for ShopWorking<R> {}",
             "impl ::trustbelt_domain::work::Held for ShopWorking<ShopInMemory>",
             // Each invariant is named, kept on its own, and refuses its own context, which every
             // aggregate of it keeps the invariant of its state in.
@@ -9604,6 +9605,10 @@ fn a_tie_is_gathered_and_written() {
         "pubprooffnlemma_members_keeps_bookings_across(",
         "members::MembersRead{key:",
         "#[macro_export]macro_rules!BookingsTie",
+        // An aggregate a formula across names, by the name its context gives it out under, which
+        // stands wherever a part of the context declares it.
+        "members::members_names::Member::Rewarded",
+        "bookings::bookings_names::Booking::Collected",
     ] {
         assert!(tie.contains(part), "`{part}` is not in what the tie writes");
     }
@@ -9803,4 +9808,35 @@ fn ties_of_several_and_joins_near_the_limit_are_read() {
     }
     let out = expanded_text(input);
     holds(&out, &["pubtypeT60=R59;", "pubtypeBig=T1;"]);
+}
+
+/// A chain the block does not walk, one that issues two commands at once, is refused at the row
+/// of the tie it reaches, saying what the block proves and what to write.
+#[test]
+fn a_chain_the_block_does_not_walk_is_refused_at_its_row() {
+    let courses = hire_context("courses").replace(
+        "Finish::Finished => now Award(id);",
+        "Finish::Finished => now Award(id), now Award(id);",
+    );
+    let tie = hire_context("courses-tie");
+    let first = tokens(&tie);
+    let mut input = quote::quote! { @shown [] { #first } };
+    for (crate_, text) in [
+        ("courses", courses.as_str()),
+        ("members", hire_context("members").as_str()),
+    ] {
+        let path = proc_macro2::Ident::new(crate_, proc_macro2::Span::call_site());
+        let block = tokens(text);
+        input.extend(quote::quote! { { #path { #block } } });
+    }
+    says(
+        &refusal(input.clone()),
+        &[
+            "the chain of `Finish` of `Courses` reaches this row",
+            "through at most 8 commands",
+            "name it in `proofs`, `Finish proved by lemma_..;`",
+            "`trustbelt docs blocks tie proofs`",
+        ],
+    );
+    assert_eq!(refused_line(input), line_of(&tie, "Award::Awarded"));
 }

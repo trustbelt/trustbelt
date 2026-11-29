@@ -693,6 +693,7 @@ fn shop_with_helpers() -> (Vec<Block>, ByHand) {
         ],
         codes: Vec::new(),
         shared: Vec::new(),
+        lemmas: Vec::new(),
     };
     (blocks(&text), by_hand)
 }

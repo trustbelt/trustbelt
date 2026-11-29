@@ -301,7 +301,18 @@ pub fn print_rules(found: &RulesFound) -> usize {
 }
 
 fn rules_gate(scope: &Scope) -> Result<Gated> {
-    let held = held(scope);
+    // The chosen crates and every crate of the workspace they depend on: what is checked rests on
+    // all of them, so the rules read each in full.
+    let mut held = held(scope);
+    for (package, _) in held.clone() {
+        for up in verify::upstream(scope.workspace, package) {
+            if !held.iter().any(|(p, _)| p.id == up.id)
+                && let Some(kind) = scope.workspace.kind(up)
+            {
+                held.push((up, kind));
+            }
+        }
+    }
     let found = rules_findings(scope.workspace, &held)?;
     let count = print_rules(&found);
     if held.is_empty() {

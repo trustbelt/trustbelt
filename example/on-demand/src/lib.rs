@@ -30,7 +30,7 @@ use trustbelt_application::store::{
     ReceiptOf, Sent, Store, Values,
 };
 use trustbelt_conformance::port::{Entries, Inspect};
-use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Over, Work};
+use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Over, Whole, Work};
 
 /// The rows of a context's tables behind its port: the store's own, shared by every unit of work
 /// it opens, one at a time. What a database would be.
@@ -93,7 +93,7 @@ where
     }
 }
 
-impl<W: Over + Values> Store for OnDemand<W>
+impl<W: Over + Values + Whole> Store for OnDemand<W>
 where
     W::Port: Rows,
 {
@@ -189,7 +189,7 @@ where
     }
 }
 
-impl<W: Over + Values> Inspect for OnDemand<W>
+impl<W: Over + Values + Whole> Inspect for OnDemand<W>
 where
     W::Port: Rows,
 {

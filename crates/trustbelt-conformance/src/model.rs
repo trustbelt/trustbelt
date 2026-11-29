@@ -7,7 +7,7 @@ use trustbelt_application::memory::Memory;
 use trustbelt_application::store::{Tries, Values};
 use trustbelt_domain::context::Sound;
 use trustbelt_domain::work::Over;
-use trustbelt_domain::work::Whole;
+use trustbelt_domain::work::{Held, Whole};
 
 /// The port that holds a domain's whole bounded context in memory (`ShopInMemory`): what the run
 /// compares of the aggregates, read from every store alike (`port::Inspect::whole`).
@@ -43,7 +43,7 @@ pub trait Model: 'static {
     /// The working set of the reference store: over the port that holds the context in memory
     /// (`ShopWorking<ShopInMemory>`). A store under test may have another, over a port of its own,
     /// of the same bounded context.
-    type Working: Whole<Context = Self::Context> + Values;
+    type Working: Whole<Context = Self::Context> + Held + Values;
     type External: Copy + Debug + PartialEq + 'static;
     type Actor: Copy + Debug + PartialEq + 'static;
     type DomainEvent: Debug;

@@ -1054,6 +1054,17 @@ impl<'a> Written<'a> {
             let mut tables: Vec<Table> = left.context.tables.clone();
             tables.extend(other.context.tables.iter().cloned());
             let body = crate::bounded_context::invariant_read(&invariant.formula, &tables)?;
+            // Each aggregate the formula names, by the name its context gives it out under: a
+            // context in parts holds it in a part's module, which the tie cannot name.
+            let mut given: Vec<(String, TokenStream)> = Vec::new();
+            for context in [left, other] {
+                for table in &context.context.tables {
+                    given.push((
+                        table.aggregate.to_string(),
+                        context.aliased(&table.aggregate),
+                    ));
+                }
+            }
             let left_names: Vec<Ident> = left
                 .context
                 .tables
@@ -1078,7 +1089,10 @@ impl<'a> Written<'a> {
                 owner.set_span(owner.span().located_at(table.span()));
                 quote! { #owner.#table }.into_iter().collect()
             };
-            let over = formula(&crate::formula::tables_read_as(&body, &base, &names));
+            let over = given_out(
+                &formula(&crate::formula::tables_read_as(&body, &base, &names)),
+                &given,
+            );
             let (docs, function) = (&invariant.docs, &invariant.name);
             let o = other.ty();
             invariant_fns.push(quote_spanned! {function.span()=>
@@ -1456,9 +1470,25 @@ impl<'a> Written<'a> {
                 ));
             }
             crate::fact::determined(expr).map_err(|(at, message)| syn::Error::new(at, message))?;
-            let formula = crate::fact::written(expr, &readable, Mode::Formula)?;
+            // Each aggregate the fact names, by the name its context gives it out under, as in
+            // the invariants across.
+            let mut given: Vec<(String, TokenStream)> = Vec::new();
+            for context in std::iter::once(left).chain(self.to.iter()) {
+                for table in &context.context.tables {
+                    given.push((
+                        table.aggregate.to_string(),
+                        context.aliased(&table.aggregate),
+                    ));
+                }
+            }
+            let formula = given_out(
+                &crate::fact::written(expr, &readable, Mode::Formula)?,
+                &given,
+            );
             let (code, _) = crate::fact::through_port(expr, &readable, &[])?;
+            let code = given_out(&code, &given);
             let (read, _) = crate::fact::reading(expr, &readable, &[], &reading)?;
+            let read = given_out(&read, &given);
             let all = quote! { #expr };
             let command_bound =
                 if crate::fields::uses(&all, &Ident::new("command", Span::call_site())) {
@@ -1676,6 +1706,19 @@ impl<'a> Written<'a> {
             } else if !self.crosses(command_name) {
                 if !has_invariants {
                     quote! {}
+                } else if Self::leads_on(&left.context, command_name)
+                    && let Some(chain) = self.line_of(command_name, true)
+                {
+                    // A line of commands that stays in the left: walked as a crossing is, so
+                    // that what each step carries to the next is known.
+                    let lemma = Ident::new(
+                        &format!("lemma_{}_keeps_the_invariants_across", snake(command_name)),
+                        command_name.span(),
+                    );
+                    run_lemmas.push(self.crosses_directly(
+                        routed, &chain, &lemma, &generics, &locators, &others, &across_of,
+                    )?);
+                    quote! { #lemma::<#t, #(#locators),*>(#the_both, #arguments); }
                 } else if Self::leads_on(&left.context, command_name) {
                     let steps = left_steps.get_or_insert_with(|| {
                         self.left_steps_keep(&calm_fn, &generics, &locators, &others)
@@ -1697,15 +1740,22 @@ impl<'a> Written<'a> {
                     quote! { #lemma::<#t, #(#locators),*>(#the_both, #arguments); }
                 }
             } else if self.chain_of(command_name).is_none() {
+                // At the first row of the tie the command's chain reaches.
+                let row = self
+                    .first_row_reached(command_name)
+                    .map_or_else(|| tie.left.span(), |row| row.event.span());
                 return Err(syn::Error::new(
-                    tie.left.span(),
+                    row,
                     format!(
-                        "`{command_name}` of `{left_name}` reaches a row of the tie through a chain, \
-                         or issues several entries at once, and the block proves only a direct \
-                         crossing, a command whose own event issues one entry and nothing at once \
-                         in `{left_name}`: write a lemma by hand with the `ensures` of the frame's \
-                         `faithful`, and name it in `proofs`, `{command_name} proved by lemma_..;` \
-                         (`trustbelt docs blocks tie proved-by`)"
+                        "the chain of `{command_name}` of `{left_name}` reaches this row, and the \
+                         block proves two kinds of command alone: one whose chain stays in \
+                         `{left_name}`, and one whose chain is a line to one crossing, each event \
+                         issuing one command at once, the last one entry for each row of the tie, \
+                         through at most {MOST_LINKS} commands. This chain crosses more than once, \
+                         or issues several commands at once, or is longer: write a lemma by hand \
+                         with the `ensures` of the frame's `faithful` and name it in `proofs`, \
+                         `{command_name} proved by lemma_..;`, from the template of `trustbelt \
+                         docs blocks tie proofs`"
                     ),
                 ));
             } else {
@@ -2792,20 +2842,58 @@ impl<'a> Written<'a> {
         })
     }
 
+    /// The first row of the tie the chain of `command` reaches, issued at once along the way.
+    fn first_row_reached(&self, command: &Ident) -> Option<&Row<'_>> {
+        let mut seen: Vec<String> = Vec::new();
+        let mut next = vec![command.clone()];
+        while !next.is_empty() {
+            let at = next.remove(0);
+            if seen.contains(&at.to_string()) {
+                continue;
+            }
+            seen.push(at.to_string());
+            if let Some(row) = self.rows.iter().find(|r| *r.command == at) {
+                return Some(row);
+            }
+            for group in &self.left.context.policies {
+                for (by, _, _, thens) in &group.rows {
+                    if *by != at {
+                        continue;
+                    }
+                    for then in thens {
+                        if let Then::Now(issued, ..) | Then::Attempt(issued, ..) = then.inner() {
+                            next.push(issued.clone());
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// The links of a linear chain of the left from `command` to the command whose event crosses:
     /// each event of each command before it issues one command of the left at once, the same
     /// for every event and first in its row, and nothing else at once; the last issues nothing at
     /// once in the left and one entry for each row of the tie. Empty where `command` crosses
     /// itself; `None` where the chain is no such line.
     fn chain_of(&self, command: &Ident) -> Option<Vec<HomeLink<'_>>> {
+        self.line_of(command, false)
+    }
+
+    /// `chain_of` for a chain that stays in the left (`home`): it ends at a command whose events
+    /// issue nothing at once, and reaches no row of the tie.
+    fn line_of(&self, command: &Ident, home: bool) -> Option<Vec<HomeLink<'_>>> {
         let left = &self.left.context;
         let mut links: Vec<HomeLink<'_>> = Vec::new();
         let mut at = command;
         loop {
             if self.rows.iter().any(|r| r.command == at) {
-                if Self::leads_on(left, at) || self.issues_several(at) {
+                if home || Self::leads_on(left, at) || self.issues_several(at) {
                     return None;
                 }
+                return Some(links);
+            }
+            if home && !Self::leads_on(left, at) {
                 return Some(links);
             }
             if links.len() >= MOST_LINKS {
@@ -2816,6 +2904,14 @@ impl<'a> Written<'a> {
             for group in &left.policies {
                 for (issuing, event, fields, thens) in &group.rows {
                     if issuing != at {
+                        continue;
+                    }
+                    // An event that issues nothing at once ends the chain there.
+                    let at_once = thens.iter().any(|then| match then {
+                        Then::Now(..) | Then::Attempt(..) | Then::Each(_) => true,
+                        Then::Outside(..) | Then::Later(..) => false,
+                    });
+                    if !at_once {
                         continue;
                     }
                     let Some(Then::Now(issued, key, value)) = thens.first() else {
@@ -3149,10 +3245,17 @@ impl<'a> Written<'a> {
                     },
                 ));
             }
+            // An event of this command that issues nothing at once: the chain ends there, quiet in
+            // the left and in the pair, and the left it leaves keeps the invariants across.
+            let quiet_here = self.invariants_held(&quote! { #left_next }, &part, &not_kept, None);
             let walked = if_lets(
                 &quote! { #left_i.step(#routed_i)->Ok_0.1->Some_0 },
                 &rows,
-                &quote! {},
+                &quote! {
+                    #frame::lemma_quiet_command::<#l>(#left_i, #routed_i);
+                    #frame::lemma_quiet_command::<#both_ty>(#both_i, #both_frame::routed_left::<#l, #t>(#routed_i));
+                    #(#quiet_here)*
+                },
             );
             let read_i = read_step(level, decl, &key_i, &value_i);
             let ended_i = ended(level);
@@ -3497,4 +3600,44 @@ fn first_use(tokens: &TokenStream, name: &Ident) -> Option<Span> {
         }
     }
     None
+}
+
+/// `body` with each aggregate of `given` that starts a path, `Inbox::Open`, written by the name
+/// its context gives it out under: `given` holds each by its name, a name two contexts both give
+/// out left as written.
+fn given_out(body: &TokenStream, given: &[(String, TokenStream)]) -> TokenStream {
+    let trees: Vec<TokenTree> = body.clone().into_iter().collect();
+    let mut out: Vec<TokenTree> = Vec::new();
+    for (at, tree) in trees.iter().enumerate() {
+        match tree {
+            TokenTree::Group(group) => {
+                let mut inner =
+                    proc_macro2::Group::new(group.delimiter(), given_out(&group.stream(), given));
+                inner.set_span(group.span());
+                out.push(TokenTree::Group(inner));
+            }
+            TokenTree::Ident(word) => {
+                let starts_a_path = matches!(
+                    (trees.get(at + 1), trees.get(at + 2)),
+                    (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b)))
+                        if a.as_char() == ':' && b.as_char() == ':'
+                );
+                let after_a_path =
+                    at >= 1 && matches!(&trees[at - 1], TokenTree::Punct(p) if p.as_char() == ':');
+                let name = word.to_string();
+                let mut found = given.iter().filter(|(given, _)| *given == name);
+                match (found.next(), found.next()) {
+                    (Some((_, path)), None) if starts_a_path && !after_a_path => {
+                        out.extend(path.clone().into_iter().map(|mut t| {
+                            t.set_span(t.span().located_at(word.span()));
+                            t
+                        }));
+                    }
+                    _ => out.push(tree.clone()),
+                }
+            }
+            other => out.push(other.clone()),
+        }
+    }
+    out.into_iter().collect()
 }

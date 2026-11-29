@@ -509,8 +509,8 @@ impl<WA, WB, K> Over for BothWorking<WA, WB, K> where
 /// A pair is a whole a store drives, its sides held in memory, whether or not either is `Whole`
 /// alone: a fact a tie states of one is checked in the pair.
 impl<WA, WB, K> Whole for BothWorking<WA, WB, K> where
-    WA: Joinable + Completes + Held,
-    WB: Joinable + Completes + Held,
+    WA: Joinable + Completes,
+    WB: Joinable + Completes,
     WA::Context: Open,
     WB::Context: Open,
     K: Knit<WA, WB>,

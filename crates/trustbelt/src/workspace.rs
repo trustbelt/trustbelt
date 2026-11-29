@@ -664,15 +664,29 @@ pub fn unsafe_layout(root: &Path, proved: &[Proved]) -> Vec<String> {
     let cargo_home = run::cargo_bin()
         .ok()
         .and_then(|bin| bin.parent().map(Path::to_path_buf));
+    // Cargo reads the configuration of each `.cargo/` at the workspace or above it, `config.toml`
+    // or `config`; anything else there (a cache, a cargo home of its own) it does not read.
     let mut found: Vec<String> = root
         .ancestors()
         .map(|dir| dir.join(".cargo"))
         .filter(|dir| dir.is_dir() && Some(dir) != cargo_home.as_ref())
-        .map(|dir| {
+        .flat_map(|dir| {
+            ["config.toml", "config"]
+                .into_iter()
+                .map(move |name| dir.join(name))
+                .filter(|file| file.is_file())
+        })
+        .map(|file| {
+            let under = file
+                .parent()
+                .and_then(Path::parent)
+                .map_or_else(String::new, |dir| dir.display().to_string());
             format!(
-                "{} sets cargo's configuration, which can change what is built without changing \
-                 what is proved; delete it",
-                dir.display()
+                "cargo reads {} for every build under {under}, this workspace's among them, and a \
+                 configuration there can change what is built without changing what is proved, \
+                 and no record holds it. Move the workspace out from under {under}, or move that \
+                 configuration to `$CARGO_HOME`, which the record of each proof holds",
+                file.display()
             )
         })
         .collect();
@@ -760,7 +774,10 @@ mod tests {
         }];
         assert_eq!(unsafe_layout(root.path(), &proved), Vec::<String>::new());
 
-        std::fs::create_dir(root.path().join(".cargo"))?;
+        // A `.cargo/` cargo reads no configuration from, a cargo home of its own, is no matter.
+        std::fs::create_dir_all(root.path().join(".cargo/registry"))?;
+        assert_eq!(unsafe_layout(root.path(), &proved), Vec::<String>::new());
+        std::fs::write(root.path().join(".cargo/config.toml"), "[build]\n")?;
         std::fs::write(member.join("build.rs"), "fn main() {}")?;
         let declared = Proved {
             dir: member.clone(),
@@ -768,7 +785,18 @@ mod tests {
         };
         let found = unsafe_layout(root.path(), &[declared]);
         assert_eq!(found.len(), 3, "{found:#?}");
-        assert!(found[0].starts_with(&root.path().join(".cargo").display().to_string()));
+        let config = root.path().join(".cargo/config.toml").display().to_string();
+        assert!(
+            found[0].starts_with(&format!("cargo reads {config}")),
+            "{}",
+            found[0]
+        );
+        assert!(
+            found[0].contains("Move the workspace out from under"),
+            "{}",
+            found[0]
+        );
+        assert!(!found[0].contains("delete"), "{}", found[0]);
         assert!(found[1].starts_with(&member.join("generate.rs").display().to_string()));
         assert!(found[2].starts_with(&member.join("build.rs").display().to_string()));
         Ok(())

@@ -9,7 +9,7 @@ use trustbelt_application::store::{
     CommandId, Conflict, ContextOf, DecidedOf, Opened, Outcome as Outcomes, OutgoingOf, Place,
     ReceiptOf, Sent, Store, Tries, Values, answer, execute,
 };
-use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Whole, Work, Working};
+use trustbelt_domain::work::{ActorOf, DomainEventOf, ExternalOf, Held, Whole, Work, Working};
 
 /// What is handed each entry of an outbox: its place, the entry, and whether it was delivered.
 pub type Entries<'a, W> = dyn FnMut(Place, &OutgoingOf<W>, Sent) + 'a;
@@ -37,7 +37,7 @@ pub trait Inspect: Store {
     fn outbox(&self, visit: &mut Entries<Self::Working>);
 }
 
-impl<W: Whole + Values> Inspect for Memory<W> {
+impl<W: Whole + Held + Values> Inspect for Memory<W> {
     type Whole = W::Port;
 
     fn whole(&self) -> W::Port {
