@@ -11,7 +11,7 @@ use trustbelt_domain::example::{
     Ask, Booking, BookingsEvent, BookingsExternal, BookingsRejection, Member, MembersEvent,
     MembersExternal, Membership, ShopWorking, Someone,
 };
-use trustbelt_domain::work::{Completes, ExternalOf, Over, Whole, carry};
+use trustbelt_domain::work::{Completes, ExternalOf, Held, Over, carry};
 
 type Shop = Memory<ShopWorking>;
 

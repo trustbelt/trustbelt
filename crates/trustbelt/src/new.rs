@@ -333,44 +333,137 @@ pub fn new(name: &str) -> Result<bool> {
     }
 }
 
-/// The context a crate of the workspace declares, and the tie whose left it is, if any: each by
-/// the head of its blocks.
-fn declared_in(workspace: &Workspace, package: &str) -> Result<(String, Option<String>)> {
+/// What a crate of the workspace declares, read from the heads of its blocks: its context, or the
+/// tie it holds with that tie's left; whether the context writes `open`; and the contexts of each
+/// `joins` it holds.
+struct Declared {
+    name: String,
+    tie_of: Option<String>,
+    opens: bool,
+    joined: Vec<String>,
+}
+
+fn declared(workspace: &Workspace, package: &str) -> Result<Declared> {
     let found = workspace
         .members()
         .into_iter()
-        .find(|p| p.name.as_str() == package)
-        .with_context(|| format!("no crate `{package}` stands in this workspace"))?;
+        .find(|p| p.name.as_str() == package);
+    let Some(found) = found else {
+        let like: Vec<String> = workspace
+            .members()
+            .into_iter()
+            .map(|p| p.name.to_string())
+            .filter(|n| n.starts_with(&format!("{package}-")))
+            .collect();
+        match like.as_slice() {
+            [] => bail!(
+                "no crate `{package}` stands in this workspace: name a crate of a bounded context as its manifest names it"
+            ),
+            [one] => bail!(
+                "no crate `{package}` stands in this workspace: `trustbelt new {package}` names its crate `{one}`; name `{one}`"
+            ),
+            _ => bail!(
+                "no crate `{package}` stands in this workspace: name one of {}",
+                like.iter()
+                    .map(|n| format!("`{n}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    };
     let mut context = None;
     let mut tie = None;
+    let mut opens = false;
+    let mut joined = Vec::new();
     for path in crate::modules::files(found)?.files {
         let text = std::fs::read_to_string(&path)?;
         for (_, _, tokens) in crate::tied::blocks_of(&path, &text) {
             match crate::blocks::head_of(&tokens) {
-                crate::blocks::Head::Declaring { name, .. } => context = Some(name.0),
+                crate::blocks::Head::Declaring { name, .. } => {
+                    opens = tokens
+                        .clone()
+                        .into_iter()
+                        .any(|t| matches!(t, proc_macro2::TokenTree::Ident(w) if w == "open"));
+                    context = Some(name.0);
+                }
                 crate::blocks::Head::Tie { left, .. } => tie = Some(left.0),
+                crate::blocks::Head::Joins { rows, .. } => {
+                    joined.extend(rows.into_iter().map(|(context, _)| context.0));
+                }
                 _ => {}
             }
         }
     }
     match (context, tie) {
-        (Some(context), _) => Ok((context, None)),
-        (None, Some(left)) => Ok((format!("{left}Tie"), Some(left))),
-        (None, None) => bail!(
-            "`{package}` declares no bounded context: `--tie-of`, `--to` and `--joins` name the              crates of contexts"
-        ),
+        (Some(context), _) => Ok(Declared {
+            name: context,
+            tie_of: None,
+            opens,
+            joined,
+        }),
+        (None, Some(left)) => Ok(Declared {
+            name: format!("{left}Tie"),
+            tie_of: Some(left),
+            opens: false,
+            joined,
+        }),
+        (None, None) => Ok(Declared {
+            name: String::new(),
+            tie_of: None,
+            opens: false,
+            joined,
+        }),
     }
+}
+
+/// The context a crate of the workspace declares, refused where it declares none or writes no
+/// `open`, since a tie and a `joins` read only a context joined with others.
+fn joinable(workspace: &Workspace, package: &str) -> Result<String> {
+    let found = declared(workspace, package)?;
+    if found.name.is_empty() || found.tie_of.is_some() {
+        bail!(
+            "`{package}` declares no bounded context: `--tie-of`, `--to` and `--joins` name the \
+             crates of contexts"
+        );
+    }
+    if !found.opens {
+        bail!(
+            "`{}` of `{package}` writes no `open`, and a tie and a `joins` read only a context \
+             joined with others: write `open: nothing,` last in its block, or what it opens to the \
+             contexts tied to it (`trustbelt docs blocks tie open`), then run `new` again",
+            found.name
+        );
+    }
+    Ok(found.name)
 }
 
 /// The ties of the workspace, by the context each ties, with its crate.
 fn ties_in(workspace: &Workspace) -> Result<Vec<(String, String)>> {
     let mut ties = Vec::new();
     for package in workspace.members() {
-        if let Ok((_, Some(left))) = declared_in(workspace, package.name.as_str()) {
+        if let Ok(found) = declared(workspace, package.name.as_str())
+            && let Some(left) = found.tie_of
+        {
             ties.push((left, package.name.to_string()));
         }
     }
     Ok(ties)
+}
+
+/// The contexts some `joins` of the workspace joins already, each with the crate of that `joins`.
+fn joined_in(workspace: &Workspace) -> Result<Vec<(String, String)>> {
+    let mut joined = Vec::new();
+    for package in workspace.members() {
+        if let Ok(found) = declared(workspace, package.name.as_str()) {
+            joined.extend(
+                found
+                    .joined
+                    .into_iter()
+                    .map(|context| (context, package.name.to_string())),
+            );
+        }
+    }
+    Ok(joined)
 }
 
 /// A crate of a tie or a `joins` written beside the workspace's others: its manifest, which
@@ -466,10 +559,20 @@ fn write_tied(name: &str, depends: &[String], lib: String, what: &str) -> Result
 /// the first crate to those of the others, that states nothing yet.
 pub fn tie(name: &str, left: &str, to: &[String]) -> Result<bool> {
     let workspace = Workspace::here()?;
-    let (left_context, _) = declared_in(&workspace, left)?;
+    let left_context = joinable(&workspace, left)?;
+    if let Some((_, tie_crate)) = ties_in(&workspace)?
+        .into_iter()
+        .find(|(tied, _)| *tied == left_context)
+    {
+        bail!(
+            "`{left_context}` has a tie already, the crate `{tie_crate}`: a context has one tie in \
+             a workspace, which names after `to` every context it is tied to; add the contexts to \
+             `tie of {left_context} to ..;` there"
+        );
+    }
     let mut others = Vec::new();
     for crate_ in to {
-        others.push(declared_in(&workspace, crate_)?.0);
+        others.push(joinable(&workspace, crate_)?);
     }
     let mut uses: Vec<String> = std::iter::once((left, &left_context))
         .chain(to.iter().map(String::as_str).zip(others.iter()))
@@ -502,14 +605,30 @@ pub fn joins(name: &str, crates: &[String]) -> Result<bool> {
     if crates.len() < 2 {
         bail!("`--joins` names the crates of two contexts or more, joined by `,`, in order");
     }
-    let (joined, words) = context_of(name)?;
+    let (joined, _) = context_of(name)?;
     let workspace = Workspace::here()?;
     let ties = ties_in(&workspace)?;
+    let already = joined_in(&workspace)?;
     let mut uses = Vec::new();
     let mut rows = Vec::new();
     let mut depends = Vec::new();
     for (at, crate_) in crates.iter().enumerate() {
-        let (context, _) = declared_in(&workspace, crate_)?;
+        let context = joinable(&workspace, crate_)?;
+        if let Some((_, joins_crate)) = already.iter().find(|(c, _)| *c == context) {
+            bail!(
+                "`{context}` is joined already, by the crate `{joins_crate}`: a context is joined \
+                 once, into one bounded context; add the other contexts to that `joins`"
+            );
+        }
+        if at + 1 == crates.len()
+            && let Some((_, tie_crate)) = ties.iter().find(|(left, _)| *left == context)
+        {
+            bail!(
+                "`{context}` stands last, and its tie `{tie_crate}` ties it to contexts after it, \
+                 which the last has none of: name `{crate_}` before the crates of the contexts its \
+                 tie names"
+            );
+        }
         uses.push(format!("use {}::{context};", crate_.replace('-', "_")));
         depends.push(crate_.clone());
         let last = at + 1 == crates.len();
@@ -530,9 +649,9 @@ pub fn joins(name: &str, crates: &[String]) -> Result<bool> {
     // In the order `cargo fmt` writes them, so that the format gate passes as written.
     uses.sort();
     let lib = format!(
-        "//! The {words}: its contexts as one bounded context, in order, each tied only to \
-         contexts after it.\n\n{}\n\n\
-         bounded_context! {{\n    /// The {words}: its contexts as one bounded context.\n    {joined} joins {{\n{}\n    }}\n}}\n",
+        "//! `{joined}`: the contexts it joins, in order, as one bounded context; each is tied only \
+         to contexts after it.\n\n{}\n\n\
+         bounded_context! {{\n    /// `{joined}`: the contexts it joins, as one bounded context.\n    {joined} joins {{\n{}\n    }}\n    theorems: none,\n}}\n",
         uses.join("\n"),
         rows.join("\n"),
     );

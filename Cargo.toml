@@ -66,3 +66,21 @@ opt-level = 3
 [profile.dev.package.pretty]
 opt-level = 3
 
+
+# What reads the blocks, in the tool's rules and in the macros the compiler runs, is built
+# optimised in the dev profile too: unoptimised, the rules of a tied domain of 300 commands took
+# half a minute before Verus started.
+[profile.dev.package.trustbelt-dsl]
+opt-level = 3
+
+[profile.dev.package.syn]
+opt-level = 3
+
+[profile.dev.package.verus_syn]
+opt-level = 3
+
+[profile.dev.package.proc-macro2]
+opt-level = 3
+
+[profile.dev.package.quote]
+opt-level = 3

@@ -225,7 +225,7 @@ fn inclusion_reason(name: &str) -> String {
 /// neither rename an item to or from one of these names nor declare an item of its own so named.
 /// A test of the tool reads the frame's source and fails when a trait of the frame is missing
 /// here, or a name here is no trait of the frame.
-pub const FRAME_TRAITS: [&str; 31] = [
+pub const FRAME_TRAITS: [&str; 32] = [
     "Aggregate",
     "Asks",
     "BoundedContext",
@@ -239,6 +239,7 @@ pub const FRAME_TRAITS: [&str; 31] = [
     "FieldsFromFacts",
     "Finds",
     "Happens",
+    "Held",
     "Joinable",
     "Joint",
     "Key",
@@ -872,14 +873,16 @@ pub const RULES: [Rule; 22] = [
     },
     Rule {
         name: "manifest",
-        summary: "A domain crate depends on the frame, `vstd` and crates of shared values alone, with one target and the workspace's lints.",
+        summary: "A domain crate depends on the frame, `vstd`, crates of shared values and what its tie or `joins` names alone, with one target and the workspace's lints.",
         holds: "A proved crate depends on what its kind may alone (a domain crate on `vstd`, the \
-                frame, its macros and crates of shared values), for every build, has one target \
-                and takes the workspace's lints.",
+                frame, its macros, shared values, what its tie or `joins` names), has one target \
+                and the workspace's lints.",
         fine: "A domain crate depends only on `vstd`, `trustbelt-domain`, `trustbelt-macros` and \
                crates of shared values of its workspace (domain crates that hold no `aggregate!`, \
                `command!`, `bounded_context!` or `scenario!`: `value_objects!` alone, beside the \
-               helper formulas over its values), each under its own name, for every build: no \
+               helper formulas over its values), and a crate of a tie on the crates of the \
+               contexts it names, a crate of a `joins` on those of its contexts and their ties, \
+               each under its own name, for every build: no \
                `[dev-dependencies]` and no dependency under `[target]`; has the library as its \
                only target, with no test, bench, example or binary, no build script and no \
                features; takes its lints from the workspace with `[lints] workspace = true` and \
@@ -896,7 +899,8 @@ pub const RULES: [Rule; 22] = [
               a domain crate holds no test (what a test would show is proved as a scenario), a \
               bounded context reads nothing of another but the values both share (what one \
               wants of the other leaves as a request, which an external command of the other \
-              answers), the layers stand one way, what connects a domain to the world above it \
+              answers), unless a tie ties them and a `joins` joins them, which read the contexts \
+              they name and nothing else, the layers stand one way, what connects a domain to the world above it \
               and never under it, so that no rule of the business rests on plain code, a lint \
               loosened in the crate is loosened where no one looks, and a key the tool \
               does not read promises a check that does not run.",
@@ -1045,53 +1049,119 @@ pub const RULES: [Rule; 22] = [
 ];
 
 const TIED_ACCEPTED: &str = r#"bounded_context! {
-    /// The bookings, by their number.
-    Bookings { bookings: Booking by BookingId, }
-    open: nothing,
-}
-
-bounded_context! {
-    /// The members, by their number.
-    Members { members: Member by MemberId, }
-    open: nothing,
-}
-
-bounded_context! {
     /// What ties the bookings to the members.
     tie of Bookings to Members;
+
+    facts {
+        /// Whether the member asking joined, as the command says: the fact reads one member by
+        /// their key.
+        Ask(id): (command.membership == Membership::Member) == match members.get(command.member) {
+            Some(Joined) | Some(Rewarded) => true,
+            Some(NotJoined) | None => false,
+        };
+    }
+
+    policies {
+        Booking(id) {
+            Collect::Collected { member } => now Reward(member);
+        }
+    }
+
+    invariants {
+        /// Whoever asked for a booking joined.
+        asked_by_members: forall |id: BookingId| #![trigger bookings.has(id)]
+            bookings.has(id) ==> match bookings.at(id) {
+                Asked(booking) => spec_has_joined(members, booking.member),
+                Collected(booking) => spec_has_joined(members, booking.member),
+                NotAsked => true,
+            }
+            refuses { bookings: { BookingId(1) => Booking::Asked { member: MemberId(1) } }, rest: empty },
+        /// The member of a booking collected is rewarded.
+        collected_are_rewarded: forall |id: BookingId| #![trigger bookings.has(id)]
+            bookings.has(id) ==> match bookings.at(id) {
+                Collected(booking) => members.has(booking.member) && match members.at(booking.member) {
+                    Rewarded => true,
+                    NotJoined | Joined => false,
+                },
+                NotAsked | Asked => true,
+            }
+            refuses { bookings: { BookingId(1) => Booking::Collected { member: MemberId(1) } }, rest: empty },
+    }
+
+    proofs: none,
 }
 
 bounded_context! {
-    /// The hire shop: its bookings and its members as one bounded context.
+    /// The tool hire: its bookings, its safety course, its racks and its members as one bounded
+    /// context.
     Hire joins {
         Bookings tied by BookingsTie,
+        Courses tied by CoursesTie,
+        Racks untied,
         Members,
+    }
+    theorems {
+        lemma_a_member_collecting_on_a_seat_is_rewarded_and_joined,
+        lemma_every_history_rewards_whoever_collected,
     }
 }
 "#;
 
 const TIED_REJECTED: &str = r#"bounded_context! {
-    /// The bookings, by their number.
-    Bookings { bookings: Booking by BookingId, }
-    open: nothing,
-}
-
-bounded_context! {
-    /// The members, by their number.
-    Members { members: Member by MemberId, }
-    open: nothing,
-}
-
-bounded_context! {
     /// What ties the bookings to the members.
     tie of Bookings to Members;
+
+    facts {
+        /// Whether the member asking joined, as the command says: the fact reads one member by
+        /// their key.
+        Ask(id): (command.membership == Membership::Member) == match members.get(command.member) {
+            Some(Joined) | Some(Rewarded) => true,
+            Some(NotJoined) | None => false,
+        };
+    }
+
+    policies {
+        Booking(id) {
+            Collect::Collected { member } => now Reward(member);
+        }
+    }
+
+    invariants {
+        /// Whoever asked for a booking joined.
+        asked_by_members: forall |id: BookingId| #![trigger bookings.has(id)]
+            bookings.has(id) ==> match bookings.at(id) {
+                Asked(booking) => spec_has_joined(members, booking.member),
+                Collected(booking) => spec_has_joined(members, booking.member),
+                NotAsked => true,
+            }
+            refuses { bookings: { BookingId(1) => Booking::Asked { member: MemberId(1) } }, rest: empty },
+        /// The member of a booking collected is rewarded.
+        collected_are_rewarded: forall |id: BookingId| #![trigger bookings.has(id)]
+            bookings.has(id) ==> match bookings.at(id) {
+                Collected(booking) => members.has(booking.member) && match members.at(booking.member) {
+                    Rewarded => true,
+                    NotJoined | Joined => false,
+                },
+                NotAsked | Asked => true,
+            }
+            refuses { bookings: { BookingId(1) => Booking::Collected { member: MemberId(1) } }, rest: empty },
+    }
+
+    proofs: none,
 }
 
 bounded_context! {
-    /// The hire shop: its bookings and its members as one bounded context.
+    /// The tool hire: its bookings, its safety course, its racks and its members as one bounded
+    /// context.
     Hire joins {
         Bookings untied,
+        Courses tied by CoursesTie,
+        Racks untied,
         Members,
+    }
+    theorems {
+        lemma_a_member_collecting_on_a_seat_is_rewarded_and_joined,
+        lemma_every_history_rewards_whoever_collected,
     }
 }
 "#;
@@ -1689,7 +1759,7 @@ pub fn gathered(files: &[(&Path, &str)], kind: Kind) -> Vec<Finding> {
                 continue;
             }
         };
-        let file = match verus_syn::parse2::<File>(expanded) {
+        let mut file = match verus_syn::parse2::<File>(expanded) {
             Ok(file) => file,
             Err(error) => {
                 let told = gathering.told(
@@ -1701,6 +1771,8 @@ pub fn gathered(files: &[(&Path, &str)], kind: Kind) -> Vec<Finding> {
                 continue;
             }
         };
+        // The macro a context joined writes of its name, the frame's own: read where it is called.
+        file.items.retain(|item| !carries_a_block(item));
         for finding in scan_emitted(&declaring.path, kind, &file) {
             let told = gathering.told(finding.rule, finding.line, &finding.message);
             found(finding.rule, told);
@@ -3998,14 +4070,10 @@ pub fn check_crate(
     } else {
         Vec::new()
     };
-    crate::blocks::unshow();
-    for dependency in &dependencies_read {
-        let texts: Vec<&crate::blocks::Text> = dependency
-            .files
-            .iter()
-            .flat_map(|(_, facts)| facts.texts.iter())
-            .collect();
-        crate::blocks::show(&dependency.name, &texts);
+    if kind == Kind::Domain {
+        crate::blocks::show_dependencies(dependencies)?;
+    } else {
+        crate::blocks::unshow();
     }
     let show = |path: &Path| path.strip_prefix(root).unwrap_or(path).to_path_buf();
     let read = |path: &Path| -> anyhow::Result<(PathBuf, String, Scanned)> {
@@ -4227,19 +4295,32 @@ fn crossing(
             1 => String::new(),
             n => format!(" and {} more", n - 1),
         };
-        findings.push(Finding {
-            rule: "manifest",
-            path: path.to_path_buf(),
-            line: line_of(&text, &dependency.name),
-            message: format!(
+        let message = if named.is_empty() {
+            format!(
                 "depends on `{}`, a domain crate that holds {first}{more}: a bounded context does \
                  not read another's aggregates, commands, context or scenarios. Two contexts \
                  share values alone: move the values both use (`CustomerId(u64);`, `Money(u64)`) \
                  into a crate of `value_objects!` alone and depend on that; what one context wants \
                  of the other leaves as a request (`outside AskCharge(id, ..)`), which an external \
-                 command of the other answers",
+                 command of the other answers. Where the two are one business, whose commands \
+                 read each other's tables or change both in one unit of work, tie them in a crate \
+                 of their tie and join them in a crate of a `joins` (`trustbelt docs blocks tie`)",
                 dependency.name
-            ),
+            )
+        } else {
+            format!(
+                "depends on `{}`, a domain crate that holds {first}{more}, which this crate's tie \
+                 or `joins` does not name: a tie depends on the crates of the contexts it names, \
+                 and a `joins` on those of its contexts and of their ties, and on nothing else of \
+                 a domain; name what it declares in the block, or delete the dependency",
+                dependency.name
+            )
+        };
+        findings.push(Finding {
+            rule: "manifest",
+            path: path.to_path_buf(),
+            line: line_of(&text, &dependency.name),
+            message,
         });
     }
     findings
@@ -4365,8 +4446,19 @@ fn known(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
         .flat_map(|text| text.declares.iter())
         .map(|(name, _)| name.strip_prefix("r#").unwrap_or(name).to_string())
         .collect();
+    let dependencies: Vec<trustbelt_dsl::document::Block> = shared
+        .files
+        .iter()
+        .flat_map(|(path, facts)| facts.texts.iter().map(move |text| (*path, text)))
+        .map(|(path, text)| trustbelt_dsl::document::Block {
+            macro_name: text.block.clone(),
+            tokens: text.tokens.clone(),
+            at: format!("{}:{}", path.display(), text.first),
+        })
+        .collect();
     let mut findings: Vec<Finding> = trustbelt_dsl::across(&blocks)
         .into_iter()
+        .chain(trustbelt_dsl::tie_names(&blocks, &dependencies))
         .chain(trustbelt_dsl::undeclared_types(&blocks, &values))
         .chain(trustbelt_dsl::missing_operations(&blocks))
         .map(|crossed| Finding {
@@ -5302,6 +5394,37 @@ fn named_proofs(files: &[(&Path, &Facts)], shared: &Shared) -> Vec<Finding> {
                 path: path.to_path_buf(),
                 line: *line,
                 message,
+            });
+        }
+        for (line, command, lemma) in &text.tie_proofs {
+            if proofs.iter().any(|(_, (_, name, _))| name == lemma) {
+                continue;
+            }
+            findings.push(Finding {
+                rule: "named",
+                path: path.to_path_buf(),
+                line: *line,
+                message: format!(
+                    "`{command} proved by {lemma}` names `{lemma}`, which is no `proof fn` written \
+                     by hand in this crate; write it inside `verus! {{ .. }}` beside the tie, \
+                     taking the pair, the key and the command and ensuring the frame's \
+                     `faithful`, as the template of `trustbelt docs blocks tie proofs` does"
+                ),
+            });
+        }
+        for (line, lemma) in &text.theorems {
+            if proofs.iter().any(|(_, (_, name, _))| name == lemma) {
+                continue;
+            }
+            findings.push(Finding {
+                rule: "named",
+                path: path.to_path_buf(),
+                line: *line,
+                message: format!(
+                    "`theorems` names `{lemma}`, which is no `proof fn` written by hand in this \
+                     crate; write it inside `verus! {{ .. }}` beside the `joins`, a theorem about \
+                     the whole, as the templates of `trustbelt docs blocks tie theorems` are"
+                ),
             });
         }
         for (line, lemma) in &text.arguments {
@@ -7878,7 +8001,7 @@ pub broadcast proof fn lemma_a_desk_of_one_ticket_holds_it(id: TicketId, ticket:
                 return Ok(crate::macros::shim(path, case, "`trustbelt-macros`", ""));
             }
             Reads::Workspace => {
-                let blocks = crate::tied::blocks_of(Path::new("src/lib.rs"), case);
+                let blocks = crate::tied::blocks_in("case", Path::new("src/lib.rs"), case);
                 return Ok(crate::tied::tied(&blocks));
             }
             Reads::Expansion => {
@@ -8013,6 +8136,38 @@ pub broadcast proof fn lemma_a_desk_of_one_ticket_holds_it(id: TicketId, ticket:
         for name in PROOF_RULES {
             assert!(rule(name).is_some(), "{name} is not a rule");
         }
+        Ok(())
+    }
+
+    /// The cases of `tied` are blocks as the macros take them: the accepted case is the tool
+    /// hire's tie of its bookings and its `joins`, as `example/hire` writes them, and the rejected
+    /// case that `joins` with the bookings `untied`, which `bounded_context!` refuses too.
+    #[test]
+    fn the_cases_of_tied_are_the_tool_hires_blocks() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../example/hire");
+        let spaced = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (file, at) in [("bookings-tie/src/lib.rs", 0), ("hire/src/lib.rs", 1)] {
+            let text = std::fs::read_to_string(root.join(file))?;
+            let block = TIED_ACCEPTED
+                .split("\nbounded_context! {")
+                .nth(at)
+                .map(|b| {
+                    if at == 0 {
+                        b.to_string()
+                    } else {
+                        format!("bounded_context! {{{b}")
+                    }
+                })
+                .context("a block of the accepted case")?;
+            assert!(
+                spaced(&text).contains(&spaced(&block)),
+                "the accepted case of `tied` is no longer {file} as written"
+            );
+        }
+        assert_eq!(
+            TIED_REJECTED,
+            TIED_ACCEPTED.replacen("Bookings tied by BookingsTie,", "Bookings untied,", 1)
+        );
         Ok(())
     }
 
@@ -13161,11 +13316,15 @@ mod known_tests {
             let (_, ran, copy) = met
                 .iter()
                 .find(|(mistake, _, _)| mistake.name == later.row)
-                .context("a row of `LATER` is a row the gate `rules` stops")?;
-            let ran = ran
-                .as_ref()
-                .ok()
-                .context("a row of `LATER` is a row the gate `rules` stops")?;
+                .with_context(|| {
+                    format!(
+                        "`{}`, a row of `LATER`, is a row the gate `rules` stops",
+                        later.row
+                    )
+                })?;
+            let ran = ran.as_ref().map_err(|error| {
+                anyhow::anyhow!("`{}`, a row of `LATER`, did not run: {error:#}", later.row)
+            })?;
             let (file, _, _) = later.at;
             // The file as the row leaves it: edited, or as the copy holds it.
             let text = match ran.texts.iter().find(|(edited, _)| *edited == file) {

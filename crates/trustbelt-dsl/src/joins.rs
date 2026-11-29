@@ -40,6 +40,9 @@ pub(crate) struct Joins {
     /// The word `joins`.
     pub(crate) word: Ident,
     pub(crate) rows: Vec<JoinsRow>,
+    /// The theorems about the whole written by hand in the joined crate, each a `proof fn`, after
+    /// `theorems`; none for `theorems: none`.
+    pub(crate) theorems: Vec<Ident>,
     pub(crate) text: TokenStream,
 }
 
@@ -61,7 +64,7 @@ pub(crate) enum Tied {
 }
 
 /// `joins` as an author writes it, for the messages.
-pub(crate) const JOINS_EXAMPLE: &str = "/// The hire shop: its bookings, its courses and its members as one bounded context.\n    Hire joins {\n        Bookings tied by BookingsTie,\n        Courses tied by CoursesTie,\n        Members,\n    }";
+pub(crate) const JOINS_EXAMPLE: &str = "/// The hire shop: its bookings, its courses and its members as one bounded context.\n    Hire joins {\n        Bookings tied by BookingsTie,\n        Courses tied by CoursesTie,\n        Members,\n    }\n    theorems: none,";
 
 /// Whether the block is a `joins`: a name and the word `joins`, after its doc comments.
 pub(crate) fn is_joins(input: ParseStream<'_>) -> bool {
@@ -109,7 +112,8 @@ impl Parse for Joins {
             }
             let _comma: Token![,] = place.token(&inside, "`,` after the row")?;
         }
-        place.ended(input, "nothing after the braces of `joins`")?;
+        let theorems = theorems_of(input, &place)?;
+        place.ended(input, "nothing after `theorems`")?;
         crate::fields::documented(
             &docs,
             &name,
@@ -122,9 +126,61 @@ impl Parse for Joins {
             name,
             word,
             rows,
+            theorems,
             text,
         })
     }
+}
+
+/// The last field of a `joins`, always written: `theorems: none,`, or the theorems about the whole
+/// written by hand in the joined crate, `theorems { lemma_.., lemma_.., }`.
+fn theorems_of(input: ParseStream<'_>, place: &Place) -> syn::Result<Vec<Ident>> {
+    if !is_word(input, "theorems") {
+        return Err(crate::fields::here(
+            input,
+            "a `joins` writes `theorems` last, after the braces of its contexts: the theorems \
+             about the whole written by hand in this crate, each a `proof fn`, `theorems { \
+             lemma_.., }`, or `theorems: none,` (`trustbelt docs blocks tie theorems`)",
+        ));
+    }
+    let _word: Ident = input.parse()?;
+    if input.peek(Token![:]) {
+        let _colon: Token![:] = input.parse()?;
+        place.word(input, "none", "`none`, or the theorems in braces")?;
+        if input.peek(Token![,]) {
+            let _comma: Token![,] = input.parse()?;
+        }
+        return Ok(Vec::new());
+    }
+    place.group(
+        input,
+        Delimiter::Brace,
+        "the theorems in braces, or `: none`",
+    )?;
+    let inside;
+    syn::braced!(inside in input);
+    let mut theorems = Vec::new();
+    while !inside.is_empty() {
+        theorems.push(place.name(
+            &inside,
+            "a theorem about the whole, a `proof fn` of this crate",
+        )?);
+        if inside.is_empty() {
+            break;
+        }
+        let _comma: Token![,] = place.token(&inside, "`,` after the theorem")?;
+    }
+    if theorems.is_empty() {
+        return Err(syn::Error::new(
+            input.span(),
+            "`theorems {}` names none: write `theorems: none,`",
+        ));
+    }
+    crate::fields::once(theorems.iter(), "`theorems`")?;
+    if input.peek(Token![,]) {
+        let _comma: Token![,] = input.parse()?;
+    }
+    Ok(theorems)
 }
 
 /// Refuses a `joins` whose rows do not fit: the last ties nothing, every other row says by which
@@ -172,8 +228,8 @@ fn rows_fit(joins: &Joins) -> syn::Result<()> {
                     tie.span(),
                     format!(
                         "`{}` stands last in `{name}`, and nothing stands after it to tie it to: \
-                         a tie runs to contexts listed after its own; delete `tied by {tie}`, or \
-                         move `{}` before the contexts it ties to",
+                         a tie runs to contexts listed after its own; move `{}` before the \
+                         contexts `{tie}` names, or, where it ties nothing, delete `tied by {tie}`",
                         row.context, row.context
                     ),
                 ));
@@ -359,11 +415,15 @@ pub(crate) fn expand_shown(joins: Joins, shown: Vec<Shown>) -> syn::Result<Token
             }
         }
     }
-    // A context whose command states a fact by a tie is tied.
+    // A context whose command states a fact by a tie is tied: never `untied`, and never last,
+    // where nothing stands after it to tie it to.
     for (at, row) in joins.rows.iter().enumerate() {
-        if let Tied::Untied(word) = &row.tied {
-            let context = &contexts[at].1;
-            if let Some(routed) = context.commands.iter().find(|c| c.tied.is_some()) {
+        let context = &contexts[at].1;
+        let Some(routed) = context.commands.iter().find(|c| c.tied.is_some()) else {
+            continue;
+        };
+        match &row.tied {
+            Tied::Untied(word) => {
                 return Err(syn::Error::new(
                     word.span(),
                     format!(
@@ -373,6 +433,19 @@ pub(crate) fn expand_shown(joins: Joins, shown: Vec<Shown>) -> syn::Result<Token
                     ),
                 ));
             }
+            Tied::Last => {
+                return Err(syn::Error::new(
+                    row.context.span(),
+                    format!(
+                        "`{}` stands last in `{name}`, and its command `{}` says a tie states its \
+                         fact (`facts: tied`): the last context has nothing after it to be tied \
+                         to, so its tie would hold nowhere. Move `{}` before the contexts its tie \
+                         names, and write `{} tied by {}Tie` there",
+                        row.context, routed.name, row.context, row.context, row.context
+                    ),
+                ));
+            }
+            Tied::By(_) => {}
         }
     }
 
@@ -522,19 +595,17 @@ pub(crate) fn expand_shown(joins: Joins, shown: Vec<Shown>) -> syn::Result<Token
             let doc = format!(" Of `{variant}`.");
             quote! { #[doc = #doc] #variant(#path::#kind_ident) }
         });
-        let joined_ty = match kind {
-            "External" => {
-                quote! { <#name as ::trustbelt_domain::context::BoundedContext>::External }
+        // The joined context's type of this kind written out, the pairs' `Either` of each
+        // context's own, as `Both` defines it: what a conversion names reads no impl of the
+        // whole, so that Verus reads it without the proofs of every context and tie.
+        let joined_ty = {
+            let mut paths = contexts.iter().map(|(path, _)| path).rev();
+            let last_path = paths.next().expect("a `joins` joins two contexts or more");
+            let mut ty = quote! { #last_path::#kind_ident };
+            for path in paths {
+                ty = quote! { #frame::Either<#path::#kind_ident, #ty> };
             }
-            "DomainEvent" => {
-                quote! { <#name as ::trustbelt_domain::context::BoundedContext>::DomainEvent }
-            }
-            "Request" => quote! { <#name as ::trustbelt_domain::context::BoundedContext>::Request },
-            "Rejection" => {
-                quote! { <#name as ::trustbelt_domain::context::BoundedContext>::Rejection }
-            }
-            "Actor" => quote! { <#name as ::trustbelt_domain::context::BoundedContext>::Actor },
-            _ => quote! { <#name as ::trustbelt_domain::context::BoundedContext>::Waiting },
+            ty
         };
         let wrapped = |at: usize, inner: TokenStream| -> TokenStream {
             let mut out = if at == last {
@@ -568,36 +639,43 @@ pub(crate) fn expand_shown(joins: Joins, shown: Vec<Shown>) -> syn::Result<Token
              the frame joins them in.",
             of
         );
-        enums.push(quote! {
-            #[doc = #doc]
-            #derive
-            pub enum #flat_name {
-                #(#variants),*
-            }
-
-            impl #flat_name {
-                /// The same, as the joined context holds it.
-                pub open spec fn joined(self) -> #joined_ty {
-                    match self { #(#spec_arms,)* }
+        // Each kind in a module of its own, which Verus proves beside the others.
+        let kind_module = crate::apart::named(name, &kind.to_lowercase());
+        let kind_doc = format!("The enum of `{name}` of this kind, and its conversions.");
+        enums.push(crate::apart::whole(
+            &kind_module,
+            &kind_doc,
+            quote! {
+                #[doc = #doc]
+                #derive
+                pub enum #flat_name {
+                    #(#variants),*
                 }
 
-                /// The same, as the joined context holds it.
-                pub fn into_joined(self) -> (joined: #joined_ty)
-                    ensures
-                        joined == self.joined(),
-                {
-                    match self { #(#code_arms,)* }
-                }
+                impl #flat_name {
+                    /// The same, as the joined context holds it.
+                    pub open spec fn joined(self) -> #joined_ty {
+                        match self { #(#spec_arms,)* }
+                    }
 
-                /// What the joined context holds, as one of its contexts'.
-                pub fn from_joined(joined: #joined_ty) -> (flat: Self)
-                    ensures
-                        flat.joined() == joined,
-                {
-                    match joined { #(#back_arms,)* }
+                    /// The same, as the joined context holds it.
+                    pub fn into_joined(self) -> (joined: #joined_ty)
+                        ensures
+                            joined == self.joined(),
+                    {
+                        match self { #(#code_arms,)* }
+                    }
+
+                    /// What the joined context holds, as one of its contexts'.
+                    pub fn from_joined(joined: #joined_ty) -> (flat: Self)
+                        ensures
+                            flat.joined() == joined,
+                    {
+                        match joined { #(#back_arms,)* }
+                    }
                 }
-            }
-        });
+            },
+        ));
     }
 
     let snaked = snake(name);
@@ -612,6 +690,62 @@ pub(crate) fn expand_shown(joins: Joins, shown: Vec<Shown>) -> syn::Result<Token
     let ctx = quote! { ::trustbelt_domain::context };
     let implies = crate::formula::implies();
     let traits = crate::names::spec_traits();
+    let theorems = &joins.theorems;
+    let theorem_modules: Vec<TokenStream> = vec![
+        crate::apart::whole(
+            &crate::apart::named(name, "every_history"),
+            "A theorem the frame proves of every whole, for this one.",
+            quote! {
+            /// Every history of commands of the joined context reaches a sound context: every
+            /// invariant of every context, and every invariant across, kept.
+            pub proof fn #every_history(history: ::vstd::prelude::Seq<<#name as #ctx::BoundedContext>::External>)
+                ensures
+                    #ctx::reached::<#name>(history) matches Some(context) #implies #ctx::BoundedContext::sound(&context),
+            {
+                #ctx::lemma_reached_is_sound::<#name>(history);
+            }
+
+            },
+        ),
+        crate::apart::whole(
+            &crate::apart::named(name, "every_command"),
+            "A theorem the frame proves of every whole, for this one.",
+            quote! {
+            /// No command of the joined context breaks an invariant, once its chain is carried
+            /// out in every context it reaches, and nothing after its own step turns it away.
+            pub proof fn #every_command(context: #name, routed: <#name as #ctx::BoundedContext>::External)
+                requires
+                    #ctx::BoundedContext::sound(&context),
+                    #ctx::BoundedContext::truthful(&context, &routed),
+                ensures
+                    #ctx::carried(context, #ctx::Routed::External(routed)) matches Ok(done)
+                        #implies #ctx::BoundedContext::sound(&done.context),
+                    #ctx::BoundedContext::step(context, #ctx::Routed::External(routed)) is Ok
+                        #implies #ctx::carried(context, #ctx::Routed::External(routed)) is Ok,
+            {
+                #ctx::Sound::command_keeps_sound(context, routed);
+            }
+
+            },
+        ),
+        crate::apart::whole(
+            &crate::apart::named(name, "every_kind"),
+            "A theorem the frame proves of every whole, for this one.",
+            quote! {
+            /// Every kind of command of the joined context is carried out somewhere it reaches.
+            pub proof fn #every_kind(kind: <#name as #ctx::BoundedContext>::ExternalKind)
+                ensures
+                    #ctx::reached::<#name>(<#name as #ctx::Sound>::carried_example(kind).0) matches Some(context)
+                        && #ctx::BoundedContext::truthful(&context, &<#name as #ctx::Sound>::carried_example(kind).2)
+                        && (#ctx::carried(context, #ctx::Routed::External(<#name as #ctx::Sound>::carried_example(kind).2)) matches Ok(done)
+                            && done.happened.len() > 0),
+            {
+                <#name as #ctx::Sound>::example_is_carried(kind);
+            }
+            },
+        ),
+    ];
+    let theorem_modules = quote! { #(#theorem_modules)* };
     Ok(quote! {
         ::vstd::prelude::verus! {
             #traits
@@ -639,41 +773,14 @@ pub(crate) fn expand_shown(joins: Joins, shown: Vec<Shown>) -> syn::Result<Token
 
             #(#enums)*
 
-            /// Every history of commands of the joined context reaches a sound context: every
-            /// invariant of every context, and every invariant across, kept.
-            pub proof fn #every_history(history: ::vstd::prelude::Seq<<#name as #ctx::BoundedContext>::External>)
-                ensures
-                    #ctx::reached::<#name>(history) matches Some(context) #implies #ctx::BoundedContext::sound(&context),
-            {
-                #ctx::lemma_reached_is_sound::<#name>(history);
-            }
-
-            /// No command of the joined context breaks an invariant, once its chain is carried
-            /// out in every context it reaches, and nothing after its own step turns it away.
-            pub proof fn #every_command(context: #name, routed: <#name as #ctx::BoundedContext>::External)
-                requires
-                    #ctx::BoundedContext::sound(&context),
-                    #ctx::BoundedContext::truthful(&context, &routed),
-                ensures
-                    #ctx::carried(context, #ctx::Routed::External(routed)) matches Ok(done)
-                        #implies #ctx::BoundedContext::sound(&done.context),
-                    #ctx::BoundedContext::step(context, #ctx::Routed::External(routed)) is Ok
-                        #implies #ctx::carried(context, #ctx::Routed::External(routed)) is Ok,
-            {
-                #ctx::Sound::command_keeps_sound(context, routed);
-            }
-
-            /// Every kind of command of the joined context is carried out somewhere it reaches.
-            pub proof fn #every_kind(kind: <#name as #ctx::BoundedContext>::ExternalKind)
-                ensures
-                    #ctx::reached::<#name>(<#name as #ctx::Sound>::carried_example(kind).0) matches Some(context)
-                        && #ctx::BoundedContext::truthful(&context, &<#name as #ctx::Sound>::carried_example(kind).2)
-                        && (#ctx::carried(context, #ctx::Routed::External(<#name as #ctx::Sound>::carried_example(kind).2)) matches Ok(done)
-                            && done.happened.len() > 0),
-            {
-                <#name as #ctx::Sound>::example_is_carried(kind);
-            }
+            #theorem_modules
         }
+
+        // Each theorem about the whole is a `proof fn` of this crate, named at the author's word.
+        #(
+            #[cfg(verus_only)]
+            use self::#theorems as _;
+        )*
 
         #[doc(hidden)]
         #[macro_export]

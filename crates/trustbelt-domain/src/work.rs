@@ -285,13 +285,13 @@ pub trait Over: Working {
 
 /// A working set over the port that holds its whole bounded context in memory, the port
 /// `bounded_context!` writes beside the context's port (`ShopInMemory`, which answers each named
-/// method from the whole context it holds, each proved against its `ensures`), with `Whole` for
-/// the working set over it. The reference store of `trustbelt-application` holds a context so.
+/// method from the whole context it holds, each proved against its `ensures`), with `Held` for
+/// the working set over it: what a store in memory holds, and what each side of a pair holds.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a working set over the port that holds its context in memory",
-    note = "`bounded_context!` writes `<Context>InMemory`, the port that holds the whole context in memory, and `Whole` for `<Context>Working<<Context>InMemory>` (the shop's `ShopWorking<ShopInMemory>`); use that type"
+    note = "`bounded_context!` writes `<Context>InMemory`, the port that holds the whole context in memory, and `Held` for `<Context>Working<<Context>InMemory>` (the shop's `ShopWorking<ShopInMemory>`); use that type"
 )]
-pub trait Whole: Over {
+pub trait Held: Over {
     /// A port that holds the bounded context before anything happened.
     fn initial() -> (port: Self::Port)
         ensures
@@ -304,6 +304,18 @@ pub trait Whole: Over {
         ensures
             Self::shows(&copy) == Self::shows(port),
     ;
+}
+
+/// A working set a store drives alone: of a whole bounded context, every fact of each command
+/// checked where it is carried out. A context with a command whose fact a tie states (`facts:
+/// tied`) has no `Whole`: alone, that fact would be free, so it is driven only joined with the
+/// contexts it is tied to, as one side of the pair (`pair::BothWorking`), which is `Whole`.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a whole bounded context that a store drives alone",
+    note = "a context with a command whose fact a tie states (`facts: tied`) is driven only joined with the contexts it is tied to: drive the working set of the `joins` that joins it, `<Joined>Working<<Joined>InMemory>` (`trustbelt docs blocks tie joins`); any other context gets `Whole` for `<Context>Working<<Context>InMemory>` from `bounded_context!`"
+)]
+pub trait Whole: Held {
+
 }
 
 /// What one command did, beside the aggregates it changed.

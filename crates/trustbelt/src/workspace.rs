@@ -397,7 +397,7 @@ impl Workspace {
             for path in crate::modules::files(package)?.files {
                 let text = std::fs::read_to_string(&path)?;
                 let shown = path.strip_prefix(self.root()).unwrap_or(&path);
-                blocks.extend(crate::tied::blocks_of(shown, &text));
+                blocks.extend(crate::tied::blocks_in(&package.name, shown, &text));
             }
         }
         found.extend(crate::tied::tied(&blocks));

@@ -217,6 +217,10 @@ fn example_of(name: &str) -> String {
     }
 }
 
+/// What a proof by hand of a crossing writes, for a chain the block does not walk: the template
+/// the page of `proofs` of a tie shows.
+const TIE_PROOF_TEMPLATE: &str = "\nWhere a chain of the left is no line, the lemma by hand fills this template, a call for each link of the chain in the order it is carried out. `faithful(both, command)` is what the frame needs of each command of the left: carried out in the pair, it does to the left what it does in the left alone, is rejected where it is rejected there, changes the contexts after the left by entries alone, and keeps the invariants across. `T` is the rest of the whole after the left, and `F1: Finds<Members, T>` says where the members stand in it: `F1::part(both.right)` reads them there, `F1::internal(entry)` lifts an entry into `T`, and `F1::kept_by_entry` says that what every entry of the members keeps, an entry keeps in `T`. The invariants across the left and one context are the predicate the block writes, `<left>_across_<other>(left)`, `courses_across_members(after)` here, which `kept_by_entry` takes:\n\n```rust\n/// `Finish` in the pair: <what its chain does, and why each entry is admitted>.\npub proof fn lemma_finishing_certifies<T: Open, F1: Finds<Members, T>>(\n    both: Both<Courses, T, CoursesTie<F1>>, id: SeatId, command: Finish,\n)\n    requires both.sound(), both.truthful(&Either::Left(External::Finish(id, command))),\n    ensures faithful(both, External::Finish(id, command)),\n{\n    hide(<Courses as BoundedContext>::step);\n    broadcast use group_context;\n    let routed = Routed::<External, Internal>::External(External::Finish(id, command));\n    assert(both.step(routed_left::<Courses, T>(routed)) == step_left(both, routed));\n    lemma_handled_in::<SeatId, Finish, DomainEvent>(both.left.seats, id, command);\n    // Each command issued at once in the left, `next`, from the context `before` it follows:\n    lemma_one_command_follows::<Courses>(before, routed, next);\n    lemma_left_command_follows::<Courses, T, CoursesTie<F1>>(put_left(both, before), routed, next);\n    // The command whose event crosses, with `entry` into the members:\n    lemma_left_crosses::<Courses, T, CoursesTie<F1>>(put_left(both, before), routed, F1::internal(entry));\n    F1::part_sound(both.right); F1::entry_lifts(both.right, entry); F1::enters(both.right, entry);\n    F1::part(both.right).entered(entry);\n    lemma_issued_one::<T>(both.right, F1::internal(entry));\n    lemma_members_keeps_courses_across(after);\n    F1::kept_by_entry(both.right, F1::internal(entry), courses_across_members(after));\n}\n```\n";
+
 /// The complete example of a tie: the tool hire's bookings tied to its members, as
 /// `example/hire/bookings-tie/src/lib.rs` writes it (a test holds it there).
 pub(crate) const TIE_EXAMPLE: &str = "    /// What ties the bookings to the members.
@@ -659,22 +663,22 @@ const TIE_FORMS: &[Form] = &[
     Form {
         name: "proved-by",
         title: "The lemmas written by hand where the tie's own proof does not go.",
-        says: "The block proves a command of the left whose chain stays in it and is its one step, and a direct crossing: the command's own event issues one entry and nothing at once in the left. Any other names its lemma: `<Command> proved by lemma_..;`, generic in what follows (`<T: Open, F1: Finds<Members, T>>`), taking the pair `Both<Left, T, LeftTie<F1>>`, the key and the command, requiring `both.sound()` and its facts true, ensuring the frame's `faithful(both, ..)`. A chain that crosses at its end walks `lemma_left_command_follows` to the command that crosses, then `lemma_left_crosses`; it shows the entry admitted (`F1::part`, `F1::entry_lifts`, `F1::enters`, `Open::entered`, `lemma_issued_one`) and the invariants across kept (`F1::kept_by_entry` with the lemma the block writes, `lemma_<other>_keeps_<left>_across`). A command of another context that leads on at once is named `<Context>::<Command> proved by ..;`. The frame's lemmas are public.",
-        written: "proofs {\n    Finish proved by lemma_finishing_certifies_the_member;\n}",
-        host: Host::Quoted(HIRE_COURSES_TIE),
+        says: "The block proves every command of the left whose chain stays in it, step by step, the frame carrying each step along the chain (`lemma_left_runs_calm_kept`); every command of a context after the left, the same way (`lemma_chain_keeps`); and a crossing whose chain in the left is a line: each event of each command issues one command of the left at once, first in its row, and the last issues nothing at once in the left and one entry for each row of the tie. Any other names its lemma: `<Command> proved by lemma_..;`, or `<Context>::<Command> proved by lemma_..;` for a command of another context, generic in what follows (`<T: Open, F1: Finds<Members, T>>`), taking the pair `Both<Left, T, LeftTie<F1>>`, the key and the command, requiring `both.sound()` and its facts true, ensuring the frame's `faithful(both, ..)`: the template on `trustbelt docs blocks tie proofs`. The frame's lemmas are public.",
+        written: "/// What ties the bookings to the members.\ntie of Bookings to Members;\n\nfacts: none,\n\npolicies: none,\n\ninvariants: none,\n\nproofs {\n    Collect proved by lemma_collecting_rewards_the_member;\n}",
+        host: Host::Itself,
     },
     Form {
         name: "open",
         title: "What a context opens to the contexts tied to it, written last.",
         says: "The last field of a context joined with others, in a domain of several each its own crate (`trustbelt docs blocks tie joins`). `tables` are the tables a tie may read, in a fact or an invariant across; `questions` the questions written by hand a fact of a tie may ask of the store (the helper formula `spec_<name>` over the tables named, each value with its type, and its code `<name>` written in `verus!`), each a method of the context's port; `entries` the internal commands a tie issues into the context at once, each with where it is taken; `stage` the scenario after which `stands` holds, what the examples of the contexts tied to it suppose of it, which every entry keeps. Each is written, `none` where empty and `stands: nothing`; a context joined that opens nothing writes `open: nothing,`. The block proves each entry: taken where admitted, it is carried out whole, leaves the context sound and keeps what stands. A context without `open` is not joined.",
-        written: "open {\n    tables: members,\n    questions {\n        /// Whether a member joined, rewarded or not.\n        spec_has_joined(members, member: MemberId);\n    }\n    entries {\n        /// Rewards a member who joined.\n        Reward(id) where match members.get(id) {\n            Some(Joined) | Some(Rewarded) => true,\n            Some(NotJoined) | None => false,\n        };\n        /// Certifies a member who joined.\n        Certify(id) where match members.get(id) {\n            Some(Joined) | Some(Rewarded) => true,\n            Some(NotJoined) | None => false,\n        }, proved by lemma_certifying_a_member_keeps_the_members;\n    }\n    stage: after a_member_joins,\n    stands: match members.get(MemberId(1)) {\n        Some(Joined) | Some(Rewarded) => true,\n        Some(NotJoined) | None => false,\n    },\n}",
+        written: "open {\n    tables: members,\n    questions {\n        /// Whether a member joined, rewarded or not.\n        spec_has_joined(members, member: MemberId);\n    }\n    entries {\n        /// Rewards a member who joined.\n        Reward(id) where match members.get(id) {\n            Some(Joined) | Some(Rewarded) => true,\n            Some(NotJoined) | None => false,\n        };\n        /// Certifies a member who joined.\n        Certify(id) where match members.get(id) {\n            Some(Joined) | Some(Rewarded) => true,\n            Some(NotJoined) | None => false,\n        };\n    }\n    stage: after a_member_joins,\n    stands: match members.get(MemberId(1)) {\n        Some(Joined) | Some(Rewarded) => true,\n        Some(NotJoined) | None => false,\n    },\n}",
         host: Host::Quoted(HIRE_MEMBERS),
     },
     Form {
         name: "open-entry",
-        title: "An entry another context issues at once, proved by hand.",
+        title: "An entry another context issues at once, where it is admitted.",
         says: "An entry: an internal command of the context, its key by name, `where` and the condition, in the language of a fact over the tables, the key and `command`, under which a tie may issue it. The block proves an entry whose events issue nothing at once; another names its lemma after `proved by`, whose `ensures` is the frame's `Open::entered` over the context and the command's key and command: `carried(..) matches Ok(done) && done.context.sound() && (members.stands() ==> done.context.stands())`. An entry's chain stays in its context: a further command is issued from the context that issues the entry, or put off inside the entered one.",
-        written: "/// Certifies a member who joined.\nCertify(id) where match members.get(id) {\n    Some(Joined) | Some(Rewarded) => true,\n    Some(NotJoined) | None => false,\n}, proved by lemma_certifying_a_member_keeps_the_members;",
+        written: "/// Certifies a member who joined.\nCertify(id) where match members.get(id) {\n    Some(Joined) | Some(Rewarded) => true,\n    Some(NotJoined) | None => false,\n};",
         host: Host::Quoted(HIRE_MEMBERS),
     },
     Form {
@@ -687,8 +691,15 @@ const TIE_FORMS: &[Form] = &[
     Form {
         name: "joins",
         title: "Several contexts joined into one bounded context, in order.",
-        says: "Contexts, each its own crate proved alone, joined into one bounded context, in a crate that depends on them and their ties: in order, each tied only to contexts listed after it. Every row but the last says by which tie (`tied by <Context>Tie`) or `untied`; the last says neither. Every context writes `open`; a tie of a context joined is never left out. At most 60 contexts; a `joins` of joins is not built, merge two contexts instead. The block writes the whole as the frame's pairs, the three theorems of the whole, its working set over each context's port (`<Name>Working`), and an enum of each kind of thing, a variant for each context, with its conversions. A crate starts as `trustbelt new <name> --joins <crate>,..`.",
-        written: "/// The tool hire: its bookings, its safety course, its racks and its members as one bounded\n/// context.\nHire joins {\n    Bookings tied by BookingsTie,\n    Courses tied by CoursesTie,\n    Racks untied,\n    Members,\n}",
+        says: "Contexts, each its own crate proved alone, joined into one bounded context, in a crate that depends on them and their ties: in order, each tied only to contexts listed after it. Every row but the last says by which tie (`tied by <Context>Tie`) or `untied`; the last says neither. Every context writes `open`; a tie of a context joined is never left out. At most 60 contexts; a `joins` of joins is not built, merge two contexts instead. Last, `theorems` names the theorems about the whole written by hand in this crate, or says `theorems: none,` (`trustbelt docs blocks tie theorems`); a `scenario!` is of one context, and a crate that joins holds none. The block writes the whole as the frame's pairs, the three theorems of the whole, its working set over each context's port (`<Name>Working`), and an enum of each kind of thing, a variant for each context, with its conversions. A crate starts as `trustbelt new <name> --joins <crate>,..`.",
+        written: "/// The tool hire: its bookings, its safety course, its racks and its members as one bounded\n/// context.\nHire joins {\n    Bookings tied by BookingsTie,\n    Courses tied by CoursesTie,\n    Racks untied,\n    Members,\n}\ntheorems {\n    lemma_a_member_collecting_on_a_seat_is_rewarded_and_joined,\n    lemma_every_history_rewards_whoever_collected,\n}",
+        host: Host::Quoted(HIRE_JOINED),
+    },
+    Form {
+        name: "theorems",
+        title: "A theorem about the whole, written by hand and named in `theorems`.",
+        says: "What the invariants across give of the whole is no scenario's, which is of one context: it is a theorem, a `proof fn` written by hand in the crate of the `joins`, named in `theorems`. The whole is the frame's pairs, the first context and the rest: `whole.left` is the first context, `whole.right.left` the second, and the last is `whole.right..right`. Its `sound()` holds every invariant of every context and every invariant across, so a theorem of a whole that is sound, or of a history of commands of the whole, which reaches a sound whole (`<name>_every_history_reaches_a_sound_context`), reads them as they are written:\n\n```rust\n/// What the two ties say together of the whole.\npub proof fn lemma_a_member_collecting_on_a_seat_is_rewarded_and_joined(whole: Hire, booking: BookingId, seat: SeatId)\n    requires\n        whole.sound(),\n        whole.left.bookings.contains_key(booking),\n        whole.left.bookings[booking] is Collected,\n        whole.right.left.seats.contains_key(seat),\n        whole.right.left.seats[seat] is Taken,\n        whole.right.left.seats[seat]->Taken_0.member == whole.left.bookings[booking]->Collected_0.member,\n    ensures\n        whole.right.right.right.members[whole.left.bookings[booking]->Collected_0.member] is Rewarded,\n        spec_has_joined(whole.right.right.right.members, whole.left.bookings[booking]->Collected_0.member),\n{\n}\n\n/// A history of the whole that leaves a booking collected reaches a whole where its member is rewarded.\npub proof fn lemma_every_history_rewards_whoever_collected(history: Seq<<Hire as BoundedContext>::External>, booking: BookingId)\n    requires\n        reached::<Hire>(history) matches Some(whole) && whole.left.bookings.contains_key(booking)\n            && whole.left.bookings[booking] is Collected,\n    ensures\n        reached::<Hire>(history) matches Some(whole)\n            && whole.right.right.right.members[whole.left.bookings[booking]->Collected_0.member] is Rewarded,\n{\n    hire_every_history_reaches_a_sound_context(history);\n}\n```",
+        written: "theorems {\n    lemma_a_member_collecting_on_a_seat_is_rewarded_and_joined,\n    lemma_every_history_rewards_whoever_collected,\n}",
         host: Host::Quoted(HIRE_JOINED),
     },
 ];
@@ -1065,6 +1076,9 @@ pub fn explained(name: &str) -> Option<Explained> {
                 _ => format!("After `{}`: `{}`.", keys[at - 1], field.key),
             };
             let mut text = format!("{place} It holds {}.\n", field.decides);
+            if reference.name == "tie" && field.key == "proofs" {
+                text.push_str(TIE_PROOF_TEMPLATE);
+            }
             if let Some(written) =
                 field_text(&reference.example, field.key, &keys, reference.indent)
             {
@@ -1083,10 +1097,14 @@ pub fn explained(name: &str) -> Option<Explained> {
             Host::Itself => String::new(),
             Host::Quoted(path) => format!(" From {}:", quoted_from(path)),
         };
+        let mut text = format!("{}{from}\n\n{}", form.says, fenced(form.written, ""));
+        if reference.name == "tie" && form.name == "proved-by" {
+            text.push_str(TIE_PROOF_TEMPLATE);
+        }
         parts.push(Part {
             name: form.name.to_string(),
             summary: form.title.to_string(),
-            text: format!("{}{from}\n\n{}", form.says, fenced(form.written, "")),
+            text,
         });
     }
     Some(Explained {

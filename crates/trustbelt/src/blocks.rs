@@ -333,45 +333,51 @@ pub fn unshow() {
     SHOWN.with(|shown| shown.borrow_mut().clear());
 }
 
-/// Shows the blocks of a crate a tie or a `joins` may name: each declaring `bounded_context!`
-/// under its context's name, and each tie under the name of its type.
-pub fn show(krate: &str, texts: &[&Text]) {
-    let krate = krate.replace('-', "_");
-    for text in texts {
-        if text.block != "bounded_context" {
-            continue;
-        }
-        let name = match &text.head {
-            Some(Head::Declaring { name, .. }) => name.0.clone(),
-            Some(Head::Tie { left, .. }) => format!("{}Tie", left.0),
-            _ => continue,
-        };
-        SHOWN.with(|shown| {
-            shown
-                .borrow_mut()
-                .insert(name, (krate.clone(), text.tokens.clone()));
-        });
-    }
-}
-
 /// Shows the blocks of the domain crates `package` depends on, read from their files: what a tie
-/// or a `joins` of it names, which `trustbelt expand` and `trustbelt fmt` read as the rules do.
+/// or a `joins` of it names, under the name of each context and of each tie's type, with the path
+/// of the module its block stands in. A context in parts is shown gathered, as the compiler hands
+/// it on: its declaring block, then each part.
 pub fn show_dependencies(dependencies: &[&cargo_metadata::Package]) -> anyhow::Result<()> {
     unshow();
     for dependency in dependencies {
         let krate = dependency.name.replace('-', "_");
-        for path in crate::modules::files(dependency)?.files {
-            let text = std::fs::read_to_string(&path)?;
-            for (_, _, tokens) in crate::tied::blocks_of(&path, &text) {
-                let name = match head_of(&tokens) {
-                    Head::Declaring { name, .. } => name.0,
-                    Head::Tie { left, .. } => format!("{}Tie", left.0),
+        let files = crate::modules::files(dependency)?;
+        let mut texts = Vec::new();
+        for path in &files.files {
+            texts.push((path.clone(), std::fs::read_to_string(path)?));
+        }
+        let read: Vec<(&std::path::Path, &str)> = texts
+            .iter()
+            .map(|(p, t)| (p.as_path(), t.as_str()))
+            .collect();
+        let gatherings = crate::parts::gatherings(&read);
+        for (path, text) in &texts {
+            let module = files
+                .modules
+                .iter()
+                .find(|(file, _)| file == path)
+                .map(|(_, module)| module.clone())
+                .unwrap_or_default();
+            let at = std::iter::once(krate.clone())
+                .chain(module)
+                .collect::<Vec<_>>()
+                .join("::");
+            for (_, _, tokens) in crate::tied::blocks_of(path, text) {
+                let (name, shown) = match head_of(&tokens) {
+                    Head::Declaring { name, parts } if !parts.is_empty() => {
+                        let gathered = gatherings
+                            .iter()
+                            .find(|gathering| gathering.context == name.0)
+                            .map(|gathering| gathering.tokens());
+                        let Some(gathered) = gathered else { continue };
+                        (name.0, gathered)
+                    }
+                    Head::Declaring { name, .. } => (name.0, tokens.clone()),
+                    Head::Tie { left, .. } => (format!("{}Tie", left.0), tokens.clone()),
                     _ => continue,
                 };
-                SHOWN.with(|shown| {
-                    shown
-                        .borrow_mut()
-                        .insert(name, (krate.clone(), tokens.clone()));
+                SHOWN.with(|registry| {
+                    registry.borrow_mut().insert(name, (at.clone(), shown));
                 });
             }
         }
@@ -413,14 +419,14 @@ fn gathered_for(input: &TokenStream) -> Result<TokenStream, (usize, String)> {
             return Err((
                 line,
                 format!(
-                    "`{name}` is declared in no crate this one depends on: a tie and a `joins`                      read each context and tie they name in the crate that declares it; depend on                      that crate, and import its name (`use <crate>::{name};`)"
+                    "`{name}` is declared in no crate this one depends on: a tie and a `joins` read each context and tie they name in the crate that declares it; depend on that crate, and import its name (`use <crate>::{name};`)"
                 ),
             ));
         };
-        let krate = proc_macro2::Ident::new(&krate, proc_macro2::Span::call_site());
-        let inner: TokenStream = [TokenTree::Ident(krate), braced(tokens)]
-            .into_iter()
-            .collect();
+        let mut inner: TokenStream = krate
+            .parse()
+            .map_err(|_| (line, format!("`{krate}` is no path of a module")))?;
+        inner.extend([braced(tokens)]);
         out.extend([braced(inner)]);
     }
     Ok(out)
@@ -1490,6 +1496,10 @@ pub struct Text {
     pub calls: Vec<String>,
     /// `proved by <lemma>` in a row of `commands` of `bounded_context!`: `(line, lemma)`.
     pub proofs: Vec<(usize, String)>,
+    /// `<Command> proved by <lemma>` in `proofs` of a tie: `(line, command, lemma)`.
+    pub tie_proofs: Vec<(usize, String, String)>,
+    /// Each theorem `theorems` of a `joins` names: `(line, lemma)`.
+    pub theorems: Vec<(usize, String)>,
     /// `proved by <lemma>` in `aggregate!`, `command!` or `value_objects!`, after what the lemma
     /// gives an argument for (an arrow, a command of `handles`, a row of `steps left`, an
     /// operation): `(line, lemma)`.
@@ -1761,6 +1771,43 @@ pub fn text_of(name: &str, input: &TokenStream) -> Text {
                         text.proofs.push((line, named));
                     } else {
                         text.examples.push((line, routed, named));
+                    }
+                }
+            }
+            if let (TokenTree::Ident(key), TokenTree::Group(group)) = (pair[0], pair[1])
+                && key == "proofs"
+                && matches!(text.head, Some(Head::Tie { .. }))
+            {
+                let inner: Vec<TokenTree> = group.stream().into_iter().collect();
+                for at in 0..inner.len() {
+                    if let (
+                        TokenTree::Ident(command),
+                        Some(TokenTree::Ident(proved)),
+                        Some(TokenTree::Ident(by)),
+                        Some(TokenTree::Ident(lemma)),
+                    ) = (
+                        &inner[at],
+                        inner.get(at + 1),
+                        inner.get(at + 2),
+                        inner.get(at + 3),
+                    ) && proved == "proved"
+                        && by == "by"
+                    {
+                        text.tie_proofs.push((
+                            lemma.span().start().line,
+                            command.to_string(),
+                            lemma.to_string(),
+                        ));
+                    }
+                }
+            }
+            if let (TokenTree::Ident(key), TokenTree::Group(group)) = (pair[0], pair[1])
+                && key == "theorems"
+            {
+                for tree in group.stream() {
+                    if let TokenTree::Ident(lemma) = tree {
+                        text.theorems
+                            .push((lemma.span().start().line, lemma.to_string()));
                     }
                 }
             }

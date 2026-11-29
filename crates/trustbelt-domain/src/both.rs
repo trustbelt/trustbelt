@@ -1998,6 +1998,61 @@ pub proof fn lemma_left_runs_calm<A: BoundedContext, B: Open, L: Tie<A, B>>(
     >::External(Either::Left(command)));
 }
 
+/// The invariants across held with the right as it stands: a condition of the left alone, which
+/// a chain of the left that never reaches the right keeps step by step (`steps_keep_calm`).
+pub open spec fn kept_with<A: BoundedContext, B: BoundedContext, L: Tie<A, B>>(right: B) -> spec_fn(
+    A,
+) -> bool {
+    |left: A| L::holds(left, right)
+}
+
+/// Every command of a context: the commands of a chain of a context after the left, which never
+/// leaves it.
+pub open spec fn every<C: BoundedContext>() -> spec_fn(RoutedOf<C>) -> bool {
+    |_routed: RoutedOf<C>| true
+}
+
+/// `Link::left_runs` for a command whose chain never reaches the right and leads on at once in
+/// the left: each step of a command that stays keeps the invariants across with the right as it
+/// stands, so the whole chain keeps them (`lemma_carried_keeps_calm`).
+pub proof fn lemma_left_runs_calm_kept<A: BoundedContext, B: Open, L: Tie<A, B>>(
+    both: Both<A, B, L>,
+    command: A::External,
+    calm: spec_fn(RoutedOf<A>) -> bool,
+)
+    requires
+        calm(Routed::External(command)),
+        calm_closed::<A, B, L>(calm),
+        steps_keep_calm::<A>(kept_with::<A, B, L>(both.right), calm),
+        L::holds(both.left, both.right),
+    ensures
+        faithful(both, command),
+{
+    lemma_carried_keeps_calm::<A>(
+        kept_with::<A, B, L>(both.right),
+        calm,
+        both.left,
+        Routed::External(command),
+    );
+    lemma_left_runs_calm::<A, B, L>(both, command, calm);
+}
+
+/// What a command of a context after the left carries out, its chain staying in the context,
+/// keeps `kept` where each step of every command of the context keeps it.
+pub proof fn lemma_chain_keeps<C: BoundedContext>(
+    kept: spec_fn(C) -> bool,
+    context: C,
+    routed: RoutedOf<C>,
+)
+    requires
+        steps_keep_calm::<C>(kept, every::<C>()),
+        kept(context),
+    ensures
+        carried(context, routed) matches Ok(done) ==> kept(done.context),
+{
+    lemma_carried_keeps_calm::<C>(kept, every::<C>(), context, routed);
+}
+
 /// What a history of commands of the right reaches in the pair, where the pair is tied: the left
 /// before anything happened beside what the history reaches in the right, sound, the invariants
 /// across kept.

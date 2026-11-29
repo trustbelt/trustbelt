@@ -163,6 +163,13 @@ pub fn across(blocks: &[document::Block]) -> Vec<Crossed> {
     across::across(blocks)
 }
 
+/// What a tie of the crate uses of the blocks of the crates it ties, wrongly, at the author's word
+/// in the tie with what to write (the rule `known` of the tool); `dependencies` are the blocks of
+/// the crates it depends on.
+pub fn tie_names(blocks: &[document::Block], dependencies: &[document::Block]) -> Vec<Crossed> {
+    across::tie_names(blocks, dependencies)
+}
+
 /// Each field of the blocks of a crate, given in the order of its files, whose type is a value
 /// no `value_objects!` declares, neither of the crate nor of the crates of shared values it
 /// depends on (`shared`, the names of their values), at the author's word, with what to write

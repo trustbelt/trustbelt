@@ -3245,3 +3245,152 @@ fn reply(context: &Context<'_>, block: usize, written: &TokenStream, found: &mut
         Some(_) => {}
     }
 }
+
+/// What a tie uses of the blocks of the crates it ties, read with their own parsers: the event a
+/// row of its `policies` follows and the fields the row reads of it, the fields of each entry it
+/// issues, the states its facts name of each table they read, and the states and fields of the
+/// contexts its invariants refuse; each at the author's word in the tie, with what to write. A tie
+/// is a macro that sees only the contexts it names, not their aggregates and commands, which
+/// stand in other crates; without this the compiler would say each in its own words, at the tie.
+/// `blocks` are the blocks of the tie's crate, `dependencies` those of the crates it depends on.
+pub fn tie_names(blocks: &[Block], dependencies: &[Block]) -> Vec<Crossed> {
+    let mut read = Crate {
+        blocks,
+        aggregates: Vec::new(),
+        commands: Vec::new(),
+        scenarios: Vec::new(),
+        values: Vec::new(),
+    };
+    let mut contexts: Vec<(Ident, Vec<Table>)> = Vec::new();
+    for block in dependencies {
+        match crate::read::block(&block.macro_name, &block.tokens) {
+            Parsed::Aggregate(Ok(aggregate)) => read.aggregates.push((0, *aggregate)),
+            Parsed::Command(Ok(command)) => read.commands.push((0, *command)),
+            Parsed::Declaring {
+                read: Ok(declaring),
+                ..
+            } => {
+                contexts.push((declaring.name.clone(), declaring.tables.clone()));
+            }
+            _ => {}
+        }
+    }
+    let mut found = Findings(Vec::new());
+    for (at, block) in blocks.iter().enumerate() {
+        let Parsed::Tie(Ok(tie)) = crate::read::block(&block.macro_name, &block.tokens) else {
+            continue;
+        };
+        let mut tables: Vec<Table> = Vec::new();
+        for named in std::iter::once(&tie.left).chain(&tie.to) {
+            if let Some((_, held)) = contexts.iter().find(|(name, _)| name == named) {
+                tables.extend(held.iter().cloned());
+            }
+        }
+        let context = Context {
+            block: at,
+            name: &tie.left,
+            tables: &tables,
+            actors: &[],
+            pieces: Vec::new(),
+        };
+        for fact in &tie.facts {
+            let mut matches = Vec::new();
+            fact_matches(&fact.fact, &context, &mut matches);
+            for (table, arms, _, _) in matches {
+                let Some(aggregate) = read.aggregate(&table.aggregate) else {
+                    continue;
+                };
+                let where_ = format!("the fact of `{}` in the tie", fact.name);
+                for (states, _) in &arms {
+                    for state in states {
+                        if let Some(message) = pattern_refused(aggregate, state, &where_) {
+                            found.at(at, state.name.span(), message);
+                        }
+                    }
+                }
+            }
+        }
+        for group in &tie.policies {
+            for (routed, event, fields, thens) in &group.rows {
+                if let Some(command) = read.command(routed) {
+                    match command.arrows.iter().find(|a| a.event == *event) {
+                        None => {
+                            let mut events: Vec<&Ident> = Vec::new();
+                            for arrow in &command.arrows {
+                                if !events.contains(&&arrow.event) {
+                                    events.push(&arrow.event);
+                                }
+                            }
+                            found.at(
+                                at,
+                                event.span(),
+                                format!(
+                                    "the row `{routed}::{event}` of the tie names `{event}`, and \
+                                     `{routed}` has no event `{event}`: its events are {}; write \
+                                     the row of the one that issues into the other context, as \
+                                     `{routed}::{} => now <entry>(..);`",
+                                    listed(&events),
+                                    events.first().map(ToString::to_string).unwrap_or_default()
+                                ),
+                            );
+                        }
+                        Some(arrow) => {
+                            let bound = braced_fields(fields).unwrap_or_default();
+                            if let Some(field) = bound
+                                .iter()
+                                .find(|f| !arrow.fields.iter().any(|(carried, _)| carried == *f))
+                            {
+                                found.at(
+                                    at,
+                                    field.span(),
+                                    format!(
+                                        "the row `{routed}::{event}` of the tie names `{field}`, \
+                                         and `{event}` carries no `{field}`: it carries {}; name \
+                                         what the row reads of it",
+                                        listed(arrow.fields.iter().map(|(f, _)| f))
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
+                for then in thens.iter().map(Then::inner) {
+                    if let Then::Now(issued, _, value) = then
+                        && let Some(command) = read.command(issued)
+                    {
+                        let fields = braced_fields(value).unwrap_or_default();
+                        command_fields(
+                            at,
+                            command,
+                            &fields,
+                            value,
+                            &format!("the row `{routed}::{event}` of the tie"),
+                            &mut found,
+                        );
+                    }
+                }
+            }
+        }
+        for invariant in &tie.invariants {
+            tables_read(
+                &read,
+                &context,
+                at,
+                &invariant.name,
+                &invariant.formula,
+                &mut found,
+            );
+            if invariant.broken.name == tie.left {
+                written_out(
+                    &read,
+                    &context,
+                    at,
+                    &invariant.broken,
+                    &format!("the contexts `{}` refuses", invariant.name),
+                    &mut found,
+                );
+            }
+        }
+    }
+    found.0
+}

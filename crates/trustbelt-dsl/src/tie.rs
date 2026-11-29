@@ -107,7 +107,7 @@ const INVARIANTS: Field = Field {
 };
 const PROOFS: Field = Field {
     key: "proofs",
-    decides: "the lemmas written by hand where the block's proof does not go through: a command of the left (`Finish proved by lemma_..;`) or of a context after it (`Members::Join proved by lemma_..;`); or `none`",
+    decides: "the lemmas written by hand where the block's proof does not go through: a command of the left whose chain is no line to its crossing (`Finish proved by lemma_..;`), or a command of the left or of a context after it whose step needs more than Verus finds alone (`Members::Join proved by lemma_..;`); or `none`",
     example: "proofs {\n        Finish proved by lemma_finishing_certifies_the_member;\n    }",
 };
 
@@ -305,7 +305,7 @@ pub(crate) fn shown(group: &proc_macro2::Group) -> syn::Result<Shown> {
     match trees.split_last() {
         Some((TokenTree::Group(text), path)) if text.delimiter() == Delimiter::Brace => Ok(Shown {
             path: path.iter().cloned().collect(),
-            text: crate::bounded_context::at_call_site(text.stream()),
+            text: crate::open::with_crate(crate::bounded_context::at_call_site(text.stream())),
         }),
         _ => Err(syn::Error::new(group.span(), crate::bounded_context::SHOWN)),
     }
@@ -356,6 +356,32 @@ impl Context {
         let path = &self.path;
         let name = Ident::new(&name.to_string(), Span::call_site());
         quote! { #path::#name }
+    }
+
+    /// An aggregate, a command or the events of one, by the name the context gives it out
+    /// under (`open::names_module`): wherever its author wrote it, a part's module among them.
+    fn aliased(&self, name: &Ident) -> TokenStream {
+        let path = &self.path;
+        let names = crate::open::names_of(&self.context.name);
+        let name = Ident::new(&name.to_string(), Span::call_site());
+        quote! { #path::#names::#name }
+    }
+
+    /// A command as a row writes it, `Reward` or `Grant { amount: price }`, by the name the
+    /// context gives it out under: a command that carries nothing is written with braces, as a
+    /// type of another name builds it.
+    fn command_value(&self, value: &TokenStream) -> TokenStream {
+        let mut trees = value.clone().into_iter();
+        let Some(proc_macro2::TokenTree::Ident(name)) = trees.next() else {
+            return value.clone();
+        };
+        let rest: TokenStream = trees.collect();
+        let named = self.aliased(&name);
+        if rest.is_empty() {
+            quote! { #named {} }
+        } else {
+            quote! { #named #rest }
+        }
     }
 }
 
@@ -429,6 +455,26 @@ struct Row<'a> {
     fields: &'a TokenStream,
     issued: Vec<(usize, &'a Ident, Option<&'a Expr>, &'a TokenStream)>,
 }
+
+/// A link of a chain of the left, before the command whose event crosses: the command each of its
+/// events issues at once, and the rows that issue it.
+struct HomeLink<'a> {
+    next: &'a CommandDecl,
+    rows: Vec<HomeRow<'a>>,
+}
+
+/// A row of the left's own `policies` that issues the next command of a chain at once.
+struct HomeRow<'a> {
+    group: &'a Policies,
+    command: &'a Ident,
+    event: &'a Ident,
+    fields: &'a TokenStream,
+    key: Option<&'a Expr>,
+    value: &'a TokenStream,
+}
+
+/// The commands a chain the block proves goes through before the one whose event crosses.
+const MOST_LINKS: usize = 8;
 
 impl<'a> Written<'a> {
     fn new(tie: &'a Tie, left: &'a Context, to: &'a [Context]) -> syn::Result<Written<'a>> {
@@ -1164,8 +1210,10 @@ impl<'a> Written<'a> {
                 }
             }
             let (left_value, other_value) = (split(left), split(other));
-            let left_written = left_value.value(&Unnamed::Known(&left.context.tables))?;
-            let other_written = other_value.value(&Unnamed::Known(&other.context.tables))?;
+            // What the example leaves unnamed is the context before anything happened: an
+            // aggregate alone of a context in parts stands in a module a tie cannot name.
+            let left_written = left_value.value(&Unnamed::Initial)?;
+            let other_written = other_value.value(&Unnamed::Initial)?;
             let (locator, o) = (&locators[*at], &others[*at]);
             broken_arms.push(quote_spanned! {function.span()=>
                 #across_name::#variant => Some((#left_written, <#locator as #both_frame::Finds<#o, #t>>::with(<#t as #frame::BoundedContext>::initial(), #other_written)))
@@ -1598,6 +1646,7 @@ impl<'a> Written<'a> {
         // crossing through the block's crossing proof; any other through `proofs`.
         let mut runs_arms = Vec::new();
         let mut run_lemmas = Vec::new();
+        let mut left_steps: Option<(Ident, TokenStream)> = None;
         for routed in left
             .context
             .commands
@@ -1612,22 +1661,31 @@ impl<'a> Written<'a> {
                 None => quote! { #c },
             };
             let call = if let Some(lemma) = self.proof_of(None, command_name) {
-                quote_spanned! {lemma.span()=> #lemma(#the_both, #arguments); }
+                let ensured = crate::told::assert(
+                    lemma.span(),
+                    &format!(
+                        "`{lemma}` does not ensure what `proofs` names it for: a lemma of \
+                         `{command_name}` of `{left_name}` takes the pair, the key and the command, \
+                         requires `both.sound()` and its facts true, and ensures the frame's \
+                         `faithful(both, External::{command_name}(..))`; write its `ensures` as the \
+                         template of `trustbelt docs blocks tie proofs` does"
+                    ),
+                    &quote! { #both_frame::faithful(#the_both, #the_command) },
+                );
+                quote_spanned! {lemma.span()=> #lemma(#the_both, #arguments); #ensured }
             } else if !self.crosses(command_name) {
                 if !has_invariants {
                     quote! {}
                 } else if Self::leads_on(&left.context, command_name) {
-                    return Err(syn::Error::new(
-                        tie.left.span(),
-                        format!(
-                            "`{command_name}` of `{left_name}` leads on at once in `{left_name}`, \
-                             and the block proves the invariants across only of a command that is \
-                             its one step: write a lemma by hand that `{command_name}` keeps them, \
-                             with the `ensures` of the frame's `faithful`, and name it in \
-                             `proofs`, `{command_name} proved by lemma_..;` (`trustbelt docs \
-                             blocks tie proved-by`)"
-                        ),
-                    ));
+                    let steps = left_steps.get_or_insert_with(|| {
+                        self.left_steps_keep(&calm_fn, &generics, &locators, &others)
+                    });
+                    let steps = &steps.0;
+                    quote! {
+                        #steps::<#t, #(#locators),*>(#the_both.right);
+                        <Self as #both_frame::Link<#l, #t>>::calm_is_closed();
+                        #both_frame::lemma_left_runs_calm_kept::<#l, #t, Self>(#the_both, #the_command, #calm_fn());
+                    }
                 } else {
                     let lemma = Ident::new(
                         &format!("lemma_{}_keeps_the_invariants_across", snake(command_name)),
@@ -1638,9 +1696,7 @@ impl<'a> Written<'a> {
                     );
                     quote! { #lemma::<#t, #(#locators),*>(#the_both, #arguments); }
                 }
-            } else if Self::leads_on(&left.context, command_name)
-                || self.issues_several(command_name)
-            {
+            } else if self.chain_of(command_name).is_none() {
                 return Err(syn::Error::new(
                     tie.left.span(),
                     format!(
@@ -1657,15 +1713,15 @@ impl<'a> Written<'a> {
                     &format!("lemma_{}_crosses", snake(command_name)),
                     command_name.span(),
                 );
-                run_lemmas.push(
-                    self.crosses_directly(
-                        routed, &lemma, &generics, &locators, &others, &across_of,
-                    )?,
-                );
+                let chain = self.chain_of(command_name).unwrap_or_default();
+                run_lemmas.push(self.crosses_directly(
+                    routed, &chain, &lemma, &generics, &locators, &others, &across_of,
+                )?);
                 quote! { #lemma::<#t, #(#locators),*>(#the_both, #arguments); }
             };
             let calm_run = if self.crosses(command_name)
                 || self.proof_of(None, command_name).is_some()
+                || (has_invariants && Self::leads_on(&left.context, command_name))
             {
                 quote! {}
             } else {
@@ -1675,6 +1731,9 @@ impl<'a> Written<'a> {
                 }
             };
             runs_arms.push(quote! { #held => { #call #calm_run } });
+        }
+        if let Some((_, lemmas)) = left_steps {
+            run_lemmas.push(lemmas);
         }
 
         // The entries of the left keep the invariants across.
@@ -1771,22 +1830,47 @@ impl<'a> Written<'a> {
             crate::document::text::listed(&others_named, "and")
         );
         let kind = Ident::new("kind", Span::mixed_site());
-        let stage_fits = crate::told::assert(
-            tie.facts_word.span(),
-            &fits_message,
-            &quote! { #as_tie::fact(#the_right, <#l as #both_frame::Open>::stage()[#the_index]) },
-        );
-        let example_fits = crate::told::assert(
-            tie.facts_word.span(),
-            &fits_message,
-            &quote! {
-                #as_tie::fact(#the_right, if #the_index < <#l as #frame::Sound>::carried_example(#kind).0.len() {
-                    <#l as #frame::Sound>::carried_example(#kind).0[#the_index]
-                } else {
-                    <#l as #frame::Sound>::carried_example(#kind).2
+        // Each fact asserted at its own row of `facts`, of the command it is the fact of.
+        let fits_at = |sent: &TokenStream| -> TokenStream {
+            let the_sent = crate::fields::own("sent");
+            let each: Vec<TokenStream> = tie
+                .facts
+                .iter()
+                .map(|fact| {
+                    let command = Ident::new(&fact.name.to_string(), Span::call_site());
+                    let message = format!(
+                        "the fact of `{}` is not true of a command `{}` of the examples of \
+                         `{left_name}` wherever {} stand as their `stands` says: an example of \
+                         `{left_name}` is carried out after their stage in the joined context, so \
+                         each command it sends states a true fact there. Make `stands` say what \
+                         this fact reads, where every entry keeps it, or change the example's \
+                         command",
+                        fact.name,
+                        fact.name,
+                        crate::document::text::listed(&others_named, "and")
+                    );
+                    let assert = crate::told::assert(
+                        fact.name.span(),
+                        &message,
+                        &quote! { #as_tie::fact(#the_right, #the_sent) },
+                    );
+                    quote! { if #the_sent is #command { #assert } }
                 })
-            },
-        );
+                .collect();
+            quote! {
+                let #the_sent = #sent;
+                #(#each)*
+            }
+        };
+        let _ = &fits_message;
+        let stage_fits = fits_at(&quote! { <#l as #both_frame::Open>::stage()[#the_index] });
+        let example_fits = fits_at(&quote! {
+            if #the_index < <#l as #frame::Sound>::carried_example(#kind).0.len() {
+                <#l as #frame::Sound>::carried_example(#kind).0[#the_index]
+            } else {
+                <#l as #frame::Sound>::carried_example(#kind).2
+            }
+        });
 
         // The code: `Knit`, over the working set of the left and of what follows it.
         let left_working = left.named(&crate::names::working_of(left_name));
@@ -2044,11 +2128,11 @@ impl<'a> Written<'a> {
     fn row_pattern(&self, row: &Row<'_>, bind: bool) -> TokenStream {
         let left = self.left;
         let aggregate = &row.group.aggregate;
-        let aggregate_path = left.named(aggregate);
+        let aggregate_path = left.aliased(aggregate);
         let _ = aggregate_path;
         let domain_event = left.fixed("DomainEvent");
-        let aggregate_event = left.named(&crate::names::event_of(aggregate));
-        let command_event = left.named(&crate::names::event_of(row.command));
+        let aggregate_event = left.aliased(&crate::names::event_of(aggregate));
+        let command_event = left.aliased(&crate::names::event_of(row.command));
         let (command, event) = (row.command, row.event);
         let fields = crate::bounded_context::row_fields(row.fields);
         let fields = if row.fields.is_empty() {
@@ -2098,8 +2182,7 @@ impl<'a> Written<'a> {
     ) -> (TokenStream, TokenStream) {
         let other = &self.to[at];
         let internal = other.fixed("Internal");
-        let path = &other.path;
-        let value = quote! { #path::#value };
+        let value = other.command_value(value);
         let name = Ident::new(&routed.to_string(), routed.span());
         let written = |mode: Mode| {
             let value = twin(&value, mode);
@@ -2129,7 +2212,7 @@ impl<'a> Written<'a> {
             &table.name,
             Ident::new(&routed.name.to_string(), routed.name.span()),
         );
-        let decider = context.named(&name);
+        let decider = context.aliased(&name);
         let domain_event = context.fixed("DomainEvent");
         match &table.key {
             Some(key_type) => {
@@ -2153,7 +2236,7 @@ impl<'a> Written<'a> {
         key: &Ident,
         command: &Ident,
     ) -> TokenStream {
-        let decider = context.named(&routed.name);
+        let decider = context.aliased(&routed.name);
         match context.table(&routed.table).and_then(|t| t.key.as_ref()) {
             Some(key_type) => quote! { #key: #key_type, #command: #decider },
             None => quote! { #command: #decider },
@@ -2184,6 +2267,341 @@ impl<'a> Written<'a> {
                 )
             })
             .collect()
+    }
+
+    /// The block's proof that every step of a command of the left whose chain stays in it keeps
+    /// the invariants across with the contexts after it as they stand: a lemma for each piece of
+    /// ten commands, and the lemma that gathers them into the frame's `steps_keep_calm`, which
+    /// the frame carries along any chain of them (`lemma_left_runs_calm_kept`). Its name, and the
+    /// lemmas.
+    fn left_steps_keep(
+        &self,
+        calm_fn: &Ident,
+        generics: &TokenStream,
+        locators: &[Ident],
+        others: &[TokenStream],
+    ) -> (Ident, TokenStream) {
+        let left = self.left;
+        let l = left.ty();
+        let left_name = &left.context.name;
+        let left_snake = snake(left_name);
+        let frame = quote! { ::trustbelt_domain::context };
+        let both_frame = quote! { ::trustbelt_domain::both };
+        let t = Ident::new("T", Span::mixed_site());
+        let tie_name = crate::fields::joined(self.tie.left.span(), &[&self.tie.left, &"Tie"]);
+        let tie_ty = quote! { #tie_name<#(#locators),*> };
+        let (external, internal, group) = (
+            left.fixed("External"),
+            left.fixed("Internal"),
+            left.fixed("group_context"),
+        );
+        let routed_of_left = quote! { #frame::Routed<#external, #internal> };
+        let (the_context, the_right, the_routed, the_after) = (
+            crate::fields::own("context"),
+            crate::fields::own("right"),
+            crate::fields::own("routed"),
+            crate::fields::own("after"),
+        );
+        let calm: Vec<&CommandDecl> = left
+            .context
+            .commands
+            .iter()
+            .filter(|c| !self.crosses(&c.name))
+            .collect();
+        let name = Ident::new(
+            &format!("lemma_{left_snake}_steps_keep_the_invariants_across"),
+            self.tie.left.span(),
+        );
+        let implies = crate::formula::implies();
+        let mut lemmas = Vec::new();
+        let mut calls = Vec::new();
+        for (piece, commands) in calm.chunks(10).enumerate() {
+            let lemma = Ident::new(
+                &format!("lemma_{left_snake}_steps_keep_across_{}", piece + 1),
+                self.tie.left.span(),
+            );
+            let mut within = Vec::new();
+            let mut steps = Vec::new();
+            for routed in commands {
+                let command_name = &routed.name;
+                let wrap = |inner: TokenStream| match routed.kind {
+                    Kind::External => quote! { #frame::Routed::External(#inner) },
+                    Kind::Internal => quote! { #frame::Routed::Internal(#inner) },
+                };
+                within.push(wrap(command_pattern(left, routed, None, None)));
+                let (k, c) = (crate::fields::own("key"), crate::fields::own("sent"));
+                let held = wrap(command_pattern(
+                    left,
+                    routed,
+                    Some(&quote! { #k }),
+                    Some(&quote! { #c }),
+                ));
+                let of_step = Self::of_step(
+                    left,
+                    routed,
+                    &quote! { #the_context },
+                    &quote! { #k },
+                    &quote! { #c },
+                );
+                let step = Ident::new(
+                    &format!("step_{}", snake(command_name)),
+                    command_name.span(),
+                );
+                let arguments = match routed.key {
+                    Some(_) => quote! { #k, #c },
+                    None => quote! { #c },
+                };
+                let held_after = self.invariants_held(
+                    &quote! { #the_after },
+                    &|k| {
+                        let (locator, o) = (&locators[k], &others[k]);
+                        quote! { <#locator as #both_frame::Finds<#o, #t>>::part(#the_right) }
+                    },
+                    &|invariant| {
+                        format!(
+                            "the invariant across `{}` is not kept by a step of `{command_name}` \
+                             of `{left_name}`, with the contexts after it as they stand: the block \
+                             proves each step of a command whose chain stays in `{left_name}` with \
+                             what Verus finds alone, and the frame carries it along the chain. \
+                             Where the step can break it, the command lacks a fact (`facts: \
+                             tied` and a fact in the tie) or its decision is wrong; where it \
+                             cannot, write a lemma by hand for the command that leads to it, and \
+                             name it in `proofs` (`trustbelt docs blocks tie proofs`)",
+                            invariant.name
+                        )
+                    },
+                    None,
+                );
+                steps.push(quote! {
+                    if let #held = #the_routed {
+                        #of_step
+                        assert(#the_context.step(#the_routed) == #the_context.#step(#arguments));
+                        if #the_context.step(#the_routed) is Ok {
+                            let #the_after = #the_context.step(#the_routed)->Ok_0.0;
+                            #(#held_after)*
+                        }
+                    }
+                });
+            }
+            let within: Vec<TokenStream> = within
+                .iter()
+                .map(|p| quote! { (#the_routed matches #p) })
+                .collect();
+            let doc = format!(
+                " A piece of the commands of `{left_name}` whose chains stay in it: each step of \
+                 one keeps the invariants across with the contexts after it as they stand."
+            );
+            lemmas.push(quote! {
+                #[doc = #doc]
+                pub proof fn #lemma<#generics>(#the_context: #l, #the_right: #t, #the_routed: #routed_of_left)
+                    requires
+                        <#tie_ty as #both_frame::Tie<#l, #t>>::holds(#the_context, #the_right),
+                        #(#within)||*,
+                    ensures
+                        match #the_context.step(#the_routed) {
+                            Ok((after, _)) => <#tie_ty as #both_frame::Tie<#l, #t>>::holds(after, #the_right),
+                            Err(_) => true,
+                        },
+                {
+                    hide(<#l as #frame::BoundedContext>::step);
+                    broadcast use #group;
+                    #(#steps)*
+                }
+            });
+            calls.push(quote! {
+                if #(#within)||* { #lemma::<#t, #(#locators),*>(#the_context, #the_right, #the_routed); }
+            });
+        }
+        let doc = format!(
+            " Every step of a command of `{left_name}` whose chain stays in it keeps the \
+             invariants across with the contexts after it as they stand, and its policy issues at \
+             once only commands that stay too: what the frame carries along a chain."
+        );
+        let kept = quote! { #both_frame::kept_with::<#l, #t, #tie_ty>(#the_right) };
+        lemmas.push(quote! {
+            #[doc = #doc]
+            pub proof fn #name<#generics>(#the_right: #t)
+                ensures
+                    #both_frame::steps_keep_calm::<#l>(#kept, #calm_fn()),
+            {
+                <#tie_ty as #both_frame::Link<#l, #t>>::calm_is_closed();
+                assert forall|#the_context: #l, #the_routed: #routed_of_left|
+                    #![trigger #the_context.step(#the_routed)]
+                    #kept(#the_context) && #calm_fn()(#the_routed)
+                    implies match #the_context.step(#the_routed) {
+                        Ok((after, happened)) => #kept(after) && (happened matches Some(event)
+                            #implies #both_frame::all_calm::<#l>(<#l as #frame::BoundedContext>::reaction(event), #calm_fn())),
+                        Err(_) => true,
+                    } by {
+                    #(#calls)*
+                }
+            }
+        });
+        (name, quote! { #(#lemmas)* })
+    }
+
+    /// The block's proof that every step of every command of a context after the left keeps the
+    /// invariants across with the left as it stands: a lemma for each piece of ten commands, and
+    /// the lemma that gathers them into the frame's `steps_keep_calm` over every command, which
+    /// the frame carries along any chain of the context (`lemma_chain_keeps`). Its name, and the
+    /// lemmas.
+    fn other_steps_keep(&self, at: usize, across_fn: &Ident) -> (Ident, TokenStream) {
+        let other = &self.to[at];
+        let left = self.left;
+        let l = left.ty();
+        let o = other.ty();
+        let frame = quote! { ::trustbelt_domain::context };
+        let both_frame = quote! { ::trustbelt_domain::both };
+        let (other_name, left_name) = (&other.context.name, &left.context.name);
+        let (other_snake, left_snake) = (snake(other_name), snake(left_name));
+        let (external, internal, group) = (
+            other.fixed("External"),
+            other.fixed("Internal"),
+            other.fixed("group_context"),
+        );
+        let routed_of = quote! { #frame::Routed<#external, #internal> };
+        let (the_left, the_context, the_routed, the_after) = (
+            crate::fields::own("left"),
+            crate::fields::own("context"),
+            crate::fields::own("routed"),
+            crate::fields::own("after"),
+        );
+        let kept = quote! { #across_fn(#the_left) };
+        let name = Ident::new(
+            &format!("lemma_{other_snake}_steps_keep_{left_snake}_across"),
+            self.tie.left.span(),
+        );
+        let implies = crate::formula::implies();
+        let mut lemmas = Vec::new();
+        let mut calls = Vec::new();
+        let commands: Vec<&CommandDecl> = other.context.commands.iter().collect();
+        for (piece, commands) in commands.chunks(10).enumerate() {
+            let lemma = Ident::new(
+                &format!(
+                    "lemma_{other_snake}_steps_keep_{left_snake}_across_{}",
+                    piece + 1
+                ),
+                self.tie.left.span(),
+            );
+            let mut within = Vec::new();
+            let mut steps = Vec::new();
+            for routed in commands {
+                let command_name = &routed.name;
+                let wrap = |inner: TokenStream| match routed.kind {
+                    Kind::External => quote! { #frame::Routed::External(#inner) },
+                    Kind::Internal => quote! { #frame::Routed::Internal(#inner) },
+                };
+                within.push(wrap(command_pattern(other, routed, None, None)));
+                let (k, c) = (crate::fields::own("key"), crate::fields::own("sent"));
+                let held = wrap(command_pattern(
+                    other,
+                    routed,
+                    Some(&quote! { #k }),
+                    Some(&quote! { #c }),
+                ));
+                let of_step = Self::of_step(
+                    other,
+                    routed,
+                    &quote! { #the_context },
+                    &quote! { #k },
+                    &quote! { #c },
+                );
+                let step = Ident::new(
+                    &format!("step_{}", snake(command_name)),
+                    command_name.span(),
+                );
+                let arguments = match routed.key {
+                    Some(_) => quote! { #k, #c },
+                    None => quote! { #c },
+                };
+                let held_after: Vec<TokenStream> = self
+                    .tie
+                    .invariants
+                    .iter()
+                    .zip(&self.reads)
+                    .filter(|(_, read)| **read == at)
+                    .map(|(invariant, _)| {
+                        let function = &invariant.name;
+                        crate::told::assert(
+                            function.span(),
+                            &format!(
+                                "the invariant across `{function}` is not kept by a step of \
+                                 `{other_name}::{command_name}`, with `{left_name}` as it stands: \
+                                 the block proves each step of a command of `{other_name}` with \
+                                 what Verus finds alone, and the frame carries it along the chain. \
+                                 Where the step can break the invariant, state the rule in the \
+                                 context that owns the table it changes; where it cannot, write a \
+                                 lemma by hand for the command that leads to it, and name it in \
+                                 `proofs`, `{other_name}::<Command> proved by lemma_..;`"
+                            ),
+                            &quote_spanned! {function.span()=> #function(#the_left, #the_after) },
+                        )
+                    })
+                    .collect();
+                steps.push(quote! {
+                    if let #held = #the_routed {
+                        #of_step
+                        assert(#the_context.step(#the_routed) == #the_context.#step(#arguments));
+                        if #the_context.step(#the_routed) is Ok {
+                            let #the_after = #the_context.step(#the_routed)->Ok_0.0;
+                            #(#held_after)*
+                        }
+                    }
+                });
+            }
+            let within: Vec<TokenStream> = within
+                .iter()
+                .map(|p| quote! { (#the_routed matches #p) })
+                .collect();
+            let doc = format!(
+                " A piece of the commands of `{other_name}`: each step of one keeps the invariants \
+                 across with `{left_name}` as it stands."
+            );
+            lemmas.push(quote! {
+                #[doc = #doc]
+                pub proof fn #lemma(#the_left: #l, #the_context: #o, #the_routed: #routed_of)
+                    requires
+                        #kept(#the_context),
+                        #(#within)||*,
+                    ensures
+                        match #the_context.step(#the_routed) {
+                            Ok((after, _)) => #kept(after),
+                            Err(_) => true,
+                        },
+                {
+                    hide(<#o as #frame::BoundedContext>::step);
+                    broadcast use #group;
+                    #(#steps)*
+                }
+            });
+            calls.push(quote! {
+                if #(#within)||* { #lemma(#the_left, #the_context, #the_routed); }
+            });
+        }
+        let every = quote! { #both_frame::every::<#o>() };
+        let doc = format!(
+            " Every step of every command of `{other_name}` keeps the invariants across with \
+             `{left_name}` as it stands: what the frame carries along a chain of `{other_name}`."
+        );
+        lemmas.push(quote! {
+            #[doc = #doc]
+            pub proof fn #name(#the_left: #l)
+                ensures
+                    #both_frame::steps_keep_calm::<#o>(#kept, #every),
+            {
+                assert forall|#the_context: #o, #the_routed: #routed_of|
+                    #![trigger #the_context.step(#the_routed)]
+                    #kept(#the_context) && #every(#the_routed)
+                    implies match #the_context.step(#the_routed) {
+                        Ok((after, happened)) => #kept(after) && (happened matches Some(event)
+                            #implies #both_frame::all_calm::<#o>(<#o as #frame::BoundedContext>::reaction(event), #every)),
+                        Err(_) => true,
+                    } by {
+                    #(#calls)*
+                }
+            }
+        });
+        (name, quote! { #(#lemmas)* })
     }
 
     /// The block's proof that a calm command of the left, which is its one step, keeps the
@@ -2374,12 +2792,90 @@ impl<'a> Written<'a> {
         })
     }
 
-    /// The block's proof of a direct crossing: the command's own event issues one entry into a
-    /// context after the left and nothing at once in the left.
+    /// The links of a linear chain of the left from `command` to the command whose event crosses:
+    /// each event of each command before it issues one command of the left at once, the same
+    /// for every event and first in its row, and nothing else at once; the last issues nothing at
+    /// once in the left and one entry for each row of the tie. Empty where `command` crosses
+    /// itself; `None` where the chain is no such line.
+    fn chain_of(&self, command: &Ident) -> Option<Vec<HomeLink<'_>>> {
+        let left = &self.left.context;
+        let mut links: Vec<HomeLink<'_>> = Vec::new();
+        let mut at = command;
+        loop {
+            if self.rows.iter().any(|r| r.command == at) {
+                if Self::leads_on(left, at) || self.issues_several(at) {
+                    return None;
+                }
+                return Some(links);
+            }
+            if links.len() >= MOST_LINKS {
+                return None;
+            }
+            let mut rows = Vec::new();
+            let mut next: Option<&Ident> = None;
+            for group in &left.policies {
+                for (issuing, event, fields, thens) in &group.rows {
+                    if issuing != at {
+                        continue;
+                    }
+                    let Some(Then::Now(issued, key, value)) = thens.first() else {
+                        return None;
+                    };
+                    let more_at_once = thens[1..].iter().any(|then| match then {
+                        Then::Now(..) | Then::Attempt(..) | Then::Each(_) => true,
+                        Then::Outside(..) | Then::Later(..) => false,
+                    });
+                    if more_at_once || next.is_some_and(|n| n != issued) {
+                        return None;
+                    }
+                    next = Some(issued);
+                    rows.push(HomeRow {
+                        group,
+                        command: issuing,
+                        event,
+                        fields,
+                        key: key.as_ref(),
+                        value,
+                    });
+                }
+            }
+            let next = next?;
+            let decl = left
+                .commands
+                .iter()
+                .find(|c| c.name == *next && c.kind == Kind::Internal)?;
+            if *next == *command || links.iter().any(|link| link.next.name == *next) {
+                return None;
+            }
+            links.push(HomeLink { next: decl, rows });
+            at = &decl.name;
+        }
+    }
+
+    /// The pattern of the event of a row of the left's own `policies`, binding the key and the
+    /// fields its command reads.
+    fn home_pattern(&self, row: &HomeRow<'_>) -> TokenStream {
+        let key = row.key;
+        let value = row.value;
+        let issued = vec![(0usize, row.command, key, value)];
+        let tied = Row {
+            group: row.group,
+            command: row.command,
+            event: row.event,
+            fields: row.fields,
+            issued,
+        };
+        self.row_pattern(&tied, true)
+    }
+
+    /// The block's proof of a crossing: the command's own event issues one entry into a context
+    /// after the left and nothing at once in the left, or its chain in the left is a line of
+    /// commands, each issued at once by the one before, to one whose event does (`chain_of`).
     #[allow(clippy::too_many_arguments)]
     fn crosses_directly(
         &self,
         routed: &CommandDecl,
+        chain: &[HomeLink<'_>],
         lemma: &Ident,
         generics: &TokenStream,
         locators: &[Ident],
@@ -2417,28 +2913,27 @@ impl<'a> Written<'a> {
             left.fixed("Internal"),
             left.fixed("group_context"),
         );
-        let of_step = Self::of_step(
-            left,
-            routed,
-            &quote! { #the_both.left },
-            &quote! { #the_id },
-            &quote! { #the_command },
-        );
-        let step = Ident::new(&format!("step_{}", snake(command_name)), at);
-        let arguments = match routed.key {
-            Some(_) => quote! { #the_id, #the_command },
-            None => quote! { #the_command },
+        // Each level of the chain: the left and the pair it starts from, the command, and what
+        // its step is read as. Level 0 is the command sent.
+        let level_names = |n: usize| {
+            (
+                crate::fields::own_at(&format!("left{n}"), at),
+                crate::fields::own_at(&format!("both{n}"), at),
+                crate::fields::own_at(&format!("routed{n}"), at),
+                crate::fields::own_at(&format!("next{n}"), at),
+            )
         };
         let left_name = &left.context.name;
+        let last_decl = chain.last().map_or(routed, |link| link.next);
+        let last_name = &last_decl.name;
         let not_kept = |invariant: &Invariant| {
             format!(
                 "the invariant across `{}` is not kept by `{command_name}` of `{left_name}` with \
-                 what it issues into the contexts after it: the block proves a direct crossing \
-                 with what Verus finds alone. Where it can break the invariant, issue the entry \
-                 that keeps it, or admit it where it does; where it cannot, the block's crossing \
-                 proof does not go through: write a lemma by hand and name it in `proofs`, \
-                 `{command_name} proved by lemma_..;` (`trustbelt docs blocks tie \
-                 proved-by`)",
+                 what it issues into the contexts after it: the block proves a crossing with what \
+                 Verus finds alone. Where it can break the invariant, issue the entry that keeps \
+                 it, or admit it where it does; where it cannot, the block's crossing proof does \
+                 not go through: write a lemma by hand and name it in `proofs`, `{command_name} \
+                 proved by lemma_..;` (`trustbelt docs blocks tie proofs`)",
                 invariant.name
             )
         };
@@ -2446,8 +2941,10 @@ impl<'a> Written<'a> {
             let (locator, o) = (&locators[k], &others[k]);
             quote! { <#locator as #both_frame::Finds<#o, #t>>::part(#the_both.right) }
         };
+        let n = chain.len();
+        let (left_n, both_n, routed_n, _) = level_names(n);
         let mut arms = Vec::new();
-        for row in self.rows.iter().filter(|r| *r.command == *command_name) {
+        for row in self.rows.iter().filter(|r| *r.command == *last_name) {
             let pattern = self.row_pattern(row, true);
             let (k, routed_entry, key, value) = row.issued[0];
             let other = &self.to[k];
@@ -2457,10 +2954,7 @@ impl<'a> Written<'a> {
                 .command(routed_entry)
                 .expect("an entry is a command of its context");
             let entry_key = quote! { #key };
-            let entry_value = {
-                let path = &other.path;
-                twin(&quote! { #path::#value }, Mode::Formula)
-            };
+            let entry_value = twin(&other.command_value(value), Mode::Formula);
             let entry_step = Self::of_step(
                 other,
                 entry_decl,
@@ -2526,18 +3020,159 @@ impl<'a> Written<'a> {
         }
         let quiet = self.invariants_held(&quote! { #the_after }, &part, &not_kept, None);
         let crossed = if_lets(
-            &quote! { #the_both.left.step(#the_routed)->Ok_0.1->Some_0 },
+            &quote! { #left_n.step(#routed_n)->Ok_0.1->Some_0 },
             &arms,
             &quote! {
                 reveal_with_fuel(#frame::linked, 1);
                 #(#quiet)*
             },
         );
+        // A command of the chain whose step issues nothing: the chain ends there, in the left
+        // and in the pair alike, and the left as it stands keeps the invariants across.
+        let ended = |level: usize| -> TokenStream {
+            let (left_i, both_i, routed_i, _) = level_names(level);
+            let held = if level == 0 {
+                Vec::new()
+            } else {
+                self.invariants_held(&quote! { #left_i }, &part, &not_kept, None)
+            };
+            quote! {
+                <#l as #frame::Chained>::step_is_what_happened(#left_i, #routed_i);
+                #frame::lemma_quiet_command::<#l>(#left_i, #routed_i);
+                #frame::lemma_quiet_command::<#both_ty>(#both_i, #both_frame::routed_left::<#l, #t>(#routed_i));
+                #(#held)*
+            }
+        };
+        // How the step of the command at a level is read: its table changed as its decision
+        // says, and the step as the step of that command.
+        let read_step = |level: usize,
+                         decl: &CommandDecl,
+                         key: &TokenStream,
+                         value: &TokenStream| {
+            let (left_i, both_i, routed_i, _) = level_names(level);
+            let of_step = Self::of_step(left, decl, &quote! { #left_i }, key, value);
+            let step = Ident::new(&format!("step_{}", snake(&decl.name)), decl.name.span());
+            let arguments = match decl.key {
+                Some(_) => quote! { #key, #value },
+                None => quote! { #value },
+            };
+            let pair_routed = match decl.kind {
+                Kind::External => quote! {
+                    #frame::Routed::<#both_frame::ExternalOfBoth<#l, #t>, #both_frame::InternalOfBoth<#l, #t>>::External(#both_frame::Either::Left(#sent))
+                },
+                Kind::Internal => {
+                    let (_, _, _, next) = level_names(level);
+                    quote! {
+                        #frame::Routed::<#both_frame::ExternalOfBoth<#l, #t>, #both_frame::InternalOfBoth<#l, #t>>::Internal(#both_frame::Either::Left(#next))
+                    }
+                }
+            };
+            quote! {
+                #of_step
+                assert(#left_i.step(#routed_i) == #left_i.#step(#arguments));
+                assert(#both_frame::routed_left::<#l, #t>(#routed_i) == #pair_routed);
+                assert(#frame::BoundedContext::step(#both_i, #both_frame::routed_left::<#l, #t>(#routed_i)) == #both_frame::step_left(#both_i, #routed_i));
+            }
+        };
+        // The last level: the crossing.
+        let (last_key, last_value) = if n == 0 {
+            (quote! { #the_id }, quote! { #the_command })
+        } else {
+            let link = &chain[n - 1];
+            let row = &link.rows[0];
+            let _ = row;
+            (
+                crate::fields::own_at(&format!("key{n}"), at).to_token_stream(),
+                crate::fields::own_at(&format!("sent{n}"), at).to_token_stream(),
+            )
+        };
+        let ended_n = ended(n);
+        let read_n = read_step(n, last_decl, &last_key, &last_value);
+        let mut body = quote! {
+            #read_n
+            #frame::lemma_quiet_command::<#l>(#left_n, #routed_n);
+            if #left_n.step(#routed_n) matches Ok((_, None)) {
+                #ended_n
+            } else if #left_n.step(#routed_n) is Ok {
+                #both_frame::lemma_left_crosses_all::<#l, #t, #tie_ty>(#both_n, #routed_n);
+                let #the_after = #left_n.step(#routed_n)->Ok_0.0;
+                #crossed
+            }
+        };
+        // Each level before it, from the one before the last to the command sent: its step, and
+        // the one command its event issues at once, whose chain is the rest.
+        for level in (0..n).rev() {
+            let (left_i, both_i, routed_i, _) = level_names(level);
+            let (left_next, both_next, routed_next, next) = level_names(level + 1);
+            let link = &chain[level];
+            let decl = if level == 0 {
+                routed
+            } else {
+                chain[level - 1].next
+            };
+            let (key_i, value_i) = if level == 0 {
+                (quote! { #the_id }, quote! { #the_command })
+            } else {
+                (
+                    crate::fields::own_at(&format!("key{level}"), at).to_token_stream(),
+                    crate::fields::own_at(&format!("sent{level}"), at).to_token_stream(),
+                )
+            };
+            let key_next = crate::fields::own_at(&format!("key{}", level + 1), at);
+            let sent_next = crate::fields::own_at(&format!("sent{}", level + 1), at);
+            let next_decl = link.next;
+            let next_name = Ident::new(&next_decl.name.to_string(), next_decl.name.span());
+            let mut rows = Vec::new();
+            for row in &link.rows {
+                let pattern = self.home_pattern(row);
+                let value = twin(&left.command_value(row.value), Mode::Formula);
+                let (bind_key, built) = match row.key {
+                    Some(key) => {
+                        let key = twin(&quote! { #key }, Mode::Formula);
+                        (
+                            quote! { let #key_next = #key; },
+                            quote! { #internal::#next_name(#key_next, #sent_next) },
+                        )
+                    }
+                    None => (quote! {}, quote! { #internal::#next_name(#sent_next) }),
+                };
+                rows.push((
+                    pattern,
+                    quote! {
+                        #bind_key
+                        let #sent_next = #value;
+                        let #next = #built;
+                        #frame::lemma_one_command_follows::<#l>(#left_i, #routed_i, #next);
+                        #both_frame::lemma_left_command_follows::<#l, #t, #tie_ty>(#both_i, #routed_i, #next);
+                        let #routed_next = #frame::Routed::<#external, #internal>::Internal(#next);
+                        #body
+                    },
+                ));
+            }
+            let walked = if_lets(
+                &quote! { #left_i.step(#routed_i)->Ok_0.1->Some_0 },
+                &rows,
+                &quote! {},
+            );
+            let read_i = read_step(level, decl, &key_i, &value_i);
+            let ended_i = ended(level);
+            body = quote! {
+                #read_i
+                if #left_i.step(#routed_i) matches Ok((_, None)) {
+                    #ended_i
+                } else if #left_i.step(#routed_i) is Ok {
+                    let #left_next = #left_i.step(#routed_i)->Ok_0.0;
+                    let #both_next = #both_frame::put_left(#both_i, #left_next);
+                    #walked
+                }
+            };
+        }
+        let (left_0, both_0, routed_0, _) = level_names(0);
         // The step of each context an entry of this command goes into, read as its own arm.
         let mut entered: Vec<usize> = self
             .rows
             .iter()
-            .filter(|r| *r.command == *command_name)
+            .filter(|r| *r.command == *last_name)
             .map(|r| r.issued[0].0)
             .collect();
         entered.sort_unstable();
@@ -2545,8 +3180,7 @@ impl<'a> Written<'a> {
         let hidden_others: Vec<TokenStream> = entered
             .iter()
             .map(|k| {
-                let (o, group) = (&others[*k], self.to[*k].fixed("group_context"));
-                let _ = group;
+                let o = &others[*k];
                 quote! { hide(<#o as #frame::BoundedContext>::step); }
             })
             .collect();
@@ -2557,11 +3191,20 @@ impl<'a> Written<'a> {
                 quote! { broadcast use #group; }
             })
             .collect();
-        let doc = format!(
-            " `{command_name}` in the pair: its step in `{left_name}`, then what its event issues \
-             into the contexts after it, in one unit of work, each entry admitted, and the \
-             invariants across kept."
-        );
+        let doc = if chain.is_empty() {
+            format!(
+                " `{command_name}` in the pair: its step in `{left_name}`, then what its event \
+                 issues into the contexts after it, in one unit of work, each entry admitted, and \
+                 the invariants across kept."
+            )
+        } else {
+            format!(
+                " `{command_name}` in the pair: its chain in `{left_name}`, each command issued at \
+                 once by the one before, to `{last_name}`, whose event issues into the contexts \
+                 after it, in one unit of work, each entry admitted, and the invariants across \
+                 kept."
+            )
+        };
         Ok(quote_spanned! {at=>
             #[doc = #doc]
             pub proof fn #lemma<#generics>(#the_both: #both_ty, #parameters)
@@ -2576,22 +3219,10 @@ impl<'a> Written<'a> {
                 broadcast use #group;
                 #(#used_others)*
                 let #the_routed = #frame::Routed::<#external, #internal>::External(#sent);
-                #of_step
-                #frame::lemma_quiet_command::<#l>(#the_both.left, #the_routed);
-                assert(#the_both.left.step(#the_routed) == #the_both.left.#step(#arguments));
-                assert(#both_frame::routed_left::<#l, #t>(#the_routed) == #frame::Routed::<
-                    #both_frame::ExternalOfBoth<#l, #t>,
-                    #both_frame::InternalOfBoth<#l, #t>,
-                >::External(#both_frame::Either::Left(#sent)));
-                assert(#frame::BoundedContext::step(#the_both, #both_frame::routed_left::<#l, #t>(#the_routed)) == #both_frame::step_left(#the_both, #the_routed));
-                if #the_both.left.step(#the_routed) matches Ok((_, None)) {
-                    <#l as #frame::Chained>::step_is_what_happened(#the_both.left, #the_routed);
-                    #frame::lemma_quiet_command::<#both_ty>(#the_both, #both_frame::routed_left::<#l, #t>(#the_routed));
-                } else if #the_both.left.step(#the_routed) is Ok {
-                    #both_frame::lemma_left_crosses_all::<#l, #t, #tie_ty>(#the_both, #the_routed);
-                    let #the_after = #the_both.left.step(#the_routed)->Ok_0.0;
-                    #crossed
-                }
+                let #left_0 = #the_both.left;
+                let #both_0 = #the_both;
+                let #routed_0 = #the_routed;
+                #body
             }
         })
     }
@@ -2621,6 +3252,7 @@ impl<'a> Written<'a> {
         let mut lemmas = Vec::new();
         let mut entry_arms = Vec::new();
         let mut command_arms = Vec::new();
+        let mut other_steps: Option<(Ident, TokenStream)> = None;
         for routed in &other.context.commands {
             let is_entry = entries.contains(&routed.name);
             if routed.kind == Kind::Internal && !is_entry {
@@ -2634,24 +3266,26 @@ impl<'a> Written<'a> {
                 Some(_) => quote! { #k, #c },
                 None => quote! { #c },
             };
-            let lemma = match self.proof_of(Some(other_name), &routed.name) {
-                Some(lemma) => lemma.clone(),
-                None => {
-                    if Self::leads_on(&other.context, &routed.name) {
-                        let at_word = self.tie.to[at].span();
-                        return Err(syn::Error::new(
-                            at_word,
-                            format!(
-                                "`{other_name}::{}` leads on at once in `{other_name}`, and the \
-                                 block proves that a command of `{other_name}` keeps the \
-                                 invariants across only of one that is its one step: write a \
-                                 lemma by hand that it keeps them, and name it in `proofs`, \
-                                 `{other_name}::{} proved by lemma_..;` (`trustbelt docs blocks \
-                                 tie proved-by`)",
-                                routed.name, routed.name
-                            ),
-                        ));
+            let call = match self.proof_of(Some(other_name), &routed.name) {
+                Some(lemma) => {
+                    quote_spanned! {lemma.span()=> #lemma(#the_left, #the_context, #arguments); }
+                }
+                None if Self::leads_on(&other.context, &routed.name) => {
+                    let steps = &other_steps
+                        .get_or_insert_with(|| self.other_steps_keep(at, across_fn))
+                        .0;
+                    let sent =
+                        command_pattern(other, routed, Some(&quote! { #k }), Some(&quote! { #c }));
+                    let wrapped = match routed.kind {
+                        Kind::External => quote! { #frame::Routed::External(#sent) },
+                        Kind::Internal => quote! { #frame::Routed::Internal(#sent) },
+                    };
+                    quote! {
+                        #steps(#the_left);
+                        #both_frame::lemma_chain_keeps::<#o>(#kept, #the_context, #wrapped);
                     }
+                }
+                None => {
                     let lemma = Ident::new(
                         &format!(
                             "lemma_{}_{}_keeps_{}_across",
@@ -2662,16 +3296,17 @@ impl<'a> Written<'a> {
                         routed.name.span(),
                     );
                     lemmas.push(self.other_command_keeps(at, routed, &lemma, across_fn, is_entry)?);
-                    lemma
+                    quote_spanned! {lemma.span()=> #lemma(#the_left, #the_context, #arguments); }
                 }
             };
-            let call =
-                quote_spanned! {lemma.span()=> #lemma(#the_left, #the_context, #arguments); };
             if routed.kind == Kind::Internal {
                 entry_arms.push(quote! { #held => { #call } });
             } else {
                 command_arms.push(quote! { #held => { #call } });
             }
+        }
+        if let Some((_, steps)) = other_steps {
+            lemmas.push(steps);
         }
         let entry_body = if other
             .context

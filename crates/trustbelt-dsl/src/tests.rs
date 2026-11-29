@@ -1084,7 +1084,8 @@ fn context_writes_the_commands_the_reaction_the_weights_and_the_invariants() {
             "<R as ShopPort>::put_order(port, key, aggregate);",
             "Self::write_order(&mut port, &written_orders); Self::write_parcel(&mut port, &written_parcels);",
             "impl ShopPort for ShopInMemory",
-            "impl ::trustbelt_domain::work::Whole for ShopWorking<ShopInMemory>",
+            "impl ::trustbelt_domain::work::Whole for ShopWorking<ShopInMemory> {}",
+            "impl ::trustbelt_domain::work::Held for ShopWorking<ShopInMemory>",
             // Each invariant is named, kept on its own, and refuses its own context, which every
             // aggregate of it keeps the invariant of its state in.
             "pub enum ShopInvariant { PaidOrdersArePacked }",
@@ -1147,6 +1148,7 @@ fn context_refuses_more_commands_than_verify_and_says_to_split_it() {
             "a context of 150 commands needs some 6.2 GB and 9 minutes with one thread, and one of 200 some 8.7 GB and 17 minutes",
             "Split it in two bounded contexts",
             "a crate of `value_objects!` both depend on",
+            "tie them and join them into one bounded context, each still proved alone",
         ],
     );
 }
@@ -5010,7 +5012,7 @@ fn context_takes_none_for_each_field_it_holds_nothing_in() {
         .replace(", outside Ship(id)", "")
         .replace("outside AskPayment(id)", "nothing"),
     );
-    holds(&out, &["pub enum Request {}", "pub struct Awaited;"]);
+    holds(&out, &["pub struct Request;", "pub struct Awaited;"]);
 }
 
 #[test]
@@ -7098,7 +7100,7 @@ fn one_spaced(text: &str) -> String {
 }
 
 /// The files of the tool hire, a domain of several bounded contexts, each its own crate.
-pub(crate) const HIRE_FILES: [(&str, &str); 8] = [
+pub(crate) const HIRE_FILES: [(&str, &str); 9] = [
     (
         "values",
         include_str!("../../../example/hire/values/src/lib.rs"),
@@ -7106,6 +7108,10 @@ pub(crate) const HIRE_FILES: [(&str, &str); 8] = [
     (
         "members",
         include_str!("../../../example/hire/members/src/lib.rs"),
+    ),
+    (
+        "members-rewards",
+        include_str!("../../../example/hire/members/src/rewards.rs"),
     ),
     (
         "bookings",
@@ -9296,14 +9302,213 @@ fn each_obligation_that_can_want_an_argument_says_how_to_give_one() {
 
 /// The `bounded_context!` block of a file of the tool hire, by its crate.
 fn hire_context(name: &str) -> String {
-    let text = HIRE_FILES
-        .iter()
-        .find(|(crate_, _)| *crate_ == name)
-        .map(|(_, text)| *text)
-        .unwrap_or_else(|| panic!("no crate {name} in the tool hire"));
-    crate::reference::inside(text, "bounded_context")
-        .unwrap_or_else(|| panic!("no `bounded_context!` in {name}"))
+    let block = |name: &str| {
+        let text = HIRE_FILES
+            .iter()
+            .find(|(crate_, _)| *crate_ == name)
+            .map(|(_, text)| *text)
+            .unwrap_or_else(|| panic!("no crate {name} in the tool hire"));
+        crate::reference::inside(text, "bounded_context")
+            .unwrap_or_else(|| panic!("no `bounded_context!` in {name}"))
+            .to_string()
+    };
+    // The members are written in parts: the context gathered, as the compiler hands it on.
+    if name == "members" {
+        return format!(
+            "@gathered [] {{ {} }} {{ {} }}",
+            block("members"),
+            block("members-rewards")
+        );
+    }
+    block(name)
+}
+
+/// The refusal of a block, in whatever words it opens with.
+fn refusal(input: TokenStream) -> String {
+    crate::expand_bounded_context(input)
+        .expect_err("refused")
         .to_string()
+}
+
+/// The line a refusal points at, in the text of the block it was read from.
+fn refused_line(input: TokenStream) -> usize {
+    crate::expand_bounded_context(input)
+        .expect_err("refused")
+        .span()
+        .start()
+        .line
+}
+
+/// The line of a text that holds `words`, counted from one.
+fn line_of(text: &str, words: &str) -> usize {
+    text.lines()
+        .position(|line| line.contains(words))
+        .unwrap_or_else(|| panic!("no `{words}` in the text"))
+        + 1
+}
+
+/// Each limit of a tie and a `joins` is refused at the author's word, with what to write instead.
+#[test]
+fn ties_refuse_each_limit_at_the_authors_word() {
+    let tie = hire_context("bookings-tie");
+    let row = "Collect::Collected { member } => now Reward(member);";
+    assert!(tie.contains(row));
+    let refused = |row_now: &str| {
+        refusal(gathered_hire(
+            &tie.replace(row, row_now),
+            &["bookings", "members"],
+        ))
+    };
+    // Each refused at the word of the author it is about.
+    for (written, word) in [
+        (
+            "Collect::Collected { member } => attempt Reward(member);",
+            "attempt Reward",
+        ),
+        (
+            "Collect::Collected { member } => later Reward(member) because HotAggregate;",
+            "later Reward",
+        ),
+        (
+            "Collect::Collected { member } => each member, |one: MemberId| now Reward(one);",
+            "each member",
+        ),
+    ] {
+        let text = tie.replace(row, written);
+        assert_eq!(
+            refused_line(gathered_hire(&text, &["bookings", "members"])),
+            line_of(&text, word),
+            "{written}"
+        );
+    }
+    says(
+        &refused("Collect::Collected { member } => attempt Reward(member);"),
+        &[
+            "a tie issues into another context at once and in whole, `now`, and attempts nothing there",
+            "now Reward(..)",
+        ],
+    );
+    says(
+        &refused("Collect::Collected { member } => later Reward(member) because HotAggregate;"),
+        &[
+            "a tie puts nothing off into another context",
+            "whose own policy puts `Reward` off",
+        ],
+    );
+    says(
+        &refused("Collect::Collected { member } => each member, |one: MemberId| now Reward(one);"),
+        &["a tie issues one command for each entry it names, and no `each`"],
+    );
+    // A fact that walks a whole table of another context.
+    let fact = "(command.membership == Membership::Member) == match members.get(command.member) {\n            Some(Joined) | Some(Rewarded) => true,\n            Some(NotJoined) | None => false,\n        }";
+    assert!(tie.contains(fact), "the fact of `Ask`");
+    says(
+        &refusal(gathered_hire(
+            &tie.replace(
+                fact,
+                "(command.membership == Membership::Member) == members.any(|member| match member {\n            Joined | Rewarded => true,\n            NotJoined => false,\n        })",
+            ),
+            &["bookings", "members"],
+        )),
+        &["the fact of `Ask` walks a whole table of another context", "a question that context opens"],
+    );
+    // An entry of the left whose chain reaches a row of the tie.
+    let courses = hire_context("courses").replace(
+        "    open: nothing,",
+        "    open {\n        tables: none,\n        questions: none,\n        entries {\n            /// Awards a seat.\n            Award(id) where match seats.get(id) {\n                Some(Finished) => true,\n                Some(NotTaken) | Some(Taken) | Some(Awarded) | None => false,\n            };\n        }\n        stage: none,\n        stands: nothing,\n    }",
+    );
+    let shown = |first: &str, named: &[(&str, &str)]| {
+        let first = tokens(first);
+        let mut out = quote::quote! { @shown [] { #first } };
+        for (crate_, text) in named {
+            let path =
+                proc_macro2::Ident::new(&crate_.replace('-', "_"), proc_macro2::Span::call_site());
+            let block = tokens(text);
+            out.extend(quote::quote! { { #path { #block } } });
+        }
+        out
+    };
+    says(
+        &refusal(shown(
+            &hire_context("courses-tie"),
+            &[("courses", &courses), ("members", &hire_context("members"))],
+        )),
+        &[
+            "the chain of `Award`, an entry `Courses` opens, reaches this row",
+            "an entry's chain stays in its context",
+        ],
+    );
+    // An invariant across three contexts.
+    let racks = hire_context("racks").replace(
+        "    open: nothing,",
+        "    open {\n        tables: tools,\n        questions: none,\n        entries: none,\n        stage: none,\n        stands: nothing,\n    }",
+    );
+    let three = hire_context("courses-tie")
+        .replace(
+            "tie of Courses to Members;",
+            "tie of Courses to Members, Racks;",
+        )
+        .replace(
+            "Taken(seat) => spec_has_joined(members, seat.member),",
+            "Taken(seat) => spec_has_joined(members, seat.member) && tools.has(ToolId(1)),",
+        );
+    says(
+        &refusal(shown(
+            &three,
+            &[
+                ("courses", &hire_context("courses")),
+                ("members", &hire_context("members")),
+                ("racks", &racks),
+            ],
+        )),
+        &[
+            "`seats_are_taken_by_members` reads the tables of 2 contexts after `Courses`",
+            "state it pairwise",
+        ],
+    );
+    assert_eq!(
+        refused_line(shown(
+            &three,
+            &[
+                ("courses", &hire_context("courses")),
+                ("members", &hire_context("members")),
+                ("racks", &racks)
+            ],
+        )),
+        line_of(&three, "seats_are_taken_by_members:"),
+    );
+    // More contexts than a `joins` joins.
+    let rows: String = (0..61)
+        .map(|n| {
+            if n == 60 {
+                format!("        C{n},\n")
+            } else {
+                format!("        C{n} untied,\n")
+            }
+        })
+        .collect();
+    let big = format!("/// A domain too large.\nBig joins {{\n{rows}}}\ntheorems: none,");
+    assert_eq!(refused_line(tokens(&big)), line_of(&big, "C60,"));
+    says(
+        &refusal(tokens(&big)),
+        &[
+            "`Big` joins 61 contexts, and a `joins` joins at most 60",
+            "`joins` of joins is not built",
+        ],
+    );
+    // A `joins` of joins: the joined context gives out no macro a `joins` reads, but one that says so.
+    let joined = expanded_text(gathered_hire(
+        &hire_context("hire"),
+        &[
+            "bookings",
+            "bookings-tie",
+            "courses",
+            "courses-tie",
+            "racks",
+            "members",
+        ],
+    ));
+    holds(&joined, &["macro_rules!Hire", "compile_error!"]);
 }
 
 /// A tie or a `joins` gathered with the blocks of the crates it names, as the macros of their
@@ -9350,7 +9555,7 @@ fn open_writes_what_a_context_opens_and_the_macro_that_carries_it() {
         "::trustbelt_domain::work::CompletesforMembersWorking<R>",
         "fnhas_joined(",
         "lemma_reward_is_entered",
-        "lemma_certifying_a_member_keeps_the_members(self",
+        "lemma_certify_is_entered",
         "#[macro_export]macro_rules!Members",
         "a_member_joins::history().push(a_member_joins::command())",
         "pubstructMembersRead{",
@@ -9407,7 +9612,10 @@ fn a_tie_is_gathered_and_written() {
         &["courses", "members"],
     ));
     assert!(course.contains("members::HasJoinedAsked{member:"));
-    assert!(course.contains("lemma_finishing_certifies_the_member(both"));
+    assert!(
+        course.contains("lemma_finish_crosses::<T,F1>(both"),
+        "{course}"
+    );
 }
 
 /// A `joins` checks that each context opens, gathers each context and tie, and writes the whole as
@@ -9510,4 +9718,89 @@ fn ties_refuse_what_does_not_fit() {
         ))),
         &["`Join` is not an internal command of `Members`"],
     );
+}
+
+/// What no example of the tool hire writes, each read as the blocks read it: a tie to several
+/// contexts, a fact of a context's own tables and a tie's both (`and tied`), a command put off
+/// that carries a fact a tie states, and a `joins` of as many contexts as one joins.
+#[test]
+fn ties_of_several_and_joins_near_the_limit_are_read() {
+    let racks = hire_context("racks").replace(
+        "    open: nothing,",
+        "    open {\n        tables: tools,\n        questions: none,\n        entries: none,\n        stage: none,\n        stands: nothing,\n    }",
+    );
+    // A tie to two contexts: a locator for each, the left's commands proved against both.
+    let several = hire_context("courses-tie").replace(
+        "tie of Courses to Members;",
+        "tie of Courses to Members, Racks;",
+    );
+    let shown = |first: &str, named: &[(&str, &str)]| {
+        let first = tokens(first);
+        let mut out = quote::quote! { @shown [] { #first } };
+        for (crate_, text) in named {
+            let path =
+                proc_macro2::Ident::new(&crate_.replace('-', "_"), proc_macro2::Span::call_site());
+            let block = tokens(text);
+            out.extend(quote::quote! { { #path { #block } } });
+        }
+        out
+    };
+    let out = expanded_text(shown(
+        &several,
+        &[
+            ("courses", &hire_context("courses")),
+            ("members", &hire_context("members")),
+            ("racks", &racks),
+        ],
+    ));
+    holds(
+        &out,
+        &[
+            "pubstructCoursesTie<F1,F2>",
+            "F2:::trustbelt_domain::both::Finds<racks::Racks,T>",
+        ],
+    );
+    // A fact of the context's own tables and a tie's.
+    let bookings = hire_context("bookings");
+    let alone = "facts: tied,\n            shown by a_member_asks;";
+    assert!(bookings.contains(alone), "the row of `Ask`");
+    let both = bookings.replace("        external Ask(id)", "        /// Whether the member asks again, as the bookings say.\n        external Ask(id)").replace(alone, "facts: (command.again == Again::Yes) == bookings.any(|booking| match booking {\n                Asked(asked) => asked.member == command.member,\n                NotAsked | Collected => false,\n            }) and tied,\n            shown by a_member_asks;");
+    let out = expanded_text(tokens(&both));
+    holds(&out, &["#[macro_export]macro_rules!Bookings"]);
+    // A command put off that a tie states a fact of.
+    let row = "Collect::Collected => outside TellStaff(id);";
+    assert!(bookings.contains(row), "the row of `Collected`");
+    let later = bookings.replace(
+        row,
+        "Collect::Collected => later Ask(id) { member: MemberId(1), membership: Membership::Member } because HotAggregate;",
+    );
+    let text = tokens(&later);
+    says(
+        &refusal(text.clone()),
+        &["`Ask` carries a fact a tie states, and a command put off carries none"],
+    );
+    assert_eq!(refused_line(text), line_of(&later, "later Ask(id)"));
+    // As many contexts as a `joins` joins.
+    let rows: String = (0..60)
+        .map(|n| {
+            if n == 59 {
+                format!("        R{n},\n")
+            } else {
+                format!("        R{n} untied,\n")
+            }
+        })
+        .collect();
+    let big =
+        format!("/// A domain as large as one joins.\nBig joins {{\n{rows}}}\ntheorems: none,");
+    let mut input = quote::quote! {};
+    let first = tokens(&big);
+    input.extend(quote::quote! { @shown [] { #first } });
+    for n in 0..60 {
+        let text = hire_context("racks").replace("Racks", &format!("R{n}"));
+        let path = proc_macro2::Ident::new(&format!("r{n}"), proc_macro2::Span::call_site());
+        let block = tokens(&text);
+        input.extend(quote::quote! { { #path { #block } } });
+    }
+    let out = expanded_text(input);
+    holds(&out, &["pubtypeT60=R59;", "pubtypeBig=T1;"]);
 }

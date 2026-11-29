@@ -454,12 +454,15 @@ impl Shape {
 }
 
 /// What Verus holds, in GB, to prove the crate of a tie, whose proofs are generic in what follows
-/// its left: measured on 28 November at about 0.35 GB for the tool hire's ties, and taken higher.
-const MEMORY_TIE: f64 = 0.5;
+/// its left: measured on 29 November at 0.79 GB with three threads for a tie of a context of 33
+/// commands to the next and to a hub (`tests/scale.rs`, the tied domain), and taken higher.
+const MEMORY_TIE: f64 = 1.0;
 
 /// What Verus holds, in GB, to prove the crate of a `joins`, by the commands of its contexts
 /// together: the frame's theorems instantiated for the whole, a fixed part and one per command.
-const MEMORY_JOINED: (f64, f64) = (0.3, 0.004);
+/// Measured on 29 November with three threads at 2.2 GB for 299 commands in ten contexts and 6.1
+/// GB for 1,025 in thirty-two.
+const MEMORY_JOINED: (f64, f64) = (0.6, 0.0055);
 
 /// What Verus needs, in GB, to prove a crate of `shape` with `threads` threads, `MEMORY_MARGIN`
 /// included.
@@ -484,10 +487,39 @@ pub fn memory_needed(shape: Shape, threads: usize) -> f64 {
 }
 
 /// What the J largest of `shapes` need together with `threads` threads each.
-fn needed_together(shapes: &[Shape], jobs: usize, threads: usize) -> f64 {
-    let mut each: Vec<f64> = shapes.iter().map(|s| memory_needed(*s, threads)).collect();
-    each.sort_by(|a, b| b.total_cmp(a));
-    each.iter().take(jobs).sum()
+/// Crates one of which depends on the other are never proved at once: `ordered[i][j]` says so of
+/// the crates at `i` and `j` of `shapes`; with no `ordered`, any may be proved beside any other.
+/// Of the crates that may stand together, the `jobs` that need the most: for each crate, the
+/// largest it may stand beside, taken greedily, the most of these.
+fn needed_together(shapes: &[Shape], ordered: &[Vec<bool>], jobs: usize, threads: usize) -> f64 {
+    let each: Vec<f64> = shapes.iter().map(|s| memory_needed(*s, threads)).collect();
+    let mut by_size: Vec<usize> = (0..each.len()).collect();
+    by_size.sort_by(|a, b| each[*b].total_cmp(&each[*a]));
+    if ordered.is_empty() {
+        return by_size.iter().take(jobs).map(|at| each[*at]).sum();
+    }
+    let apart = |a: usize, b: usize| {
+        !ordered
+            .get(a)
+            .and_then(|row| row.get(b))
+            .copied()
+            .unwrap_or(false)
+    };
+    by_size
+        .iter()
+        .map(|&first| {
+            let mut chosen = vec![first];
+            for &next in &by_size {
+                if chosen.len() >= jobs {
+                    break;
+                }
+                if !chosen.contains(&next) && chosen.iter().all(|&c| apart(c, next)) {
+                    chosen.push(next);
+                }
+            }
+            chosen.iter().map(|at| each[*at]).sum::<f64>()
+        })
+        .fold(0.0, f64::max)
 }
 
 /// How Verus is run: the crates cargo proves at once, the threads Verus proves each with (`None`:
@@ -530,6 +562,7 @@ impl Plan {
 /// read, one job and Verus's own number of threads.
 pub fn plan_for(
     shapes: &[Shape],
+    ordered: &[Vec<bool>],
     at_once: usize,
     set: Option<&str>,
     memory: Option<&Memory>,
@@ -545,8 +578,9 @@ pub fn plan_for(
             .max_by(|a, b| memory_needed(*a, threads).total_cmp(&memory_needed(*b, threads)))
             .unwrap_or(Shape::Other)
     };
-    let fits =
-        |jobs: usize, threads: usize, room: f64| needed_together(shapes, jobs, threads) <= room;
+    let fits = |jobs: usize, threads: usize, room: f64| {
+        needed_together(shapes, ordered, jobs, threads) <= room
+    };
     if let Some(set) = set {
         let threads = match set.trim().parse::<usize>() {
             Ok(threads) if threads > 0 => threads,
@@ -606,7 +640,7 @@ pub fn plan_for(
             ),
         });
     };
-    let need = needed_together(shapes, jobs, threads);
+    let need = needed_together(shapes, ordered, jobs, threads);
     let estimate = estimate(largest(threads));
     let why = if jobs > 1 {
         format!(
@@ -910,6 +944,7 @@ fn shapes_of(workspace: &Workspace, crates: &[&Package]) -> Result<BTreeMap<Pack
 
 /// The plan for proving `crates`, from their shapes and the memory free now.
 fn plan_of(
+    workspace: &Workspace,
     crates: &[&Package],
     shapes: &BTreeMap<PackageId, Shape>,
     at_once: usize,
@@ -918,10 +953,28 @@ fn plan_of(
         .iter()
         .map(|p| shapes.get(&p.id).copied().unwrap_or(Shape::Other))
         .collect();
+    // Which of the crates depends on which: those are proved one after the other.
+    let above: Vec<Vec<PackageId>> = crates
+        .iter()
+        .map(|p| {
+            upstream(workspace, p)
+                .iter()
+                .map(|up| up.id.clone())
+                .collect()
+        })
+        .collect();
+    let ordered: Vec<Vec<bool>> = (0..crates.len())
+        .map(|i| {
+            (0..crates.len())
+                .map(|j| above[i].contains(&crates[j].id) || above[j].contains(&crates[i].id))
+                .collect()
+        })
+        .collect();
     let set = std::env::var(THREADS_VARIABLE).ok();
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     plan_for(
         &shapes,
+        &ordered,
         at_once,
         set.as_deref(),
         memory_available().as_ref(),
@@ -1070,7 +1123,7 @@ pub fn prove(
         .collect();
 
     let shapes = shapes_of(workspace, &to_prove)?;
-    let plan = plan_of(&to_prove, &shapes, at_once(workspace, &to_prove))?;
+    let plan = plan_of(workspace, &to_prove, &shapes, at_once(workspace, &to_prove))?;
     println!("{}", plan.line());
     let places = Places::of(&workspace.metadata.packages);
     let (tally, status) = run_verus(
@@ -1316,7 +1369,7 @@ mod tests {
         memory: Option<&Memory>,
         cores: usize,
     ) -> Result<(Option<usize>, String)> {
-        let plan = plan_for(&[Shape::of(commands)], 1, set, memory, cores)?;
+        let plan = plan_for(&[Shape::of(commands)], &[], 1, set, memory, cores)?;
         assert_eq!(plan.jobs, 1);
         Ok((plan.threads, plan.why))
     }
@@ -1768,33 +1821,40 @@ mod tests {
     #[test]
     fn the_jobs_and_threads_fit_the_crates_and_the_memory() -> Result<()> {
         let plenty = gb(64.0);
-        let many = plan_for(&[Shape::Other; 7], 7, None, Some(&plenty), 12)?;
+        let many = plan_for(&[Shape::Other; 7], &[], 7, None, Some(&plenty), 12)?;
         assert_eq!((many.jobs, many.threads), (7, Some(2)), "{}", many.why);
         assert!(
             many.line()
                 .contains("with 2 threads in each of 7 crates at once")
         );
-        let one = plan_for(&[Shape::Context(150)], 1, None, Some(&plenty), 12)?;
+        let one = plan_for(&[Shape::Context(150)], &[], 1, None, Some(&plenty), 12)?;
         assert_eq!((one.jobs, one.threads), (1, Some(11)), "{}", one.why);
         // As many at once as the crates' dependencies allow, and no more.
-        let chained = plan_for(&[Shape::Other; 7], 1, None, Some(&plenty), 12)?;
+        let chained = plan_for(&[Shape::Other; 7], &[], 1, None, Some(&plenty), 12)?;
         assert_eq!((chained.jobs, chained.threads), (1, Some(11)));
         // Under 10 GB four contexts of 150 commands cannot be proved at once: one, with the
         // threads one alone is given.
         let tight = gb(10.0);
-        let large = plan_for(&[Shape::Context(150); 4], 4, None, Some(&tight), 12)?;
+        let large = plan_for(&[Shape::Context(150); 4], &[], 4, None, Some(&tight), 12)?;
         assert_eq!((large.jobs, large.threads), (1, Some(4)), "{}", large.why);
         // Four of 80: as many as fit, each with the most threads that fit beside the others.
-        let middle = plan_for(&[Shape::Context(80); 4], 4, None, Some(&tight), 12)?;
+        let middle = plan_for(&[Shape::Context(80); 4], &[], 4, None, Some(&tight), 12)?;
         let (jobs, threads) = (middle.jobs, middle.threads.unwrap_or(0));
-        assert!(jobs > 1 && needed_together(&[Shape::Context(80); 4], jobs, threads) <= 9.5);
-        assert!(needed_together(&[Shape::Context(80); 4], jobs + 1, 1) > 9.5);
+        assert!(jobs > 1 && needed_together(&[Shape::Context(80); 4], &[], jobs, threads) <= 9.5);
+        assert!(needed_together(&[Shape::Context(80); 4], &[], jobs + 1, 1) > 9.5);
         // The threads set: the jobs follow the memory.
-        let set = plan_for(&[Shape::Context(80); 4], 4, Some("8"), Some(&tight), 12)?;
+        let set = plan_for(
+            &[Shape::Context(80); 4],
+            &[],
+            4,
+            Some("8"),
+            Some(&tight),
+            12,
+        )?;
         assert_eq!(set.threads, Some(8));
-        assert!(needed_together(&[Shape::Context(80); 4], set.jobs, 8) <= 9.5);
+        assert!(needed_together(&[Shape::Context(80); 4], &[], set.jobs, 8) <= 9.5);
         // Unknown memory: one job, Verus's own threads.
-        let unknown = plan_for(&[Shape::Other; 7], 7, None, None, 12)?;
+        let unknown = plan_for(&[Shape::Other; 7], &[], 7, None, None, 12)?;
         assert_eq!((unknown.jobs, unknown.threads), (1, None));
         assert_eq!(
             memory_needed(Shape::Other, 1),

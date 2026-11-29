@@ -232,7 +232,7 @@ impl Model for HireModel {
 /// What each context's port holds, as text, by key in order.
 fn whole_parts(whole: &WholeOf<HireModel>) -> Vec<String> {
     let (bookings, courses, racks, members) =
-        hire::hire_ports_apart(<InMemory as trustbelt_domain::work::Whole>::copied(whole));
+        hire::hire_ports_apart(<InMemory as trustbelt_domain::work::Held>::copied(whole));
     let mut seen = Vec::new();
     let mut keys = bookings.bookings.keys();
     keys.sort_by_key(|id| id.0);

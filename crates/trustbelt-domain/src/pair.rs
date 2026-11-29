@@ -18,8 +18,8 @@ use crate::both::{then_left, then_right, thens_left, thens_right};
 use crate::context::{BoundedContext, Routed};
 use crate::policy::Then;
 use crate::work::{
-    ActorOf, Completes, DomainEventOf, ExternalOf, InternalOf, Joinable, Over, RequestOf, Whole,
-    Working,
+    ActorOf, Completes, DomainEventOf, ExternalOf, Held, InternalOf, Joinable, Over, RequestOf,
+    Whole, Working,
 };
 use vstd::prelude::*;
 
@@ -506,9 +506,21 @@ impl<WA, WB, K> Over for BothWorking<WA, WB, K> where
     }
 }
 
+/// A pair is a whole a store drives, its sides held in memory, whether or not either is `Whole`
+/// alone: a fact a tie states of one is checked in the pair.
 impl<WA, WB, K> Whole for BothWorking<WA, WB, K> where
-    WA: Joinable + Completes + Whole,
-    WB: Joinable + Completes + Whole,
+    WA: Joinable + Completes + Held,
+    WB: Joinable + Completes + Held,
+    WA::Context: Open,
+    WB::Context: Open,
+    K: Knit<WA, WB>,
+ {
+
+}
+
+impl<WA, WB, K> Held for BothWorking<WA, WB, K> where
+    WA: Joinable + Completes + Held,
+    WB: Joinable + Completes + Held,
     WA::Context: Open,
     WB::Context: Open,
     K: Knit<WA, WB>,

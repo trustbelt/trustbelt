@@ -1102,7 +1102,7 @@ fn entered_in_one_step(
         }
     };
     let taken = crate::told::assert(
-        at,
+        entry.name.span(),
         &format!(
             "the entry `{command_name}` is rejected in a context where its condition after `where` \
              admits it: a tie issues it at once, so where it is admitted its step is carried out. \
@@ -1114,7 +1114,7 @@ fn entered_in_one_step(
     let kept = context.invariants.iter().map(|invariant| {
         let function = &invariant.name;
         crate::told::assert(
-            at,
+            entry.name.span(),
             &format!(
                 "the invariant `{function}` is not kept by the entry `{command_name}` without a \
                  proof: the block proves the entry's one step with what Verus finds alone, and \
@@ -1183,10 +1183,14 @@ fn module_of(at: Span) -> Vec<Ident> {
         return Vec::new();
     };
     let source = std::path::Path::new(&root).join("src");
+    // rustc names a file from the directory it runs in, the workspace's, or from the crate's.
     let file = if file.is_absolute() {
         file
     } else {
-        std::path::Path::new(&root).join(file)
+        match std::env::current_dir() {
+            Ok(dir) if dir.join(&file).exists() => dir.join(file),
+            _ => std::path::Path::new(&root).join(file),
+        }
     };
     let Ok(within) = file.strip_prefix(&source) else {
         return Vec::new();
@@ -1207,6 +1211,85 @@ fn module_of(at: Span) -> Vec<Ident> {
         .collect()
 }
 
+/// The module of the names a tie and a `joins` read of a context joined, beside the context:
+/// `members_names` of `Members`.
+pub(crate) fn names_of(context: &Ident) -> Ident {
+    Ident::new(
+        &format!("{}_names", crate::bounded_context::snake(context)),
+        Span::call_site(),
+    )
+}
+
+/// The names a tie and a `joins` in another crate read of a context joined, each under the name
+/// it has here: every aggregate of its tables, every command, and the events of each. A context
+/// in parts holds its aggregates and commands in modules a tie cannot name, each where its part
+/// stands; the context names them all, so it gives each out, by a type of its own name.
+pub(crate) fn names_module(context: &BoundedContext) -> TokenStream {
+    let module = names_of(&context.name);
+    let mut names: Vec<Ident> = Vec::new();
+    for table in &context.tables {
+        names.push(table.aggregate.clone());
+        names.push(crate::names::event_of(&table.aggregate));
+    }
+    for routed in &context.commands {
+        names.push(routed.name.clone());
+        names.push(crate::names::event_of(&routed.name));
+    }
+    let names: Vec<Ident> = names
+        .into_iter()
+        .map(|name| Ident::new(&name.to_string(), Span::call_site()))
+        .collect();
+    let docs: Vec<String> = names
+        .iter()
+        .map(|name| format!("`{name}` of `{}`, as a tie reads it.", context.name))
+        .collect();
+    let doc = format!(
+        "The aggregates, the commands and their events of `{}`, under their names: what a tie \
+         and a `joins` in another crate read of it, wherever each is written.",
+        context.name
+    );
+    quote! {
+        #[doc = #doc]
+        #[doc(hidden)]
+        pub mod #module {
+            #(
+                #[doc = #docs]
+                pub type #names = super::#names;
+            )*
+        }
+    }
+}
+
+/// The text a carrier hands on, with `crate` written `self`: a path in `parts` names the module of
+/// a part from the crate that declares the context, and the tie reads only its last segment, while
+/// `crate` in the body of an exported macro would name the crate it is called from.
+fn without_crate(text: TokenStream) -> TokenStream {
+    swapped(text, "crate", "self")
+}
+
+/// The text a carrier handed on, read again as its author wrote it: `self` written back `crate`.
+/// No block's text holds `self` of its own, which every block refuses.
+pub(crate) fn with_crate(text: TokenStream) -> TokenStream {
+    swapped(text, "self", "crate")
+}
+
+fn swapped(text: TokenStream, from: &str, to: &str) -> TokenStream {
+    text.into_iter()
+        .map(|tree| match tree {
+            proc_macro2::TokenTree::Group(group) => {
+                let mut inner =
+                    proc_macro2::Group::new(group.delimiter(), swapped(group.stream(), from, to));
+                inner.set_span(group.span());
+                proc_macro2::TokenTree::Group(inner)
+            }
+            proc_macro2::TokenTree::Ident(word) if word == from => {
+                proc_macro2::TokenTree::Ident(Ident::new(to, word.span()))
+            }
+            other => other,
+        })
+        .collect()
+}
+
 /// The macro that carries the text of a context's block to a tie and a `joins` in another crate:
 /// of the context's name, exported from the crate's root, it adds the block's text, after the path
 /// of the module it stands in from the crate's root, to the blocks gathered so far, and hands them
@@ -1214,6 +1297,7 @@ fn module_of(at: Span) -> Vec<Ident> {
 /// brings it, as it lives in the namespace of macros.
 pub(crate) fn carrier(name: &Ident, text: &TokenStream) -> TokenStream {
     let module = module_of(name.span());
+    let text = &without_crate(text.clone());
     let path = if module.is_empty() {
         quote! { $crate }
     } else {

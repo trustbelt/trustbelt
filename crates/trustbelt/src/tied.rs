@@ -11,11 +11,92 @@ use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 use crate::rules::Finding;
 
-/// What the rule reads of one block: where it stands, and what its head says.
+/// What the rule reads of one block: the crate and the file it stands in, its line, and what its
+/// head says.
 struct Read {
+    krate: String,
     path: PathBuf,
     line: usize,
     what: What,
+    /// The names the file imports from other crates, each with the crate: where a `joins` takes
+    /// each tie it names from.
+    imports: Vec<(String, String)>,
+}
+
+/// A `bounded_context!` of a domain crate, as the rule reads it: the crate, the file, its line,
+/// its tokens, and what the file imports from other crates.
+pub struct Block {
+    pub krate: String,
+    pub path: PathBuf,
+    pub line: usize,
+    pub tokens: TokenStream,
+    pub imports: Vec<(String, String)>,
+    /// Whether it is a `scenario!`, which the rule reads only for where it stands.
+    pub scenario: bool,
+}
+
+/// The names a file imports from another crate, each with that crate: `use bookings_tie::BookingsTie;`
+/// gives `("bookings_tie", "BookingsTie")`.
+pub fn imports(text: &str) -> Vec<(String, String)> {
+    let Ok(file) = verus_syn::parse_file(text) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in &file.items {
+        let verus_syn::Item::Use(used) = item else {
+            continue;
+        };
+        let mut found = Vec::new();
+        crate::rules::imports_of(&used.tree, &mut Vec::new(), false, &mut found);
+        for import in found {
+            if let (Some(first), Some(name)) = (import.path.first(), import.name)
+                && first != "crate"
+                && first != "self"
+                && first != "super"
+            {
+                out.push((first.clone(), name));
+            }
+        }
+    }
+    out
+}
+
+/// The blocks of a file of a crate, as the rule reads them.
+pub fn blocks_in(krate: &str, path: &Path, text: &str) -> Vec<Block> {
+    let imported = imports(text);
+    let mut out: Vec<Block> = blocks_of(path, text)
+        .into_iter()
+        .map(|(path, line, tokens)| Block {
+            krate: krate.replace('-', "_"),
+            path,
+            line,
+            tokens,
+            imports: imported.clone(),
+            scenario: false,
+        })
+        .collect();
+    if let Ok(file) = verus_syn::parse_file(text) {
+        for item in &file.items {
+            if let verus_syn::Item::Macro(call) = item
+                && call
+                    .mac
+                    .path
+                    .segments
+                    .last()
+                    .is_some_and(|s| s.ident == "scenario")
+            {
+                out.push(Block {
+                    krate: krate.replace('-', "_"),
+                    path: path.to_path_buf(),
+                    line: verus_syn::spanned::Spanned::span(item).start().line,
+                    tokens: TokenStream::new(),
+                    imports: Vec::new(),
+                    scenario: true,
+                });
+            }
+        }
+    }
+    out
 }
 
 enum What {
@@ -38,6 +119,8 @@ enum What {
         name: String,
         rows: Vec<(String, Option<String>, usize)>,
     },
+    /// A `scenario!`: an example of one context.
+    Scenario,
 }
 
 /// The top-level words of a block: what follows `open`, `entries` and the rows of `commands`.
@@ -58,7 +141,17 @@ fn group_after(trees: &[TokenTree], key: &str) -> Option<TokenStream> {
 }
 
 /// What one `bounded_context!` says, from its head and the words the rule needs.
-fn read(path: &Path, line: usize, tokens: &TokenStream) -> Option<Read> {
+fn read(block: &Block) -> Option<Read> {
+    let (path, line, tokens) = (&block.path, block.line, &block.tokens);
+    if block.scenario {
+        return Some(Read {
+            krate: block.krate.clone(),
+            path: path.to_path_buf(),
+            line,
+            what: What::Scenario,
+            imports: Vec::new(),
+        });
+    }
     let what = match crate::blocks::head_of(tokens) {
         crate::blocks::Head::Declaring { name, .. } => {
             let trees = words(tokens);
@@ -144,9 +237,11 @@ fn read(path: &Path, line: usize, tokens: &TokenStream) -> Option<Read> {
         | crate::blocks::Head::Unread => return None,
     };
     Some(Read {
+        krate: block.krate.clone(),
         path: path.to_path_buf(),
         line,
         what,
+        imports: block.imports.clone(),
     })
 }
 
@@ -168,11 +263,8 @@ fn collect_now(tokens: &TokenStream, out: &mut Vec<String>) {
 
 /// The findings of `tied` over the blocks of the files given, each `(path, line, tokens)` of a
 /// `bounded_context!`.
-pub fn tied(blocks: &[(PathBuf, usize, TokenStream)]) -> Vec<Finding> {
-    let read: Vec<Read> = blocks
-        .iter()
-        .filter_map(|(path, line, tokens)| read(path, *line, tokens))
-        .collect();
+pub fn tied(blocks: &[Block]) -> Vec<Finding> {
+    let read: Vec<Read> = blocks.iter().filter_map(read).collect();
     let mut findings = Vec::new();
     let mut found = |path: &Path, line: usize, message: String| {
         findings.push(Finding {
@@ -199,14 +291,37 @@ pub fn tied(blocks: &[(PathBuf, usize, TokenStream)]) -> Vec<Finding> {
             _ => None,
         })
     };
+    // A context has one tie in a workspace, which names every context it is tied to.
+    for (at, tie) in read.iter().enumerate() {
+        let What::Tie { left, .. } = &tie.what else {
+            continue;
+        };
+        let first = read[..at]
+            .iter()
+            .find(|r| matches!(&r.what, What::Tie { left: l, .. } if l == left));
+        if let Some(first) = first {
+            found(
+                &tie.path,
+                tie.line,
+                format!(
+                    "`{left}` has a tie already, in the crate `{}` at {}:{}: a context has one tie \
+                     in a workspace, which names after `to` every context it is tied to. Add the \
+                     contexts this one names to that tie, and delete this one",
+                    first.krate.replace('_', "-"),
+                    first.path.display(),
+                    first.line
+                ),
+            );
+        }
+    }
     let mut joined: Vec<(String, &Path, usize)> = Vec::new();
     for joins in &read {
         let What::Joins { name, rows } = &joins.what else {
             continue;
         };
         for (at, (row, tie, line)) in rows.iter().enumerate() {
-            if let Some((other, _, _)) = joined.iter().find(|(c, _, _)| c == row) {
-                let _ = other;
+            let last = at + 1 == rows.len();
+            if joined.iter().any(|(c, _, _)| c == row) {
                 found(
                     &joins.path,
                     *line,
@@ -227,13 +342,22 @@ pub fn tied(blocks: &[(PathBuf, usize, TokenStream)]) -> Vec<Finding> {
                          `open: nothing,`"
                     ),
                 ),
-                Some((true, tied)) if tie.is_none() && !tied.is_empty() && at + 1 < rows.len() => {
+                Some((true, tied)) if tie.is_none() && !tied.is_empty() => {
+                    let write = if last {
+                        format!(
+                            "the last context has nothing after it to be tied to; move `{row}` \
+                             before the contexts its tie names, and write `{row} tied by {row}Tie` \
+                             there"
+                        )
+                    } else {
+                        format!("write `tied by {row}Tie`")
+                    };
                     found(
                         &joins.path,
                         *line,
                         format!(
-                            "`{row}` is `untied` in `{name}`, and its command `{}` says a tie \
-                             states its fact (`facts: tied`): write `tied by {row}Tie`",
+                            "`{row}` is not tied in `{name}`, and its command `{}` says a tie \
+                             states its fact (`facts: tied`): {write}",
                             tied[0]
                         ),
                     )
@@ -241,17 +365,27 @@ pub fn tied(blocks: &[(PathBuf, usize, TokenStream)]) -> Vec<Finding> {
                 Some(_) | None => {}
             }
             match (tie, tie_of(row)) {
-                (None, Some((found_tie, _))) if at + 1 < rows.len() => found(
-                    &joins.path,
-                    *line,
-                    format!(
-                        "`{row}` is `untied` in `{name}`, and the tie of `{row}` stands at {}:{}: \
-                         a tie of a context joined is never left out, or what it states would hold \
-                         nowhere; write `{row} tied by {row}Tie`",
-                        found_tie.path.display(),
-                        found_tie.line
-                    ),
-                ),
+                (None, Some((found_tie, _))) => {
+                    let write = if last {
+                        format!(
+                            "`{row}` stands last, with nothing after it to be tied to: move it \
+                             before the contexts its tie names, and write `{row} tied by {row}Tie`"
+                        )
+                    } else {
+                        format!("write `{row} tied by {row}Tie`")
+                    };
+                    found(
+                        &joins.path,
+                        *line,
+                        format!(
+                            "`{row}` is not tied in `{name}`, and the tie of `{row}` stands at \
+                             {}:{}: a tie of a context joined is never left out, or what it states \
+                             would hold nowhere; {write}",
+                            found_tie.path.display(),
+                            found_tie.line
+                        ),
+                    )
+                }
                 (Some(tie), _) if *tie != format!("{row}Tie") => found(
                     &joins.path,
                     *line,
@@ -260,7 +394,29 @@ pub fn tied(blocks: &[(PathBuf, usize, TokenStream)]) -> Vec<Finding> {
                          written `tie of {row} to ..;`"
                     ),
                 ),
-                (Some(_), Some((_, to))) => {
+                (Some(tie), Some((found_tie, to))) => {
+                    // The row is held to the tie of its context by the crate it takes it from.
+                    let taken = joins
+                        .imports
+                        .iter()
+                        .find(|(_, imported)| imported == tie)
+                        .map(|(krate, _)| krate.clone());
+                    if let Some(taken) = taken.filter(|k| *k != found_tie.krate) {
+                        found(
+                            &joins.path,
+                            *line,
+                            format!(
+                                "`{name}` takes `{tie}` from the crate `{}`, and the tie of `{row}` \
+                                 is the one of the crate `{}` at {}:{}: import it from there, `use \
+                                 {}::{tie};`",
+                                taken.replace('_', "-"),
+                                found_tie.krate.replace('_', "-"),
+                                found_tie.path.display(),
+                                found_tie.line,
+                                found_tie.krate
+                            ),
+                        );
+                    }
                     for (after, _) in to {
                         let stands_after = rows[at + 1..].iter().any(|(c, _, _)| c == after);
                         if !stands_after {
@@ -277,8 +433,28 @@ pub fn tied(blocks: &[(PathBuf, usize, TokenStream)]) -> Vec<Finding> {
                         }
                     }
                 }
-                (Some(_), None) | (None, _) => {}
+                (Some(_), None) | (None, None) => {}
             }
+        }
+    }
+    // A scenario is of one context: a crate that joins several holds none.
+    for scenario in read.iter().filter(|r| matches!(r.what, What::Scenario)) {
+        let joined = read.iter().find_map(|r| match &r.what {
+            What::Joins { name, .. } if r.krate == scenario.krate => Some(name),
+            _ => None,
+        });
+        if let Some(name) = joined {
+            found(
+                &scenario.path,
+                scenario.line,
+                format!(
+                    "a `scenario!` is an example of one bounded context, and this crate joins \
+                     several into `{name}`: of the whole, write a theorem by hand, a `proof fn` \
+                     in this crate about `{name}`, and name it in `theorems` of the `joins` \
+                     (`trustbelt docs blocks tie theorems`); an example of one context stands in \
+                     that context's crate"
+                ),
+            );
         }
     }
     // Every entry a context opens is issued by a tie.

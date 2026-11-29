@@ -565,22 +565,31 @@ fn of_open(
     tables: &[crate::bounded_context::Table],
     open: Option<&crate::open::Opened>,
 ) -> Vec<Taken> {
-    let Some(crate::open::Opened::Opens(opens)) = open else {
-        return Vec::new();
-    };
     let from = || Some(format!("the context `{context}`"));
-    let mut out: Vec<Taken> = opens
-        .tables
-        .iter()
-        .filter(|table| tables.iter().any(|t| t.name == **table && t.key.is_some()))
-        .map(|table| {
-            made(
-                crate::open::read_question(table),
-                format!("the question a tie asks of `{table}` of `{context}`"),
-                from(),
-                OPEN_EXAMPLE,
-            )
-        })
+    let names = made(
+        crate::open::names_of(context),
+        format!("the names a tie and a `joins` read of `{context}`"),
+        from(),
+        OPEN_EXAMPLE,
+    );
+    let Some(crate::open::Opened::Opens(opens)) = open else {
+        return open.map(|_| names).into_iter().collect();
+    };
+    let mut out: Vec<Taken> = std::iter::once(names)
+        .chain(
+            opens
+                .tables
+                .iter()
+                .filter(|table| tables.iter().any(|t| t.name == **table && t.key.is_some()))
+                .map(|table| {
+                    made(
+                        crate::open::read_question(table),
+                        format!("the question a tie asks of `{table}` of `{context}`"),
+                        from(),
+                        OPEN_EXAMPLE,
+                    )
+                }),
+        )
         .collect();
     for asked in &opens.questions {
         out.push(made(
@@ -705,6 +714,24 @@ fn of_joins(joins: &crate::joins::Joins) -> Vec<Taken> {
         out.push(made(
             joined(name.span(), &[name, &suffix]),
             format!("{what}, of `{name}`"),
+            from(),
+            JOINS_EXAMPLE,
+        ));
+    }
+    for module in [
+        "external",
+        "domainevent",
+        "request",
+        "rejection",
+        "actor",
+        "awaited",
+        "every_history",
+        "every_command",
+        "every_kind",
+    ] {
+        out.push(made(
+            crate::apart::named(name, module),
+            format!("a module of what the block writes of `{name}`"),
             from(),
             JOINS_EXAMPLE,
         ));

@@ -30,7 +30,7 @@
 //! };
 //! use trustbelt_domain::context::Routed;
 //! use trustbelt_domain::text::Text;
-//! use trustbelt_domain::work::{Over, Whole, Working, carry};
+//! use trustbelt_domain::work::{Held, Over, Working, carry};
 //!
 //! // Your port: the shop's `ShopPort`, a body for each named method over your database. Here the
 //! // port that holds the shop in memory stands in for it.

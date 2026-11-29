@@ -153,9 +153,14 @@ fn block_name(item: &verus_syn::ItemMacro) -> Option<String> {
 
 /// What a block becomes, parsed, with a refusal it writes beside it (`blocks::written`); `None`
 /// when it does not expand or parse.
+/// The macro a context joined writes of its name, which carries its text to the crates that tie
+/// or join it, is left out: its tokens are text it hands on, not names this crate uses.
 fn expanded(name: &str, tokens: proc_macro2::TokenStream) -> Option<File> {
     let expanded = crate::blocks::written(name, tokens).ok()?;
-    verus_syn::parse2::<File>(expanded).ok()
+    let mut file = verus_syn::parse2::<File>(expanded).ok()?;
+    file.items
+        .retain(|item| !matches!(item, Item::Macro(call) if call.mac.path.is_ident("macro_rules")));
+    Some(file)
 }
 
 /// Reads a file: `None` when it does not parse, or a block of it does not expand. `gathered` is

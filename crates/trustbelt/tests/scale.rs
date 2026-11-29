@@ -48,8 +48,39 @@
 //! ```sh
 //! TRUSTBELT_SCALE_COPY=<dir> TRUSTBELT_SCALE=150 cargo test -p trustbelt --test scale generate_only -- --exact --ignored
 //! cd <dir> && systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 cargo run -p trustbelt -- verify -p scale-domain
-//! ``` The tests read the repository this crate is developed in, so they are left out
-//! of the published package.
+//! ```
+//!
+//! A fifth, `generate_tied_only`, writes a tied domain in the grammar of several contexts: the
+//! groups above, each with a tally of the notes the group before hands it (`Deliver<g>`, eleven
+//! commands a group), three groups to a bounded context written in parts, each context its own
+//! crate; a hub, `Registry`, a table of owners whose standing every `OpenCase<g>` states as a fact
+//! through its tie (`facts: .. and tied`); a line, the record entered in the last group of one
+//! context handing the first group of the next its note `now`, with an invariant across each pair
+//! of neighbours; each context tied to the next and to the hub, and all joined, the hub last.
+//! `TRUSTBELT_TIED` contexts, 9 for 299 commands, 31 for 1,025:
+//!
+//! ```sh
+//! TRUSTBELT_SCALE_COPY=<dir> TRUSTBELT_TIED=31 cargo test -p trustbelt --test scale generate_tied_only -- --exact --ignored
+//! cd <dir> && rm -rf target/trustbelt/proved && systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 trustbelt verify -p tied-values -p hub -p part-01 .. -p whole
+//! ```
+//!
+//! Measured so on 29 November, on 12 cores, the tool built in the dev profile, from no record
+//! (the frame proved too) with the build kept, and the memory the scope's anonymous memory at
+//! its peak (its `memory.peak`, which counts the files cached, stood at the limit):
+//!
+//! | commands | contexts | crates | wall | memory | jobs × threads | verified |
+//! |---|---|---|---|---|---|---|
+//! | 299 | 9 and the hub | 22 | 115 to 132 s | 8.4 GB | 5 × 3 | 1,370 and 1,411 a context, 68 to 71 a tie, 24 the whole |
+//! | 1,025 | 31 and the hub | 66 | 465 s | 8.5 GB | 5 × 3 | the same; the whole 24 |
+//!
+//! Of the 465 s the rules take 33, the contexts and ties 310, and the joined crate 112, alone
+//! at the end: 63 s of Verus reading every context it joins, on one thread, and some 30 s for each
+//! of the three theorems of the whole, side by side; it takes 12 s at 299 commands. In the domain
+//! of 299 commands a line changed in one context proves that context, its two ties and the whole
+//! again in 49 s; with nothing changed `verify` takes 11 s, its rules.
+//!
+//! The tests read the repository this crate is developed in, so they are left out of the
+//! published package.
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -1788,3 +1819,895 @@ scenario! {
     }
 }
 "#;
+
+// ---------------------------------------------------------------------------------------------
+// A tied domain: the groups above, three to a bounded context, each context its own crate written
+// in parts, tied to the next and to a hub, and all joined.
+
+/// Where the crates of the tied domain stand in the copy.
+const TIED: &str = "scale/tied";
+
+/// The groups of one context of the tied domain.
+const TIED_GROUPS: usize = 3;
+
+/// The repository copied into `to`, its workspace not yet holding the tied crates, which
+/// `generate_tied` adds.
+fn tied_copy() -> Result<Copy> {
+    if let Some(dir) = std::env::var_os("TRUSTBELT_SCALE_COPY") {
+        let dir = PathBuf::from(dir);
+        if !dir.join("Cargo.toml").exists() {
+            std::fs::create_dir_all(&dir)?;
+            copy_repository(&dir)?;
+        }
+        return Ok(Copy::Kept(dir));
+    }
+    let to = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    copy_repository(to.path())?;
+    Ok(Copy::Scratch(to))
+}
+
+/// The repository, copied into `to` as it stands.
+fn copy_repository(to: &Path) -> Result<()> {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let skipped = ["target", ".git", ".verus"];
+    let walk = walkdir::WalkDir::new(&from)
+        .into_iter()
+        .filter_entry(|e| !skipped.iter().any(|s| e.file_name() == *s));
+    for entry in walk {
+        let entry = entry?;
+        let target = to.join(entry.path().strip_prefix(&from)?);
+        if entry.file_type().is_dir() {
+            std::fs::create_dir_all(&target)?;
+        } else if entry.file_type().is_file() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// The name of a context of the tied domain, and of its crate: `Part3`, `part-03`.
+fn part_name(k: usize) -> (String, String) {
+    (format!("Part{k}"), format!("part-{k:02}"))
+}
+
+/// The groups of context `k`, counted from one across the domain.
+fn groups_of(k: usize) -> std::ops::RangeInclusive<usize> {
+    let first = (k - 1) * TIED_GROUPS + 1;
+    first..=first + TIED_GROUPS - 1
+}
+
+/// A manifest of a crate of the tied domain that depends on these crates of it.
+fn tied_manifest(name: &str, about: &str, depends: &[String]) -> String {
+    let mut deps = String::new();
+    for depend in depends {
+        deps.push_str(&format!("{depend} = {{ path = \"../{depend}\" }}\n"));
+    }
+    format!(
+        "[package]\nname = \"{name}\"\ndescription = \"{about}\"\nversion.workspace = true\n\
+         edition.workspace = true\npublish.workspace = true\n\n[dependencies]\nvstd.workspace = \
+         true\ntrustbelt-domain.workspace = true\ntrustbelt-macros = {{ path = \
+         \"../../../crates/trustbelt-macros\" }}\n{deps}\n[package.metadata.verus]\nverify = \
+         true\n\n[lints]\nworkspace = true\n"
+    )
+}
+
+/// Replaces `from` by `to` in `text`, which must hold it.
+fn swap(text: &str, from: &str, to: &str) -> Result<String> {
+    if !text.contains(from) {
+        return Err(format!(
+            "the template holds no `{}`",
+            from.lines().next().unwrap_or(from)
+        )
+        .into());
+    }
+    Ok(text.replacen(from, to, 1))
+}
+
+/// The values of the tied domain, which each file imports by name.
+const TIED_VALUES: [&str; 12] = [
+    "Amount",
+    "Attempts",
+    "CaseId",
+    "Decision",
+    "Finding",
+    "Notes",
+    "Notice",
+    "OwnerCases",
+    "OwnerId",
+    "Standing",
+    "StaffId",
+    "Steps",
+];
+
+/// A text with `use tied_values::*;` written as the import of each value it names; none where it
+/// names none. Which of them only what the plain build erases names, `ghost_values` finds.
+fn explicit_values(text: &str) -> String {
+    explicit_values_with(text, "")
+}
+
+/// `explicit_values` of a text whose names stand in `also` too: the parts of a context, whose
+/// text is read in the file of the block that declares it.
+fn explicit_values_with(text: &str, also: &str) -> String {
+    let marker = "use tied_values::*;\n";
+    let Some(at) = text.find(marker) else {
+        return text.to_string();
+    };
+    let rest = format!("{}{}{also}", &text[..at], &text[at + marker.len()..]);
+    let words: std::collections::BTreeSet<&str> = rest
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .collect();
+    let named: Vec<&str> = TIED_VALUES
+        .iter()
+        .copied()
+        .filter(|value| words.contains(value))
+        .collect();
+    let import = match named.as_slice() {
+        [] => String::new(),
+        [one] => format!("use tied_values::{one};\n"),
+        many => format!("use tied_values::{{{}}};\n", many.join(", ")),
+    };
+    let mut out = text[..at].to_string();
+    if import.is_empty() && out.ends_with("#[cfg(verus_only)]\n") {
+        out.truncate(out.len() - "#[cfg(verus_only)]\n".len());
+    }
+    out.push_str(&import);
+    out.push_str(&text[at + marker.len()..]);
+    out
+}
+
+/// Each value a file of the tied domain imports that only what the plain build erases names (an
+/// example, a proof), moved under `#[cfg(verus_only)]`: read from what the plain build of each
+/// crate says is imported and unused, until it says nothing.
+fn ghost_values(dir: &Path, crates: &[String]) -> Result<()> {
+    for _ in 0..crates.len() + 2 {
+        let mut args = vec!["build".to_string(), "--message-format=short".to_string()];
+        for krate in crates {
+            args.push("-p".to_string());
+            args.push(krate.clone());
+        }
+        let output = Command::new(env!("CARGO"))
+            .current_dir(dir)
+            .args(&args)
+            .output()?;
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        let mut moved = false;
+        for line in said.lines() {
+            let Some((place, message)) = line.split_once(": error: unused import") else {
+                continue;
+            };
+            let file = dir.join(place.split(':').next().unwrap_or(place));
+            let names: Vec<String> = message
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_string)
+                .filter(|name| TIED_VALUES.contains(&name.as_str()))
+                .collect();
+            if names.is_empty() {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file)?;
+            // The import of the values the plain build keeps: not under `#[cfg(verus_only)]`.
+            let mut from = 0;
+            let mut found = None;
+            while let Some(at) = text[from..].find("use tied_values::") {
+                let at = from + at;
+                if !text[..at].ends_with("#[cfg(verus_only)]\n") {
+                    found = Some(at);
+                    break;
+                }
+                from = at + 1;
+            }
+            let Some(at) = found else { continue };
+            let Some(end) = text[at..].find(';').map(|e| at + e + 1) else {
+                continue;
+            };
+            let statement = &text[at..end];
+            let kept: Vec<&str> = TIED_VALUES
+                .iter()
+                .copied()
+                .filter(|v| {
+                    statement
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .any(|w| w == *v)
+                        && !names.iter().any(|n| n == v)
+                })
+                .collect();
+            let ghost = names.join(", ");
+            let mut replaced = match kept.as_slice() {
+                [] => String::new(),
+                [one] => format!("use tied_values::{one};\n"),
+                many => format!("use tied_values::{{{}}};\n", many.join(", ")),
+            };
+            replaced.push_str("#[cfg(verus_only)]\n");
+            replaced.push_str(&if names.len() == 1 {
+                format!("use tied_values::{ghost};")
+            } else {
+                format!("use tied_values::{{{ghost}}};")
+            });
+            std::fs::write(&file, format!("{}{replaced}{}", &text[..at], &text[end..]))?;
+            moved = true;
+        }
+        if !moved {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+/// The tied domain of `contexts` contexts written into the copy at `dir`, its crates the members
+/// of its workspace beside the repository's own: the values, the hub, each context, its tie, and
+/// the crate that joins them. Returns the crates, in the order they depend on each other.
+fn generate_tied(dir: &Path, contexts: usize) -> Result<Vec<String>> {
+    let root = dir.join(TIED);
+    if root.exists() {
+        std::fs::remove_dir_all(&root)?;
+    }
+    let write = |path: PathBuf, text: String| -> Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, explicit_values(&text))?;
+        Ok(())
+    };
+    let mut crates = vec!["tied-values".to_string(), "hub".to_string()];
+    // The values, with whether an owner is in good standing and the notes handed over.
+    let values = swap(
+        VALUES,
+        "    /// What a member of staff decides.",
+        "    /// Fact: whether the owner of a case is in good standing with the office.\n    \
+         Standing { Active, NotActive }\n\n    /// How many notes were handed to a group by the \
+         group before.\n    Notes(u64) {\n        const NONE = 0;\n        const MOST = \
+         1000000;\n        /// One note more, or as many as are counted.\n        fn one_more(self) \
+         -> Notes { if self < MOST { self + 1 } else { self } }\n        /// Some note was handed \
+         over.\n        fn handed(self) -> bool { self > NONE }\n    }\n\n    /// What a member of \
+         staff decides.",
+    )?;
+    write(
+        root.join("tied-values/Cargo.toml"),
+        tied_manifest(
+            "tied-values",
+            "The values every context of the tied domain shares",
+            &[],
+        ),
+    )?;
+    write(root.join("tied-values/src/lib.rs"), values)?;
+    write(
+        root.join("hub/Cargo.toml"),
+        tied_manifest(
+            "hub",
+            "The hub of the tied domain: the owners",
+            &["tied-values".to_string()],
+        ),
+    )?;
+    write(root.join("hub/src/lib.rs"), HUB.to_string())?;
+    for k in 1..=contexts {
+        let (context, krate) = part_name(k);
+        crates.push(krate.clone());
+        let groups: Vec<usize> = groups_of(k).collect();
+        let src = root.join(&krate).join("src");
+        let mut lib = format!(
+            "//! Part {k} of a generated tied domain: groups {} to {}, one bounded context written \
+             in parts.\n//! Written by `crates/trustbelt/tests/scale.rs`; never edited by hand.\n\n\
+             pub mod context;\npub use context::{context};\n",
+            groups[0],
+            groups[groups.len() - 1]
+        );
+        let mut tables = String::new();
+        let mut parts = String::new();
+        let mut part_texts = String::new();
+        for &g in &groups {
+            let has_inbox = !(k == 1 && g == groups[0]);
+            let delivers_inside = g != groups[groups.len() - 1];
+            lib.push_str(&format!("pub mod group{g};\n"));
+            tables.push_str(&format!(
+                "        cases{g}:   Case{g} by CaseId,\n        tasks{g}:   Task{g} by CaseId,\n        \
+                 records{g}: Record{g} by CaseId,\n"
+            ));
+            parts.push_str(&format!(
+                "        crate::group{g}::case::cases{g},\n        crate::group{g}::task::tasks{g},\n        \
+                 crate::group{g}::record::records{g},\n"
+            ));
+            if has_inbox {
+                tables.push_str(&format!("        inbox{g}:   Inbox{g},\n"));
+                parts.push_str(&format!("        crate::group{g}::inbox::inbox{g},\n"));
+            }
+            for (name, text) in group_files(g, &context, has_inbox, delivers_inside)? {
+                if let Some(at) = text.find("bounded_context! {") {
+                    let end = text[at..].find("\n}\n").map_or(text.len(), |e| at + e);
+                    part_texts.push_str(&text[at..end]);
+                }
+                write(src.join(format!("group{g}/{name}.rs")), text)?;
+            }
+        }
+        let first = groups[0];
+        let open = if k == 1 {
+            "    open: nothing,\n".to_string()
+        } else {
+            format!(
+                "    open {{\n        tables: inbox{first},\n        questions: none,\n        entries {{\n            \
+                 /// Hands the note of a record of the context before over to group {first}.\n            \
+                 Deliver{first} where true;\n        }}\n        stage: none,\n        stands: nothing,\n    }}\n"
+            )
+        };
+        let context_file = format!(
+            "//! The office of part {k}: its tables, its actors, and what it opens to the context \
+             tied to it. Its\n//! commands, requests, what its states wait for, its policies and \
+             its invariants are written in\n//! parts, one beside each aggregate.\n\nuse \
+             tied_values::*;\nuse trustbelt_macros::bounded_context;\n\nbounded_context! {{\n    \
+             /// The office of part {k}: in each of its groups, every case, task and record, by the \
+             number\n    /// of the case, and the notes handed to it.\n    {context} {{\n{tables}    \
+             }}\n\n    parts:\n{parts}\n    actors {{\n        /// A signed-in owner of cases: the \
+             person they are signed in as.\n        Owner(OwnerId),\n        /// A signed-in member \
+             of staff: the member they are signed in as.\n        Staff(StaffId),\n        /// The \
+             office's own system, which records what a check found.\n        System,\n    }}\n\n{open}}}\n"
+        );
+        std::fs::create_dir_all(&src)?;
+        std::fs::write(
+            src.join("context.rs"),
+            explicit_values_with(&context_file, &part_texts),
+        )?;
+        write(src.join("lib.rs"), lib)?;
+        write(
+            root.join(&krate).join("Cargo.toml"),
+            tied_manifest(
+                &krate,
+                &format!("Part {k} of the tied domain"),
+                &["tied-values".to_string()],
+            ),
+        )?;
+    }
+    // Each tie: of each context to the next and to the hub, or to the hub alone for the last.
+    for k in 1..=contexts {
+        let (context, krate) = part_name(k);
+        let tie_crate = format!("tie-{k:02}");
+        crates.push(tie_crate.clone());
+        let groups: Vec<usize> = groups_of(k).collect();
+        let last = groups[groups.len() - 1];
+        let snake = krate.replace('-', "_");
+        let mut facts = String::new();
+        for &g in &groups {
+            facts.push_str(&format!(
+                "        /// Whether the owner opening a case of group {g} is in good standing, as \
+                 the command says:\n        /// the fact reads the owner by their key.\n        \
+                 OpenCase{g}(id): (command.standing == Standing::Active) == match \
+                 owners.get(command.owner) {{\n            Some(Active) => true,\n            \
+                 Some(NotRegistered) | Some(Suspended) | None => false,\n        }};\n"
+            ));
+        }
+        let mut depends = vec!["tied-values".to_string(), "hub".to_string(), krate.clone()];
+        let mut uses = vec![
+            "use hub::Registry;".to_string(),
+            format!("use {snake}::{context};"),
+            "use tied_values::*;".to_string(),
+            "use trustbelt_macros::bounded_context;".to_string(),
+        ];
+        let (to, policies, invariants) = if k < contexts {
+            let (next, next_crate) = part_name(k + 1);
+            let next_first = groups_of(k + 1).next().unwrap_or(1);
+            depends.push(next_crate.clone());
+            uses.push(format!("use {}::{next};", next_crate.replace('-', "_")));
+            uses.push(format!(
+                "#[cfg(verus_only)]\nuse {snake}::group{last}::record::{{EnteredRecord{last}, Record{last}}};"
+            ));
+            (
+                format!("{next}, Registry"),
+                format!(
+                    "    policies {{\n        Record{last}(id) {{\n            \
+                     EnterRecord{last}::Entered {{ owner }} => now Deliver{next_first} {{ case: id, \
+                     owner }};\n        }}\n    }}\n"
+                ),
+                format!(
+                    "    invariants {{\n        /// Every record entered in the last group of part \
+                     {k} has its note handed to part {}.\n        \
+                     records{last}_are_handed_on: forall |id: CaseId| #![trigger \
+                     records{last}.has(id)]\n            records{last}.has(id) ==> \
+                     inbox{next_first}.notes.handed()\n            // A record whose note was \
+                     never handed on.\n            refuses {{\n                records{last}: {{ \
+                     CaseId(1) => Record{last}::Entered {{ owner: OwnerId(1), amount: Amount(500) \
+                     }} }},\n                rest: empty,\n            }},\n    }}\n",
+                    k + 1
+                ),
+            )
+        } else {
+            (
+                "Registry".to_string(),
+                "    policies: none,\n".to_string(),
+                "    invariants: none,\n".to_string(),
+            )
+        };
+        uses.sort();
+        let lib = format!(
+            "//! The tie of part {k}: the standing of the owner of each case it opens, which the \
+             hub holds,\n//! and the note of each record of its last group, handed to the part \
+             after it.\n\n{}\n\nbounded_context! {{\n    /// What ties part {k} to the contexts \
+             after it.\n    tie of {context} to {to};\n\n    facts {{\n{facts}    }}\n\n{policies}\n\
+             {invariants}\n    proofs: none,\n}}\n",
+            uses.join("\n")
+        );
+        write(root.join(&tie_crate).join("src/lib.rs"), lib)?;
+        write(
+            root.join(&tie_crate).join("Cargo.toml"),
+            tied_manifest(
+                &tie_crate,
+                &format!("The tie of part {k} of the tied domain"),
+                &depends,
+            ),
+        )?;
+    }
+    // The whole: each context tied by its tie, the hub last.
+    let mut rows = String::new();
+    let mut uses = vec![
+        "use hub::Registry;".to_string(),
+        "use trustbelt_macros::bounded_context;".to_string(),
+    ];
+    let mut depends = vec!["hub".to_string()];
+    for k in 1..=contexts {
+        let (context, krate) = part_name(k);
+        rows.push_str(&format!("        {context} tied by {context}Tie,\n"));
+        uses.push(format!("use {}::{context};", krate.replace('-', "_")));
+        uses.push(format!("use tie_{k:02}::{context}Tie;"));
+        depends.push(krate);
+        depends.push(format!("tie-{k:02}"));
+    }
+    uses.sort();
+    let whole = format!(
+        "//! The tied domain as one bounded context: {contexts} contexts of {} commands each and \
+         the hub,\n//! joined in order, each tied to the next and to the hub.\n\n{}\n\n\
+         bounded_context! {{\n    /// The office: every part, and the registry of owners, as \
+         one bounded context.\n    Office joins {{\n{rows}        Registry,\n    }}\n    \
+         theorems: none,\n}}\n",
+        TIED_GROUPS * 11,
+        uses.join("\n")
+    );
+    write(root.join("whole/src/lib.rs"), whole)?;
+    write(
+        root.join("whole/Cargo.toml"),
+        tied_manifest("whole", "The tied domain as one bounded context", &depends),
+    )?;
+    crates.push("whole".to_string());
+    // The workspace holds them, beside the repository's own crates.
+    let manifest = dir.join("Cargo.toml");
+    let text = std::fs::read_to_string(&manifest)?;
+    let kept: String = text
+        .lines()
+        .map(|line| {
+            if line.starts_with("members = [") {
+                let mut members: Vec<String> = line
+                    .trim_start_matches("members = [")
+                    .trim_end_matches(']')
+                    .split(", ")
+                    .map(str::to_string)
+                    .filter(|m| !m.starts_with(&format!("\"{TIED}/")))
+                    .collect();
+                members.extend(crates.iter().map(|c| format!("\"{TIED}/{c}\"")));
+                format!("members = [{}]", members.join(", "))
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&manifest, format!("{kept}\n"))?;
+    Ok(crates)
+}
+
+/// The files of group `g` of a context of the tied domain: the scale generator's, with the
+/// standing of the owner a fact the tie states, a tally of the notes handed to it where some group
+/// before hands it one, and, where the next group stands in the same context, the record entered
+/// handing that group its note at once.
+fn group_files(
+    g: usize,
+    context: &str,
+    has_inbox: bool,
+    delivers_inside: bool,
+) -> Result<Vec<(&'static str, String)>> {
+    let next = g + 1;
+    let mut case = CASE.to_string();
+    case = swap(
+        &case,
+        "owner_cases: OwnerCases from facts }",
+        "owner_cases: OwnerCases from facts, standing: Standing from facts }",
+    )?;
+    case = swap(
+        &case,
+        "        /// An owner has one case checked at a time.\n        OwnerHasOne,\n",
+        "        /// An owner has one case checked at a time.\n        OwnerHasOne,\n        /// Only an owner in good standing opens a case.\n        OwnerNotActive,\n",
+    )?;
+    case = swap(
+        &case,
+        "            else if command.owner_cases == OwnerCases::HasOne { reject OwnerHasOne }\n",
+        "            else if command.owner_cases == OwnerCases::HasOne { reject OwnerHasOne }\n            else if command.standing == Standing::NotActive { reject OwnerNotActive }\n",
+    )?;
+    case = case.replace(
+        "owner_cases: OwnerCases::HasNone }",
+        "owner_cases: OwnerCases::HasNone, standing: Standing::Active }",
+    );
+    case = case.replace(
+        "owner_cases: OwnerCases::HasOne }",
+        "owner_cases: OwnerCases::HasOne, standing: Standing::Active }",
+    );
+    case = swap(
+        &case,
+        "        reject OwnerHasOne:   given NotOpened, when OpenCase@ { owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasOne, standing: Standing::Active };\n",
+        "        reject OwnerHasOne:   given NotOpened, when OpenCase@ { owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasOne, standing: Standing::Active };\n        reject OwnerNotActive: given NotOpened, when OpenCase@ { owner: OwnerId(1), amount: Amount(500), owner_cases: OwnerCases::HasNone, standing: Standing::NotActive };\n",
+    )?;
+    case = swap(
+        &case,
+        "        /// Whether the owner has a case being checked, as the command says: the fact walks every\n        /// case of the group.\n",
+        "        /// Whether the owner has a case being checked, as the command says: the fact walks every\n        /// case of the group; and whether the owner is in good standing, which the tie states.\n",
+    )?;
+    case = swap(
+        &case,
+        "                NotOpened | Deciding | Approved | Declined | Withdrawn => false,\n            }),\n            shown by",
+        "                NotOpened | Deciding | Approved | Declined | Withdrawn => false,\n            }) and tied,\n            shown by",
+    )?;
+    let mut task = TASK.to_string();
+    let mut record = RECORD.to_string();
+    let mut scenarios = SCENARIOS.replace(
+        "owner_cases: OwnerCases::HasNone }",
+        "owner_cases: OwnerCases::HasNone, standing: Standing::Active }",
+    );
+    if delivers_inside {
+        record = swap(
+            &record,
+            "            EnterRecord@::Entered => nothing;\n",
+            &format!(
+                "            EnterRecord@::Entered {{ owner }} => now Deliver{next} {{ case: id, owner }};\n"
+            ),
+        )?;
+        task = swap(
+            &task,
+            "        lemma_quiet_command::<Office>(finished, Routed::Internal(enter));\n        lemma_one_command_follows::<Office>(office, routed, enter);\n",
+            &format!(
+                "        // The record entered hands its note to the next group at once.\n        \
+                 let delivering = Deliver{next} {{ case: id, owner: task.owner }};\n        \
+                 let deliver = Internal::Deliver{next}(delivering);\n        \
+                 if let Ok(entered) = finished.step(Routed::Internal(enter)) {{\n            \
+                 lemma_handled_alone::<Deliver{next}, DomainEvent>(entered.0.inbox{next}, delivering);\n            \
+                 lemma_quiet_command::<Office>(entered.0, Routed::Internal(deliver));\n        \
+                 }}\n        lemma_one_command_follows::<Office>(finished, Routed::Internal(enter), deliver);\n        \
+                 lemma_one_command_follows::<Office>(office, routed, enter);\n"
+            ),
+        )?;
+        task = swap(
+            &task,
+            "    BoundedContext, Routed, carried, lemma_created_in, lemma_handled_in, lemma_one_command_follows,\n    lemma_quiet_command,\n",
+            "    BoundedContext, Routed, carried, lemma_created_in, lemma_handled_alone, lemma_handled_in,\n    lemma_one_command_follows, lemma_quiet_command,\n",
+        )?;
+        scenarios = swap(
+            &scenarios,
+            "            records@: { CaseId(7) => Record@::Entered { owner: OwnerId(1), amount: Amount(500) } },\n        },\n        events: [\n            Task@(CaseId(7)): FinishTask@::Finished { by: StaffId(2), owner: OwnerId(1), amount: Amount(500) },\n            Record@(CaseId(7)): EnterRecord@::Entered { owner: OwnerId(1), amount: Amount(500) },\n        ],",
+            &format!(
+                "            records@: {{ CaseId(7) => Record@::Entered {{ owner: OwnerId(1), amount: Amount(500) }} }},\n            \
+                 inbox{next}: Inbox{next} {{ notes: Notes(1) }},\n        }},\n        events: [\n            \
+                 Task@(CaseId(7)): FinishTask@::Finished {{ by: StaffId(2), owner: OwnerId(1), amount: Amount(500) }},\n            \
+                 Record@(CaseId(7)): EnterRecord@::Entered {{ owner: OwnerId(1), amount: Amount(500) }},\n            \
+                 Inbox{next}: Deliver{next}::Delivered {{ case: CaseId(7), owner: OwnerId(1) }},\n        ],"
+            ),
+        )?;
+    }
+    let values = "use tied_values::*;\n";
+    let with_values = |text: &str| -> String {
+        text.replacen(
+            "use trustbelt_macros::",
+            &format!("{values}use trustbelt_macros::"),
+            1,
+        )
+    };
+    let at = |text: &str| -> String {
+        let hidden =
+            "    hide(<Office as BoundedContext>::step);\n    broadcast use group_context;\n";
+        text.replace("HIDDEN_STEP\n", hidden)
+            .replace("verus_by_hand!", "verus!")
+            .replace('@', &g.to_string())
+            .replace("Office", context)
+    };
+    let mut module = GROUP.to_string();
+    let mut files = vec![
+        ("case", at(&with_values(&case))),
+        ("task", at(&with_values(&task))),
+        ("record", at(&with_values(&record))),
+        // A scenario is proved and erased from the plain build, and the values with it.
+        (
+            "scenarios",
+            at(&scenarios.replacen(
+                "use trustbelt_macros::",
+                "#[cfg(verus_only)]\nuse tied_values::*;\nuse trustbelt_macros::",
+                1,
+            )),
+        ),
+    ];
+    if has_inbox {
+        module = swap(
+            &module,
+            "pub mod case;\n",
+            "pub mod case;\npub mod inbox;\n",
+        )?;
+        files.push(("inbox", at(&with_values(INBOX))));
+    }
+    files.push(("mod", at(&module)));
+    Ok(files)
+}
+
+/// The tally of the notes a group is handed by the group before it, its one command, and its
+/// part of the context.
+const INBOX: &str = r#"//! The notes group @ is handed by the group before it: a tally, one more for each record entered
+//! there.
+
+use trustbelt_macros::{aggregate, bounded_context, command};
+
+aggregate! {
+    /// The notes handed to group @, as one tally.
+    Inbox@ of one state { notes: Notes }
+        invariant notes <= Notes::MOST
+        // More notes than are counted.
+        refuses { notes: Notes(2000000) },
+    handles: Deliver@,
+    initial: Inbox@ { notes: Notes::NONE },
+    terminal: none,
+    may become {
+        // No note handed over is taken back.
+        Inbox@(before) => itself(after): before.notes <= after.notes,
+    }
+}
+
+command! {
+    /// Hands group @ the note of a record entered in the group before: of which case, and for
+    /// which owner. Only the policy of a record entered issues it, in the same unit of work, so
+    /// it carries no fact.
+    Deliver@ { case: CaseId, owner: OwnerId } changes Inbox@;
+
+    events {
+        /// The note is handed over: one more.
+        Delivered { case: CaseId, owner: OwnerId }: Inbox@(before) => Inbox@ { notes: before.notes.one_more() },
+    }
+    errors: none,
+
+    decide {
+        Inbox@ => Delivered { case: command.case, owner: command.owner },
+    }
+
+    examples {
+        Delivered: given Inbox@ { notes: Notes(0) }, when Deliver@ { case: CaseId(7), owner: OwnerId(1) };
+    }
+}
+
+bounded_context! {
+    /// What the office does with the notes handed to group @: the record entered in the group
+    /// before hands each over at once.
+    part inbox@ of Office;
+
+    commands {
+        internal Deliver@ on inbox@;
+    }
+
+    policies {
+        Inbox@ {
+            Deliver@::Delivered => nothing;
+        }
+    }
+}
+"#;
+
+/// The hub of the tied domain: the owners the office knows, whom staff register, suspend and
+/// take back, and what it opens to the contexts tied to it: its table of owners, which every
+/// context's fact reads.
+const HUB: &str = r#"//! The hub of the tied domain: the owners the office knows, whom staff register, suspend and
+//! take back. Every other context states a fact of this table through its tie: an owner in good
+//! standing opens cases.
+
+use tied_values::*;
+use trustbelt_macros::{aggregate, bounded_context, command, scenario};
+
+aggregate! {
+    /// An owner of cases, as the office knows them: registered by staff, who may suspend them and
+    /// take them back.
+    Owner {
+        /// Not registered: the office knows nothing of this owner.
+        NotRegistered,
+        /// Registered and in good standing: may open cases.
+        Active { by: StaffId },
+        /// Suspended by staff: opens no case until taken back.
+        Suspended { by: StaffId },
+    }
+    handles: RegisterOwner, SuspendOwner, ReinstateOwner,
+    initial: NotRegistered,
+    terminal: none,
+    may become {
+        NotRegistered => itself | Active | Suspended,
+        Active => itself | Suspended,
+        Suspended => itself | Active,
+    }
+}
+
+command! {
+    /// A member of staff registers an owner. `by` is who registers them.
+    RegisterOwner { by: StaffId } creates Owner;
+
+    events {
+        /// The owner is registered, in good standing.
+        Registered { by: StaffId }: NotRegistered => Active { by },
+    }
+    errors: none,
+
+    decide {
+        NotRegistered => Registered { by: command.by },
+    }
+
+    examples {
+        Registered: given NotRegistered, when RegisterOwner { by: StaffId(2) };
+    }
+}
+
+command! {
+    /// A member of staff suspends an owner in good standing. `by` is who suspends them.
+    SuspendOwner { by: StaffId } changes Owner;
+
+    events {
+        /// The owner is suspended.
+        Suspended { by: StaffId }: Active => Suspended { by },
+    }
+    errors {
+        /// Only an owner in good standing is suspended.
+        NotInGoodStanding,
+    }
+
+    decide {
+        Active => Suspended { by: command.by },
+        Suspended => reject NotInGoodStanding,
+    }
+
+    examples {
+        Suspended:                given Active { by: StaffId(2) }, when SuspendOwner { by: StaffId(2) };
+        reject NotInGoodStanding: given Suspended { by: StaffId(2) }, when SuspendOwner { by: StaffId(2) };
+    }
+}
+
+command! {
+    /// A member of staff takes a suspended owner back. `by` is who takes them back.
+    ReinstateOwner { by: StaffId } changes Owner;
+
+    events {
+        /// The owner is in good standing again.
+        Reinstated { by: StaffId }: Suspended => Active { by },
+    }
+    errors {
+        /// Only a suspended owner is taken back.
+        NotSuspended,
+    }
+
+    decide {
+        Suspended => Reinstated { by: command.by },
+        Active => reject NotSuspended,
+    }
+
+    examples {
+        Reinstated:          given Suspended { by: StaffId(2) }, when ReinstateOwner { by: StaffId(2) };
+        reject NotSuspended: given Active { by: StaffId(2) }, when ReinstateOwner { by: StaffId(2) };
+    }
+}
+
+bounded_context! {
+    /// The registry: every owner the office knows, by their number.
+    Registry {
+        owners: Owner by OwnerId,
+    }
+
+    actors {
+        /// A signed-in member of staff: the member they are signed in as.
+        Staff(StaffId),
+    }
+
+    commands {
+        external RegisterOwner(id) creates owners, sent by Staff(command.by), facts: none,
+            shown by registering_an_owner;
+        external SuspendOwner(id) on owners, sent by Staff(command.by), facts: none,
+            shown by suspending_an_owner;
+        external ReinstateOwner(id) on owners, sent by Staff(command.by), facts: none,
+            shown by taking_an_owner_back;
+    }
+
+    requests {
+        /// Tell an owner where they stand with the office.
+        TellStanding(OwnerId), answered by nothing;
+    }
+
+    waiting {
+        Owner(id) {
+            Active | Suspended => nothing;
+        }
+    }
+
+    policies {
+        Owner(id) {
+            RegisterOwner::Registered => outside TellStanding(id);
+            SuspendOwner::Suspended => outside TellStanding(id);
+            ReinstateOwner::Reinstated => outside TellStanding(id);
+        }
+    }
+
+    invariants: none,
+
+    open {
+        tables: owners,
+        questions: none,
+        entries: none,
+        stage: after registering_an_owner,
+        stands: match owners.get(OwnerId(1)) {
+            Some(Active) => true,
+            Some(NotRegistered) | Some(Suspended) | None => false,
+        },
+    }
+}
+
+scenario! {
+    /// Staff register owner one, who is told.
+    registering_an_owner {
+        given: initial,
+        when: Staff(StaffId(2)) sends RegisterOwner(OwnerId(1)) { by: StaffId(2) },
+        then: Registry {
+            owners: { OwnerId(1) => Owner::Active { by: StaffId(2) } },
+        },
+        events: [Owner(OwnerId(1)): RegisterOwner::Registered { by: StaffId(2) }],
+        outside: [TellStanding(OwnerId(1))],
+        reply: Done,
+    }
+}
+
+scenario! {
+    /// Staff suspend owner one, who is told.
+    suspending_an_owner {
+        given: after registering_an_owner,
+        when: Staff(StaffId(2)) sends SuspendOwner(OwnerId(1)) { by: StaffId(2) },
+        then: Registry {
+            owners: { OwnerId(1) => Owner::Suspended { by: StaffId(2) } },
+        },
+        events: [Owner(OwnerId(1)): SuspendOwner::Suspended { by: StaffId(2) }],
+        outside: [TellStanding(OwnerId(1))],
+        reply: Done,
+    }
+}
+
+scenario! {
+    /// Staff take owner one back, who is told.
+    taking_an_owner_back {
+        given: after suspending_an_owner,
+        when: Staff(StaffId(2)) sends ReinstateOwner(OwnerId(1)) { by: StaffId(2) },
+        then: Registry {
+            owners: { OwnerId(1) => Owner::Active { by: StaffId(2) } },
+        },
+        events: [Owner(OwnerId(1)): ReinstateOwner::Reinstated { by: StaffId(2) }],
+        outside: [TellStanding(OwnerId(1))],
+        reply: Done,
+    }
+}
+"#;
+
+/// Writes the tied domain of `TRUSTBELT_TIED` contexts (9 for about 300 commands, 31 for about
+/// 1,000) into the copy `TRUSTBELT_SCALE_COPY` names, with its imports and its documents, and
+/// proves nothing: for `trustbelt verify` under a cap of memory, as its header says.
+#[test]
+#[ignore = "writes a generated tied domain into a kept copy of the repository"]
+fn generate_tied_only() -> Result<()> {
+    if std::env::var_os("TRUSTBELT_SCALE_COPY").is_none() {
+        return Err("TRUSTBELT_SCALE_COPY names the copy to write into".into());
+    }
+    let contexts: usize = std::env::var("TRUSTBELT_TIED")?.trim().parse()?;
+    if contexts < 2 {
+        return Err("TRUSTBELT_TIED takes two contexts or more".into());
+    }
+    let copy = tied_copy()?;
+    let dir = copy.path();
+    let crates = generate_tied(dir, contexts)?;
+    passed("trustbelt fmt", trustbelt(dir, &["fmt"])?)?;
+    ghost_values(dir, &crates)?;
+    passed("trustbelt fmt", trustbelt(dir, &["fmt"])?)?;
+    for krate in &crates {
+        passed(
+            "trustbelt document --write",
+            trustbelt(dir, &["document", "-p", krate, "--write"])?,
+        )?;
+    }
+    Ok(())
+}

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use shop_domain::{Order, OrderId, Parcel, ShopInMemory, ShopPort, ShopWorking};
-use trustbelt_domain::work::Whole;
+use trustbelt_domain::work::Held;
 
 use crate::{OnDemand, Rows};
 
@@ -87,7 +87,7 @@ impl Rows for ShopRows {
 
     fn whole(&self) -> ShopInMemory {
         let tables = self.tables.borrow();
-        let mut whole = <ShopWorking<ShopInMemory> as Whole>::initial();
+        let mut whole = <ShopWorking<ShopInMemory> as Held>::initial();
         for (number, order) in &tables.orders {
             whole.put_order(OrderId(*number), *order);
         }

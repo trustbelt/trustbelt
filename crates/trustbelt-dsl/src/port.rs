@@ -91,6 +91,9 @@ pub(crate) struct Ported<'a> {
     pub(crate) named: &'a [Named],
     /// The questions each external command's fact asks, by command.
     pub(crate) questions: &'a [(Ident, Vec<Question>)],
+    /// A command whose fact a tie states, if any: such a context is driven only joined, and is
+    /// no `Whole` alone.
+    pub(crate) tied: Option<&'a Ident>,
 }
 
 impl Ported<'_> {
@@ -633,6 +636,12 @@ impl Ported<'_> {
              question over a whole table by walking every aggregate, each proved against its \
              `ensures`."
         );
+        // A context with a fact a tie states is driven only joined: its working set is held in
+        // memory as a side of the pair, and no store drives it alone.
+        let whole = match self.tied {
+            None => quote! { impl ::trustbelt_domain::work::Whole for #working<#in_memory> {} },
+            Some(_) => quote! {},
+        };
         let held = quote! {
             #[doc = #doc]
             pub struct #in_memory {
@@ -648,7 +657,9 @@ impl Ported<'_> {
                 #(#methods)*
             }
 
-            impl ::trustbelt_domain::work::Whole for #working<#in_memory> {
+            #whole
+
+            impl ::trustbelt_domain::work::Held for #working<#in_memory> {
                 fn initial() -> (#the_port: #in_memory) {
                     #in_memory { #(#initial),* }
                 }

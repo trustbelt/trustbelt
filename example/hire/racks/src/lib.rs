@@ -56,10 +56,7 @@ bounded_context! {
             shown by a_tool_is_stocked;
     }
 
-    requests {
-        /// Tell staff a tool is on a rack.
-        TellStaff(ToolId), answered by nothing;
-    }
+    requests: none,
 
     waiting {
         Tool(id) {
@@ -69,7 +66,7 @@ bounded_context! {
 
     policies {
         Tool(id) {
-            Stock::Stocked => outside TellStaff(id);
+            Stock::Stocked => nothing;
         }
     }
 
@@ -85,7 +82,7 @@ scenario! {
         when:    Staff sends Stock(ToolId(1)) { rate: Rate(5) },
         then:    Racks { tools: { ToolId(1) => Tool::Stocked { rate: Rate(5) } } },
         events:  [Tool(ToolId(1)): Stock::Stocked { rate: Rate(5) }],
-        outside: [TellStaff(ToolId(1))],
+        outside: [],
         reply:   Done,
     }
 }

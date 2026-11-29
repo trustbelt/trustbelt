@@ -16,7 +16,7 @@ use trustbelt_application::memory::Memory;
 use trustbelt_application::store::{CommandId, Decided, Unavailable};
 use trustbelt_conformance::model::Model;
 use trustbelt_conformance::port;
-use trustbelt_domain::work::Whole;
+use trustbelt_domain::work::Held;
 use trustbelt_domain::work::{Over, ReadsFacts};
 
 type Working = LenderWorking<LenderInMemory>;

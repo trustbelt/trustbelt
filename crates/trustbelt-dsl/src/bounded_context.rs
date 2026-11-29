@@ -7854,6 +7854,11 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
         tables: &context.tables,
         named: &port_names,
         questions: &asked,
+        tied: context
+            .commands
+            .iter()
+            .find(|c| c.tied.is_some())
+            .map(|c| &c.name),
     };
     let port_trait = ported.port_trait();
     let working_struct = ported.working_struct();
@@ -7977,6 +7982,23 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
             #senders_alone
         }
     });
+    // Verus takes no enum without variants: a context that asks nothing of the outside has a
+    // request type that holds nothing, which no policy sends, as `Internal` of a context that
+    // routes no internal command.
+    let request_type = if context.requests.is_empty() {
+        quote! {
+            /// What the context asks of the outside: nothing in this context, which declares no
+            /// request. No policy sends it, and no command answers it.
+            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+            pub struct #request;
+        }
+    } else {
+        quote! {
+            /// What the context asks of the outside.
+            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+            pub enum #request { #(#requests),* }
+        }
+    };
     let types = quote! {
             /// Who can act in the context.
             #[derive(Clone, Copy, Debug, PartialEq, Eq, ::vstd::prelude::StructuralEq)]
@@ -7997,9 +8019,7 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
             pub enum #domain_event { #(#happened_variants),* }
 
 
-            /// What the context asks of the outside.
-            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-            pub enum #request { #(#requests),* }
+            #request_type
 
             /// Why a command was not carried out: a refusal of the frame, or the error the
             /// command's own decision gives, with what it carries. Nothing after its first step
@@ -8297,10 +8317,15 @@ fn expand_whole(context: BoundedContext) -> syn::Result<TokenStream> {
         .open
         .as_ref()
         .map(|_| crate::open::carrier(name, &context.text));
+    let names = context
+        .open
+        .as_ref()
+        .map(|_| crate::open::names_module(&context));
     Ok(quote! {
         ::vstd::prelude::verus! {
             #traits
             #apart
+            #names
         }
         #carrier
     })
@@ -8319,7 +8344,7 @@ fn tied_where_joined(context: &BoundedContext) -> syn::Result<()> {
             return Err(syn::Error::new(
                 tied.span(),
                 format!(
-                    "`{}` says that a tie states its fact of another context, and `{name}` is not                      joined with any: a context joined with others writes `open` last, what it                      opens to the contexts tied to it, or `open: nothing,` where it opens nothing",
+                    "`{}` says that a tie states its fact of another context, and `{name}` is not joined with any: a context joined with others writes `open` last, what it opens to the contexts tied to it, or `open: nothing,` where it opens nothing",
                     routed.name
                 ),
             ));
@@ -8335,7 +8360,7 @@ fn tied_where_joined(context: &BoundedContext) -> syn::Result<()> {
                     return Err(syn::Error::new(
                         routed.span(),
                         format!(
-                            "`{routed}` carries a fact a tie states, and a command put off carries                              none: a fact enters only with a command an actor or the outside sends,                              and is checked when it is sent; put off a command of `facts: none`, or                              ask the outside with a request whose answer is `{routed}`"
+                            "`{routed}` carries a fact a tie states, and a command put off carries none: a fact enters only with a command an actor or the outside sends, and is checked when it is sent; put off a command of `facts: none`, or ask the outside with a request whose answer is `{routed}`"
                         ),
                     ));
                 }

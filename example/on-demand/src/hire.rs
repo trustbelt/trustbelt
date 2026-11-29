@@ -38,7 +38,7 @@ use proptest::strategy::{BoxedStrategy, Strategy};
 use trustbelt_application::memory::Memory;
 use trustbelt_application::store::Tries;
 use trustbelt_conformance::model::{Call, Model, Unreachable};
-use trustbelt_domain::work::Whole;
+use trustbelt_domain::work::Held;
 
 use crate::{OnDemand, Rows};
 
@@ -126,7 +126,7 @@ impl HireRows {
     /// Tables that hold nothing.
     pub fn new() -> Self {
         // The course as the domain says it starts, read from the reference's own beginning.
-        let mut start = <HireWorking<HireInMemory> as Whole>::initial();
+        let mut start = <HireWorking<HireInMemory> as Held>::initial();
         let course = start.course();
         let daybook = start.daybook();
         HireRows {
@@ -318,7 +318,7 @@ impl Rows for HireRows {
 
     fn whole(&self) -> HireInMemory {
         let tables = self.tables.borrow();
-        let mut whole = <HireWorking<HireInMemory> as Whole>::initial();
+        let mut whole = <HireWorking<HireInMemory> as Held>::initial();
         for (number, member) in &tables.members {
             whole.put_member(MemberId(*number), *member);
         }

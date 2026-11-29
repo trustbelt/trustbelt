@@ -25,7 +25,7 @@ use crate::context::{BoundedContext, Chained, Routed, Sound};
 use crate::context::{RoutedOf, carried, lemma_reached_is_sound, linked, reached};
 use crate::pair::{Asks, BothWorking, Knit, Reaches, ThenOfWorking};
 use crate::policy::Then;
-use crate::work::{Completes, Joinable, Over, Whole, Working};
+use crate::work::{Completes, Held, Joinable, Over, Whole, Working};
 use vstd::prelude::*;
 
 verus! {
@@ -939,6 +939,10 @@ impl Over for MembersWorking {
 }
 
 impl Whole for MembersWorking {
+
+}
+
+impl Held for MembersWorking {
     fn initial() -> (port: Members) {
         Members { member: Member::Absent }
     }
@@ -1127,6 +1131,10 @@ impl Over for BookingsWorking {
 }
 
 impl Whole for BookingsWorking {
+
+}
+
+impl Held for BookingsWorking {
     fn initial() -> (port: Bookings) {
         Bookings { booking: Booking::NotAsked }
     }

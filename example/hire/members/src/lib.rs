@@ -3,12 +3,9 @@
 //! same unit of work as their own command: `open` says what they may read and issue.
 
 use hire_values::{MemberId, StaffId};
-#[cfg(verus_only)]
-use trustbelt_domain::both::Open;
-#[cfg(verus_only)]
-use trustbelt_domain::context::{
-    BoundedContext, Chained, Routed, Sound, carried, lemma_handled_in, lemma_quiet_command,
-};
+mod rewards;
+
+use crate::rewards::{Certify, CertifyEvent, Reward, RewardEvent};
 use trustbelt_domain::table::Table;
 use trustbelt_macros::{aggregate, bounded_context, command, scenario};
 use vstd::prelude::*;
@@ -52,56 +49,14 @@ command! {
     }
 }
 
-command! {
-    /// Rewards a member for a booking collected: one who joined is rewarded, and one rewarded
-    /// before stays so.
-    Reward changes Member;
-
-    events {
-        /// The member is rewarded.
-        Rewarded: Joined(member) => Rewarded { by: member.by },
-        /// The member was rewarded before, and stays so.
-        Kept: Rewarded(member) => Rewarded { by: member.by },
-    }
-    errors: none,
-
-    decide {
-        Joined => Rewarded,
-        Rewarded => Kept,
-    }
-
-    examples {
-        Rewarded: given Joined { by: StaffId(2) }, when Reward;
-        Kept:     given Rewarded { by: StaffId(2) }, when Reward;
-    }
-}
-
-command! {
-    /// Certifies a member who finished the safety course: one who joined is rewarded for it, and
-    /// one rewarded before stays as they are.
-    Certify changes Member;
-
-    events {
-        /// The member is certified, and rewarded for it.
-        Certified: Joined(member) => Rewarded { by: member.by },
-    }
-    errors: none,
-
-    decide {
-        Joined => Certified,
-        Rewarded => nothing,
-    }
-
-    examples {
-        Certified: given Joined { by: StaffId(2) }, when Certify;
-    }
-}
-
 bounded_context! {
     /// The members of the tool hire, by their number.
     Members {
         members: Member by MemberId,
     }
+
+    // Rewarding and certifying, which the ties issue into the members, are written in a part.
+    parts: crate::rewards::rewards,
 
     actors {
         /// A member of staff, signed in: the number they signed in under.
@@ -111,8 +66,6 @@ bounded_context! {
     commands {
         external Join(id) creates members, sent by Staff(command.by), facts: none,
             shown by a_member_joins;
-        internal Reward(id) on members;
-        internal Certify(id) on members;
     }
 
     requests {
@@ -123,15 +76,6 @@ bounded_context! {
     waiting {
         Member(id) {
             Joined | Rewarded => nothing;
-        }
-    }
-
-    policies {
-        Member(id) {
-            Join::Joined => outside TellMember(id);
-            Reward::Rewarded => nothing;
-            Reward::Kept => nothing;
-            Certify::Certified => nothing;
         }
     }
 
@@ -153,7 +97,7 @@ bounded_context! {
             Certify(id) where match members.get(id) {
                 Some(Joined) | Some(Rewarded) => true,
                 Some(NotJoined) | None => false,
-            }, proved by lemma_certifying_a_member_keeps_the_members;
+            };
         }
         stage: after a_member_joins,
         stands: match members.get(MemberId(1)) {
@@ -195,35 +139,6 @@ pub fn has_joined(members: &Table<MemberId, Member>, member: MemberId) -> (out: 
             Member::Rewarded(_) => true,
         },
         None => false,
-    }
-}
-
-/// Certifying a member who joined is carried out whole, and keeps them a member: its one step,
-/// which rewards one who joined and leaves one rewarded as they were.
-pub proof fn lemma_certifying_a_member_keeps_the_members(
-    members: Members,
-    id: MemberId,
-    command: Certify,
-)
-    requires
-        members.sound(),
-        members.admits(Internal::Certify(id, command)),
-    ensures
-        carried(members, Routed::Internal(Internal::Certify(id, command))) matches Ok(done)
-            && done.context.sound() && (members.stands() ==> done.context.stands()),
-{
-    hide(<Members as BoundedContext>::step);
-    broadcast use group_context;
-
-    let routed = Routed::<External, Internal>::Internal(Internal::Certify(id, command));
-    lemma_handled_in::<MemberId, Certify, DomainEvent>(members.members, id, command);
-    lemma_quiet_command::<Members>(members, routed);
-    members.step_keeps_steady(routed);
-    members.sound_is_every_invariant_kept();
-    let after = members.step(routed)->Ok_0.0;
-    after.sound_is_every_invariant_kept();
-    if id == MemberId(1) {
-        assert(after.members[id] is Joined || after.members[id] is Rewarded);
     }
 }
 
