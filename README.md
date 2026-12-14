@@ -1,55 +1,115 @@
 # TrustBelt
 
-TrustBelt is a Rust framework for teams that build business applications with coding agents.
-[Verus](https://github.com/verus-lang/verus) proves that the domain code follows the rules you write.
+TrustBelt is a Rust framework for building business applications with AI coding agents.
 
-In the shop, [every paid order must have a packed parcel](example/shop/domain/DOMAIN.md#the-invariants-of-the-bounded-context).
-If an agent adds a payment method that skips packing, verification fails even if no test covers
-that case.
+Write a rule once. TrustBelt uses formal verification to catch changes that break it,
+even if you leave it out of the next prompt.
 
-The [shop’s payment policy](example/shop/domain/src/lib.rs) separates packing from shipping.
+[Install the agent skill](#try-it-with-your-agent) · [Shop example](example/shop/domain/DOMAIN.md) · [Read the docs](docs/index.md)
+
+## “Let customers pay by bank transfer”
+
+In the [shop](example/shop/domain/src/lib.rs),
+[every paid order must have a packed parcel](example/shop/domain/DOMAIN.md#the-invariants-of-the-bounded-context).
+
+We added bank transfers to a copy of the shop. When the bank confirms a transfer,
+the new command marks the order as paid.
 
 ```rust
-RecordPayment::Paid { address, items } => now Pack(id), outside Ship(id, address, items);
+Received { address: Address, items: Quantity }: Open => Paid,
 ```
 
-`now Pack(id)` records the packed parcel in the same command as the payment.
-`outside Ship(id, address, items)` asks the application to ship it. The proof stops at that
-request. The domain trusts the application and store to supply accurate data.
+It also asks the application to ship the order.
 
-You write the rules with [five Rust macros](docs/domain.md) called blocks. TrustBelt generates
-the proof for placing an order. The shop supplies a [handwritten proof](example/shop/domain/src/lib.rs#L263)
-for recording payment. You can review the blocks or the [diagrams and tables](example/shop/domain/DOMAIN.md)
-they generate in `DOMAIN.md` and `DOMAIN/`.
+```rust
+ConfirmTransfer::Received { address, items } => outside Ship(id, address, items);
+```
 
-## Try the shop
+This compiles, but there’s no parcel to ship. When we ran `trustbelt check`,
+[Verus](https://github.com/verus-lang/verus) named the rule and the command that broke it.
 
-Run these commands from the repository root. You need [rustup](https://rustup.rs) and internet
-access the first time to install the pinned Rust toolchain and Verus.
+```text
+error: the invariant `paid_orders_are_packed` is not kept by `ConfirmTransfer` without a proof
+```
+
+We added packing to the same command.
+
+```rust
+ConfirmTransfer::Received { address, items } =>
+    now Pack(id), outside Ship(id, address, items);
+```
+
+`now Pack(id)` records the parcel before the command finishes. `outside` leaves shipping
+to the application. We kept the rule, updated the scenario and wrote a proof for both
+steps using the [original payment proof](example/shop/domain/src/lib.rs#L263) as a guide.
+
+```text
+verify: shop-domain: 301 verified, 0 errors
+```
+
+## Try it with your agent
+
+The [`trustbelt-domain` skill](skills/trustbelt-domain/SKILL.md) tells your agent to read
+`trustbelt docs` for your release and flag requests that contradict existing rules.
+
+Run the [skills CLI](https://github.com/vercel-labs/skills) in an empty project with
+Node.js 22.20 or newer.
 
 ```sh
-cargo run -q -p trustbelt -- setup
-cargo run -q -p trustbelt -- check -p shop-domain
+npx skills add trustbelt/trustbelt --skill trustbelt-domain
 ```
 
-`trustbelt check` covers formatting, project rules, Clippy, generated documents, tests and
-Verus. Look for the verified count and `check: all 6 gates passed`. A plain `cargo build`
-skips the proofs.
+Choose project scope. The installer includes Codex automatically. If you use Claude Code
+or another agent, check that it’s selected.
 
-[Add a cancellation command](docs/domain.md#a-worked-example-a-buyer-cancels-an-order) to see
-how Verus reports a broken rule.
+<details>
+<summary>Install the skill without Node.js</summary>
 
-## Start your own domain
+In Codex, ask the [skill installer](https://github.com/openai/skills/blob/main/skills/.system/skill-installer/SKILL.md)
+to install it from GitHub.
 
-In a new repository, install the tool and print the workspace settings.
+```text
+$skill-installer install https://github.com/trustbelt/trustbelt/tree/main/skills/trustbelt-domain
+```
+
+Other installers can use the [skill directory](https://github.com/trustbelt/trustbelt/tree/main/skills/trustbelt-domain).
+
+</details>
+
+You’ll need [rustup](https://rustup.rs) and internet access. Start a new agent session
+in the project and paste this prompt.
+
+```text
+Use the trustbelt-domain skill. Install the TrustBelt CLI if needed.
+Set up a new workspace here and create the desk domain.
+Add a scenario proving that a customer who submits a quantity of zero
+gets NoQuantity. Run trustbelt check and show me the verified counts
+and the generated rule.
+```
+
+The starter from `trustbelt new desk` already rejects zero with `NoQuantity`.
+With the new scenario, our run on [TrustBelt 0.3.0](docs/changes.md) gave this result.
+
+```text
+verify: desk-domain: 104 verified, 0 errors
+```
+
+Look for `check: all 6 gates passed`. A plain `cargo build` skips the proofs.
+Compare the scenario in `desk/domain/src/lib.rs` with the generated explanation in
+`desk/domain/DOMAIN/item.md`. Then follow the [start guide](docs/start.md) to adapt the
+starter to your business.
+
+<details>
+<summary>Start without an agent</summary>
+
+Install the TrustBelt CLI.
 
 ```sh
 cargo install trustbelt --locked
-trustbelt docs start install
 ```
 
-Copy the TOML block into `Cargo.toml` at the repository root. Then create and check
-`desk-domain` in `desk/domain`.
+Run `trustbelt docs start install` and copy the TOML block into the root `Cargo.toml`.
+Then create and check `desk-domain` in `desk/domain`.
 
 ```sh
 trustbelt setup
@@ -57,36 +117,52 @@ trustbelt new desk
 trustbelt check
 ```
 
-`new` uses the crates.io release in your repository and the local crates in this checkout.
-Follow the [start guide](docs/start.md) for your first change.
+Run `trustbelt docs blocks` to look up the syntax.
 
-The optional [agent skill](skills/trustbelt-domain/SKILL.md) points to `trustbelt docs`
-for your release. Run `trustbelt docs blocks` to look up the syntax.
+</details>
+
+<details>
+<summary>Check the original shop in this repository</summary>
+
+Run these commands from the repository root. The original shop predates the bank transfer
+experiment. In this checkout, `new` uses the local crates.
+
+```sh
+cargo run -q -p trustbelt -- setup
+cargo run -q -p trustbelt -- check -p shop-domain
+```
+
+</details>
+
+## What the proof covers
+
+You and your agent write the rules in [five Rust macros](docs/domain.md).
+To decide whether the rules are right, review the code or the diagrams and tables
+TrustBelt generates in `DOMAIN.md` and `DOMAIN/`.
+
+Verus proves that each command, including the work it triggers immediately, preserves
+those rules for every valid starting state. That includes cases nobody wrote a test for.
+
+The proof assumes correct data from your application and store. Saving the order and
+delivering the shipping request are outside the proof.
+
+You choose the web server, database and queue. The optional
+[`trustbelt-application`](crates/trustbelt-application) crate provides an in-memory store,
+an outbox and delivery functions. You supply the adapters and delivery loop in plain Rust.
 
 ## More examples
 
 | Example | What to look for |
 |---|---|
-| [`example/lender`](example/lender) | The lender checks for an open loan before a borrower accepts an offer. The domain spans several files. A controller runs the application in memory. |
-| [`example/pair`](example/pair) | Ordering and billing share types for customer numbers, order numbers and money. |
-| [`example/hire`](example/hire) | Two ties connect four contexts in separate crates. Verus proves [rules across them](example/hire/hire/DOMAIN.md). The application runs in memory. |
-| [`example/grammar`](example/grammar/domain/src/lib.rs) | A tool hire shop in one crate uses `attempt` for an optional command and `later .. because` to defer work. |
+| [`example/lender`](example/lender) | A borrower can receive two offers but can have only one open loan. |
+| [`example/pair`](example/pair) | Ordering and billing share types for money and order numbers. |
+| [`example/hire`](example/hire) | Verus proves [rules across four contexts](example/hire/hire/DOMAIN.md) for bookings, courses, racks and members. |
+| [`example/grammar`](example/grammar/domain/src/lib.rs) | Try a command with `attempt` or defer it with `later .. because`. |
+| [`example/on-demand`](example/on-demand) | [Conformance tests](docs/conformance.md) compare a store that loads records on demand with `Memory`. |
 
-## What ships
-
-TrustBelt is early in development. All six crates ship together on crates.io at
-[version 0.3.0](docs/changes.md).
-
-You choose the web server, database and queue. The optional [`trustbelt-application`](crates/trustbelt-application)
-crate provides an in-memory store, an outbox and delivery functions in plain Rust. TrustBelt
-doesn’t yet include application blocks, a database-backed store, production adapters or a delivery loop.
-
-The [conformance tests](docs/conformance.md) compare your store with the reference store
-`Memory` after each operation. [`example/on-demand`](example/on-demand) loads each aggregate
-when a command first needs it.
-
-- [Architecture](docs/index.md)
 - [Writing a store](docs/writing-a-store.md) (`trustbelt docs store`)
 - [Application layer](docs/application.md) (`trustbelt docs application`)
+
+TrustBelt is early in development. All six crates ship together on crates.io.
 
 [Apache License, Version 2.0](LICENSE) · [NOTICE](NOTICE)
